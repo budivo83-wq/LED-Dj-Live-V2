@@ -17,7 +17,7 @@ const GROUPS = {
   ],
   frame: ['test:frame-contract', 'test:output-pipeline-scheduler'],
   startup: ['test:startup-prewarm-contract', 'test:preview-topmost', 'test:quit-contract'],
-  performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract'],
+  performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract', 'test:animation-library-health'],
   output: [
     'test:centered-strip',
     'test:preview-fps-contract',

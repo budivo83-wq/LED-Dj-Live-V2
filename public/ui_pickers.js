@@ -40,7 +40,7 @@ export function createUiPickers(deps) {
   })();
   const runtimeThumbRenderEnabled = runtimeProfile.runtimeThumbRender !== false && runtimeProfile.thumbsEnabled !== false;
   let thumbRenderSession = 0;
-  const thumbSessionCache = createSessionBitmapCache("led-thumb-v9-cpu-authoritative", { // Force regeneration after aligning thumbnails with the LED CPU render path.
+  const thumbSessionCache = createSessionBitmapCache("led-thumb-v10-shared-webgl", {
     maxEntries: Number(runtimeProfile.thumbnailCacheEntries || 256),
     maxBytes: Number(runtimeProfile.thumbnailCacheBytes || 18_000_000),
     documentRef

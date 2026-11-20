@@ -36,7 +36,7 @@ function clearManagedTimer37CF(id) {
 }
 const DISABLE_SHADER_PREWARM = RUNTIME_PROFILE.disableShaderPrewarm === true || RUNTIME_ONLY;
 import { startFpsMeter } from "./topbar.js";
-import { createLedRenderer, createShaderSceneRenderer, getGpuShaderStats, gpuSceneBankId, renderShaderLayerCanvas, warmupLayerPreviewShaders } from "./gpu_renderer.js?v=20261120-window-aspect-uv";
+import { createLedRenderer, createShaderSceneRenderer, getGpuShaderStats, gpuSceneBankId, renderShaderLayerCanvas, warmupLayerPreviewShaders } from "./gpu_renderer.js?v=20261120-animation-health";
 import { createFixedClock } from "./core/fixed_clock.js";
 import {
   BLEND_GROUPS,

@@ -2,7 +2,10 @@ import { gpuCatalog } from "./shader_anim_engine.js?v=20260512r1";
 const EMPTY_MANUAL_COLORS = new Float32Array(9);
 const DEFAULT_PARAMS = new Float32Array([0.5, 0.5, 0.5, 0.5]);
 const FAILED_SHADER = Symbol("FAILED_SHADER");
-const SCENE_SHADER_BANK_SIZE = 10;
+// Five moderately sized banks cover the current library. Prewarming every
+// one-to-three-bank set then covers normal scenes and individual transitions
+// with fewer programs than the old ordered 8x8 matrix.
+const SCENE_SHADER_BANK_SIZE = 14;
 const shaderProgramCacheByGl = new WeakMap();
 const layerGpuKeyCache = new WeakMap();
 const shaderStats = {
@@ -83,11 +86,15 @@ export function renderShaderLayerCanvas(targetCanvas, gpu, options) {
   const context = targetCanvas.getContext("2d");
   if (!context) return false;
 
-  let renderer = layerPreviewRenderers.get(targetCanvas);
+  const ownerDocument = targetCanvas.ownerDocument || document;
+  let renderer = layerPreviewRenderers.get(ownerDocument);
   if (!renderer) {
-    renderer = createLayerShaderRenderer();
+    renderer = createLayerShaderRenderer(ownerDocument);
     if (!renderer) return false;
-    layerPreviewRenderers.set(targetCanvas, renderer);
+    // Thumbnail tasks are serialized, so one shared WebGL context is enough
+    // for the entire selector. A context per tile exceeded Chromium's context
+    // limit and made later thumbnails disappear.
+    layerPreviewRenderers.set(ownerDocument, renderer);
   }
 
   if (!renderer.draw(gpu, targetCanvas.width, targetCanvas.height, options)) return false;
@@ -562,8 +569,8 @@ function createCanvas2dRenderer(canvas, cellSize, options = {}) {
   };
 }
 
-function createLayerShaderRenderer() {
-  const canvas = document.createElement("canvas");
+function createLayerShaderRenderer(documentRef = document) {
+  const canvas = documentRef.createElement("canvas");
   const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
@@ -775,13 +782,13 @@ function shaderForScene(gl, cache, scene, compileIfMissing = true) {
 }
 
 function sceneShaderKey(scene) {
-  return [
-    "scene-bank",
+  const banks = [
     sceneAnimBank(scene?.layers?.[0]?.gpu),
     sceneAnimBank(scene?.layers?.[1]?.gpu),
     sceneAnimBank(scene?.layers?.[0]?.transition?.gpu),
     sceneAnimBank(scene?.layers?.[1]?.transition?.gpu)
-  ].join("|");
+  ].filter((bank) => bank >= 0);
+  return "scene-bank|" + Array.from(new Set(banks)).sort((a, b) => a - b).join(",");
 }
 
 function buildSceneGpuLibrary(scene) {

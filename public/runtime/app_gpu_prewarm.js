@@ -1,5 +1,23 @@
 import { resolveModulePath } from "../core/module_loader.js";
 
+export function buildGpuWarmupBankSets(values, maxSize = 3) {
+  const bankIds = Array.from(new Set(values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const bankSets = [];
+  const collect = (start, selected) => {
+    if (selected.length) bankSets.push([...selected]);
+    if (selected.length >= maxSize) return;
+    for (let index = start; index < bankIds.length; index += 1) {
+      selected.push(bankIds[index]);
+      collect(index + 1, selected);
+      selected.pop();
+    }
+  };
+  collect(0, []);
+  return bankSets;
+}
+
 export function createGpuPrewarmHelpers({
   disableShaderPrewarm,
   headless,
@@ -110,21 +128,19 @@ export function createGpuPrewarmHelpers({
       }
     }
 
-    const l1Warmup = Array.from(l1Banks.values());
-    const l2Warmup = Array.from(l2Banks.values());
-    const pairCount = Math.max(1, l1Warmup.length * l2Warmup.length);
-    // Fade scenes reuse the bank-scoped transition program. Do not expand this
-    // into currentL1 x currentL2 x previousL1 x previousL2; that produced
-    // thousands of programs and made startup itself look frozen.
+    const bankSets = buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
+    // Each canonical bank set maps to one program. Sets of one/two cover steady
+    // scenes and sets of three cover every individual layer fade.
+    const sceneCount = Math.max(1, bankSets.length);
     const maxPairCount = Number.isFinite(Number(options.maxPairCount))
       ? Math.max(1, Math.floor(Number(options.maxPairCount)))
-      : pairCount;
-    const pairLimit = Math.min(pairCount, maxPairCount);
-    const total = Math.max(1, pairLimit + 1);
+      : sceneCount;
+    const sceneLimit = Math.min(sceneCount, maxPairCount);
+    const total = Math.max(1, sceneLimit);
     const chunkSize = Math.max(1, Number(options.chunkSize || chunkDefaults.defaultChunkSize));
     const yieldMs = Math.max(0, Number(options.yieldMs || chunkDefaults.defaultYieldMs));
     let done = 0;
-    let warmedPairs = 0;
+    let warmedScenes = 0;
     onProgress?.(0, total);
 
     const transitionFor = (layer, previous, current) => ({
@@ -164,23 +180,21 @@ export function createGpuPrewarmHelpers({
       }
     };
 
-    for (const l1Anim of l1Warmup) {
-      for (const l2Anim of l2Warmup) {
-        if (warmedPairs >= pairLimit) break;
-        const scene = createGpuWarmupScene(l1Anim.gpu, l2Anim.gpu);
-        await warmScene(scene);
-        warmedPairs += 1;
+    for (const banks of bankSets) {
+      if (warmedScenes >= sceneLimit) break;
+      const l1Current = l1Banks.get(banks[0]) || l2Banks.get(banks[0]);
+      const l2Current = l2Banks.get(banks[1] ?? banks[0]) || l1Banks.get(banks[1] ?? banks[0]);
+      const scene = createGpuWarmupScene(l1Current?.gpu, l2Current?.gpu);
+      if (scene && banks[2] !== undefined) {
+        const previous = l1Banks.get(banks[2]) || l2Banks.get(banks[2]);
+        scene.layers[0].transition = transitionFor("l1", previous, scene.layers[0]);
       }
-      if (warmedPairs >= pairLimit) break;
-    }
-
-    // One representative scene compiles the bank-scoped transition program
-    // used by the first fade combination without building an all-bank shader.
-    if (l1Warmup[0] && l2Warmup[0]) {
-      const transitionScene = createGpuWarmupScene(l1Warmup[0].gpu, l2Warmup[0].gpu);
-      transitionScene.layers[0].transition = transitionFor("l1", l1Warmup[0], transitionScene.layers[0]);
-      transitionScene.layers[1].transition = transitionFor("l2", l2Warmup[0], transitionScene.layers[1]);
-      await warmScene(transitionScene);
+      if (scene && banks[3] !== undefined) {
+        const previous = l2Banks.get(banks[3]) || l1Banks.get(banks[3]);
+        scene.layers[1].transition = transitionFor("l2", previous, scene.layers[1]);
+      }
+      await warmScene(scene);
+      warmedScenes += 1;
     }
 
     onProgress?.(total, total);

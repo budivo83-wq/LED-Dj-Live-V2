@@ -21,6 +21,8 @@
     "test:runtime-profile-contract": "node scripts/test-runtime-profile-contract.mjs",
     "test:startup-prewarm-contract": "node scripts/test-startup-prewarm-contract.mjs",
     "test:preview-topmost": "node scripts/test-preview-topmost.mjs",
+    "test:animation-library-health": "node scripts/test-animation-library-health.mjs",
+    "test:animation-webgl-edge": "node scripts/test-animation-webgl-edge.mjs",
     "test:preview-budget-pressure-contract": "node scripts/test-preview-budget-pressure-contract.mjs",
     "test:cpu-animation-path-contract": "node scripts/test-cpu-animation-path-contract.mjs",
     "test:render-backend-policy": "node scripts/test-render-backend-policy.mjs",

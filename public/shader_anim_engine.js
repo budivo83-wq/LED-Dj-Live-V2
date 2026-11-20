@@ -1461,7 +1461,14 @@ function shaderProcedural(name, x, y, t, scale, speed, shape, intensity) {
     case "shader_moire_rings": return clamp01((Math.sin(r * (18 + scale * 70) - t * spd) * Math.sin(r * (20 + shape * 75) + a * (1 + intensity * 8) + t * spd * 0.7)) * 0.5 + 0.5);
     case "shader_voxel_corridor": return clamp01(Math.pow(Math.abs(Math.sin((1 / (Math.abs(dy) + 0.09)) * (1 + scale * 2) - t * spd)), 1.5 + intensity * 2));
     case "shader_ion_bloom": return clamp01(Math.exp(-r * (2 + intensity * 8)) + 0.45 * (Math.sin(a * (3 + shape * 8) + t * spd) * 0.5 + 0.5));
-    case "shader_crystal_lattice": return clamp01(Math.max(Math.abs(Math.sin(dx * (5 + scale * 24))), Math.abs(Math.sin((dx * 0.5 + dy * 0.866) * (5 + shape * 26)))));
+    case "shader_crystal_lattice": {
+      const qx = dx + Math.sin(t * spd * 0.4) * shape * 1.2;
+      const qy = dy + Math.cos(t * spd * 0.52) * shape * 1.2;
+      return clamp01(Math.max(
+        Math.abs(Math.sin(qx * (5 + scale * 24))),
+        Math.abs(Math.sin((qx * 0.5 + qy * 0.866) * (5 + shape * 26)))
+      ));
+    }
     case "shader_smoke_vortex": return clamp01(Math.sin((a + 1 / r * (0.08 + shape * 0.5)) * 3 + t * spd) * 0.25 + 0.55 + Math.exp(-r * 3) * intensity);
     case "shader_circuit_pulse": return clamp01((Math.abs(Math.sin(x * (20 + scale * 80))) < 0.14 || Math.abs(Math.sin(y * (20 + scale * 80))) < 0.14 ? 0.7 : 0) * (0.45 + 0.55 * Math.sin((x + y) * 12 - t * spd * 3)));
     case "shader_rave_slicer": return clamp01((Math.abs(Math.sin((x + y * shape) * (8 + scale * 30) - t * spd * 4)) > 0.88 ? 1 : 0) * (0.5 + intensity * 0.5));
@@ -1541,7 +1548,13 @@ function shaderProcedural(name, x, y, t, scale, speed, shape, intensity) {
       return clamp01((1 - Math.min(gx, gy)) * (0.25 + pulse * 0.8));
     }
     case "shader_strobe_prism": return clamp01(Math.abs(Math.sin(Math.atan2(dy, dx) * (3 + shape * 9) + r * (8 + scale * 22) + t * spd)) * (0.35 + intensity * 0.65));
-    case "shader_neon_orbit": return clamp01(Math.exp(-Math.abs(Math.sin(Math.atan2(dy, dx) * (2 + shape * 8) + r * (10 + scale * 24) - t * spd))) * (4 + intensity * 8));
+    case "shader_neon_orbit": {
+      const orbit = Math.abs(Math.sin(a * (2 + shape * 8) + r * (10 + scale * 24) - t * spd));
+      return clamp01(
+        Math.exp(-Math.abs(orbit - 0.15) * (18 + intensity * 30))
+        + Math.exp(-r * (3 + intensity * 8)) * 0.18
+      );
+    }
     case "shader_fractal_bloom": return clamp01(Math.pow(Math.abs(Math.sin(1 / (r + 0.04) + t * spd)), 0.7 + shape * 2) * Math.exp(-r * (1 + intensity * 3)));
     case "shader_rhythm_matrix": return clamp01((Math.sin(Math.floor(x * (6 + scale * 18)) + Math.floor(y * (6 + shape * 18)) + Math.floor(t * (1 + speed * 8))) * 0.5 + 0.5) * (0.4 + intensity * 0.6));
     case "shader_chroma_vortex": return clamp01(Math.sin(Math.atan2(dy, dx) + 0.15 / (r + 0.01) + t * spd) * 0.5 + 0.5);
@@ -1549,7 +1562,15 @@ function shaderProcedural(name, x, y, t, scale, speed, shape, intensity) {
     case "shader_digital_rain": return clamp01((Math.sin(Math.floor(x * (10 + scale * 40)) * 7 + Math.floor(y * 20) - t * spd * 5) * 0.5 + 0.5) * Math.exp(-((y + t * spd * 0.08) % 1) * (2 + intensity * 6)));
     case "shader_helix_drive": return clamp01(Math.abs(Math.sin(Math.atan2(dy, dx) * (3 + shape * 10) + 1 / (r + 0.02) - t * spd)) * Math.exp(-r * 2));
     case "shader_sonic_spikes": return clamp01(Math.pow(Math.max(0, Math.sin(Math.atan2(dy, dx) * (8 + shape * 28) + t * spd)), 2 + intensity * 6) * (1 - r));
-    case "shader_hologram_grid": return clamp01(Math.max(Math.abs(Math.sin(x * (10 + scale * 40))), Math.abs(Math.sin(y * (8 + shape * 30)))) * (0.35 + intensity * 0.65));
+    case "shader_hologram_grid": {
+      const lines = Math.max(
+        Math.abs(Math.sin(x * (10 + scale * 40))),
+        Math.abs(Math.sin(y * (8 + shape * 30)))
+      );
+      const scanPhase = ((y + t * (0.05 + speed)) % 1 + 1) % 1;
+      const scan = Math.exp(-Math.abs(scanPhase - 0.5) * 18);
+      return clamp01(lines * (0.35 + scan * (0.45 + intensity * 0.6)));
+    }
     case "shader_polyrhythm_orbit": return clamp01(Math.sin(Math.atan2(dy, dx) * (4 + shape * 12) + t * spd) * 0.35 + 0.45 + Math.exp(-r * (5 + intensity * 8)) * 0.4);
     case "shader_harmonic_spiral": return clamp01(Math.sin(a * (3 + shape * 9) + Math.log(r) * (4 + scale * 12) - t * spd) * 0.4 + 0.5);
     case "shader_fractal_chorus": { let qx = dx, qy = dy, v = 0; for (let i = 0; i < 4; i++) { qx = Math.abs(qx) - (0.25 + shape * 0.1); qy = Math.abs(qy) - (0.2 + intensity * 0.1); const c = Math.cos(t * spd * 0.15 + i), s = Math.sin(t * spd * 0.15 + i); const nx = qx * c - qy * s; qy = qx * s + qy * c; qx = nx; v += Math.exp(-Math.abs(qx + qy) * 8) / (i + 1); } return clamp01(v * 0.45); }
