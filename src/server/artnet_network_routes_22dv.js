@@ -4,7 +4,7 @@ import dgram from 'node:dgram';
 export const STEP22DV_ARTNET_NETWORK_VERSION = 'STEP22DV_ARTNET_NETWORK_INTERFACE_BIND';
 
 function isUsableIPv4(addr) {
-  return addr && addr.family === 'IPv4' && !addr.internal && addr.address && addr.address !== '0.0.0.0';
+  return addr && addr.family === 'IPv4' && (!addr.internal || addr.address === '127.0.0.1') && addr.address && addr.address !== '0.0.0.0';
 }
 
 export function listArtNetNetworkInterfaces22DV() {
@@ -14,7 +14,7 @@ export function listArtNetNetworkInterfaces22DV() {
     for (const addr of addrs || []) {
       if (!isUsableIPv4(addr)) continue;
       interfaces.push({
-        name,
+        name: addr.internal ? 'LOCALHOST (tento počítač)' : name,
         address: addr.address,
         netmask: addr.netmask || '',
         cidr: addr.cidr || '',
@@ -38,7 +38,6 @@ export function buildArtNetNetworkPreflight22DV(options = {}) {
   if (!bindIp) warnings.push('BIND_IP_NOT_SET_WINDOWS_MAY_ROUTE_ARTNET_THROUGH_WRONG_ADAPTER');
   if (bindIp && !selected) blocked.push('BIND_IP_NOT_FOUND_ON_THIS_PC');
   if (!targetIp) blocked.push('ARTNET_TARGET_IP_MISSING');
-  if (targetIp === '127.0.0.1' || targetIp === 'localhost') warnings.push('TARGET_IS_LOCALHOST_NOT_REAL_NODE');
   const sameFirstOctet = bindIp && targetIp && bindIp.split('.')[0] === targetIp.split('.')[0];
   if (bindIp && targetIp && !sameFirstOctet && targetIp.startsWith('2.')) warnings.push('TARGET_2_X_X_X_BUT_BIND_IP_IS_DIFFERENT_NETWORK');
   return {

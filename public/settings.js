@@ -456,7 +456,7 @@ function chooseBestBindIp37CM(targetIp = '') {
   if (ten) return ten.address;
   const hinted = items.find((it) => it.artnetHint);
   if (hinted) return hinted.address;
-  return items[0]?.address || '';
+  return items.find(it => it.address !== '127.0.0.1')?.address || '';
 }
 
 function renderNetworkAdapters37CM() {
@@ -592,19 +592,13 @@ function syncArtNetTargetIpIntoMapping(targetIp = state.targetIp, targetPort = s
       localStorage.setItem(LEGACY_MAPPING_STORAGE_KEY, JSON.stringify(mappingV2ToLegacyExport(nextMapping)));
     } catch {}
     if (currentRoutes.length) {
-      state.artnetMultiOutEnabled = true;
       state.artnetMultiOutRoutes = JSON.stringify(currentRoutes.map((route) => ({
-        enabled: route.enabled !== false,
-        strip: route.stripIndex,
-        from: route.sourcePixelOffset,
-        count: route.pixelCount,
+        ...route,
         ip,
+        outputIp: ip,
+        targetIp: ip,
         port,
-        universe: route.universe,
-        startAddress: route.startAddress,
-        universeSize: route.universeSize,
-        direction: route.direction,
-        colorOrder: route.colorOrder
+        targetPort: port
       })), null, 2);
       const routesEl = $('artnetMultiOutRoutes');
       if (routesEl && document.activeElement !== routesEl) routesEl.value = state.artnetMultiOutRoutes;
@@ -1372,6 +1366,10 @@ function bind() {
     el?.addEventListener('input', () => { collectStateFromDom(); writeStored(); applyStateToDom(); });
     el?.addEventListener('change', () => {
       collectStateFromDom();
+      if (id === 'targetIp' && ['localhost', '127.0.0.1'].includes(String(state.targetIp).trim().toLowerCase())) {
+        state.targetIp = state.bindIp = state.networkAdapter = '127.0.0.1';
+        state.targetMode = 'unicast';
+      }
       if (id === 'targetIp' || id === 'artnetPort') syncArtNetTargetIpIntoMapping(state.targetIp, state.artnetPort);
       writeStored();
       applyStateToDom();

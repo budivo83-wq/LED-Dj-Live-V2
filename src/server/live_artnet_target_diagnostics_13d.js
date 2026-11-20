@@ -89,7 +89,6 @@ export function evaluateArtnetTargetDiagnostics({ env = process.env, request = {
   if (target.port !== 6454) warnings.push("LED_ARTNET_PORT_NON_STANDARD");
   if (!target.physicalWriteEnabled) warnings.push("LED_PHYSICAL_OUTPUT_ENABLE_OFF");
   if (!target.liveWriterEnabled) warnings.push("LED_ARTNET_LIVE_WRITER_ENABLE_OFF");
-  if (isLoopbackHost(target.host)) warnings.push("ARTNET_TARGET_LOOPBACK_TEST_ONLY");
   if (isBroadcastHost(target.host)) warnings.push("ARTNET_BROADCAST_TARGET");
   if (!isPrivateIpv4(target.host) && !isLoopbackHost(target.host) && !isBroadcastHost(target.host)) warnings.push("ARTNET_TARGET_NOT_PRIVATE_IPV4_RANGE");
   if (target.pixels > 60) warnings.push("ARTNET_PIXEL_COUNT_ABOVE_SMOKE_DEFAULT");

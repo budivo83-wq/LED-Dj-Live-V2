@@ -587,7 +587,9 @@ SERIAL: waiting</pre>
           <div class="settings-row">
             <label class="field">
               <span>TARGET IP</span>
-              <input id="targetIp" type="text" value="192.168.1.50" />
+              <input id="targetIp" type="text" value="192.168.1.50" list="artnetTargetSuggestions" />
+              <datalist id="artnetTargetSuggestions"><option value="127.0.0.1">LOCALHOST · software na tomto PC</option></datalist>
+              <small>Pro software na tomto PC zvol 127.0.0.1. Příjem nastav na stejný UDP port a universe.</small>
             </label>
 
             <label class="field">
