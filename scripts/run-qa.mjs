@@ -19,6 +19,7 @@ const GROUPS = {
   startup: ['test:startup-prewarm-contract', 'test:quit-contract'],
   performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract'],
   output: [
+    'test:centered-strip',
     'test:preview-fps-contract',
     'test:preview-budget-pressure-contract',
     'test:live-output-driver-bridge-plan',

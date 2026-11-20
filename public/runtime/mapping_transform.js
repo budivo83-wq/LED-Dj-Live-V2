@@ -1,3 +1,5 @@
+import { centeredStripStart, sampleStripChannel } from "./strip_sampling.js";
+
 export function routeMatchesMode(route, mode, fallbackWhenUnrouted = false) {
   const normalizedRoute = String(route || "none").toLowerCase();
   const normalizedMode = String(mode || "preview").toLowerCase();
@@ -36,7 +38,7 @@ export function effectiveSerialRoutingMode(rows = {}, mode = "preview") {
   return shouldUseLegacySerialPayload(rows, mode) ? "serial" : String(mode || "preview").toLowerCase();
 }
 
-export function buildSerialFrame(frame, width, height, rows, mode) {
+export function buildSerialFrame(frame, width, height, rows, mode, physicalTestPattern = false) {
   const serialFrame = new Uint8Array(frame.length);
   const reversedRows = rows?.reversed || [];
   const enabledRows = rows?.enabled || [];
@@ -53,9 +55,9 @@ export function buildSerialFrame(frame, width, height, rows, mode) {
     const rowBrightness = Number.isFinite(brightnessRows[y]) ? Math.max(0, Math.min(1, brightnessRows[y])) : 1;
     const pixelLimit = Number.isFinite(pixelLimitRows[y]) ? Math.max(0, Math.min(width, pixelLimitRows[y])) : width;
     const reversed = Boolean(reversedRows[y]);
+    const start = physicalTestPattern ? 0 : centeredStripStart(width, pixelLimit);
     for (let x = 0; x < width; x += 1) {
-      const sourceX = reversed ? width - 1 - x : x;
-      const srcOffset = (y * width + sourceX) * 3;
+      const sourceX = start + (reversed ? pixelLimit - 1 - x : x);
       const dstOffset = (y * width + x) * 3;
       if (!routeAllowed || !rowEnabled || x >= pixelLimit) {
         serialFrame[dstOffset] = 0;
@@ -64,9 +66,9 @@ export function buildSerialFrame(frame, width, height, rows, mode) {
         continue;
       }
       const ordered = applyColorOrder(
-        frame[srcOffset] || 0,
-        frame[srcOffset + 1] || 0,
-        frame[srcOffset + 2] || 0,
+        sampleStripChannel(frame, y * width * 3, width, sourceX, 0),
+        sampleStripChannel(frame, y * width * 3, width, sourceX, 1),
+        sampleStripChannel(frame, y * width * 3, width, sourceX, 2),
         colorOrderRows[y]
       );
       serialFrame[dstOffset] = Math.max(0, Math.min(255, Math.round(ordered[0] * rowBrightness)));

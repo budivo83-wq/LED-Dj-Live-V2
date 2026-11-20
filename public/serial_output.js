@@ -71,7 +71,7 @@ export function createSerialOutput(deps) {
       ? applyMappingOutputTestFrame(frame, getWidth(), getHeight(), rows, mappingTest)
       : frame;
     const mappingMode = effectiveSerialRoutingMode(rows, mode);
-    const mapped = buildMappedSerialFrame(sourceFrame, getWidth(), getHeight(), rows, mappingMode);
+    const mapped = buildMappedSerialFrame(sourceFrame, getWidth(), getHeight(), rows, mappingMode, sourceFrame !== frame);
     const serialFrame = acquireSerialFrameBuffer(mapped.length);
     serialFrame.set(mapped);
     return serialFrame;
@@ -301,7 +301,8 @@ export function createSerialOutput(deps) {
       route.universe,
       route.startAddress,
       route.sourcePixelOffset,
-      route.pixelCount
+      route.pixelCount,
+      route.physicalPixelCount
     ])));
     if (signature === lastArtnetPatchSignature) return;
     lastArtnetPatchSignature = signature;

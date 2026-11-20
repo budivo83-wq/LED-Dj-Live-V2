@@ -476,6 +476,7 @@ export function createArtNetPatchSignature(patch = {}) {
     clampInt(route.startAddress, 0, 2000000, 0),
     clampInt(route.sourcePixelOffset, 0, 2000000, 0),
     clampInt(route.pixelCount, 1, 65535, 1),
+    clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount),
     clampInt(route.universeSize, 1, 170, 170),
     route.forceBlack ? 1 : 0,
     String(route.direction || "forward"),

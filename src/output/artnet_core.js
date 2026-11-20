@@ -105,7 +105,9 @@ function getCompiledPatchPlan(patch = null, width = 0, height = 0) {
     const stripIndex = clampInt(route.stripIndex, 0, 65535, 0);
     const pixelCount = clampInt(route.pixelCount, 1, Math.max(1, universeCapacity - startAddress), 1);
     const srcRowOffset = stripIndex * normalizedWidth;
-    const srcPixelStart = srcRowOffset + sourcePixelOffset;
+    const physicalPixelCount = clampInt(route.physicalPixelCount, 1, 65535, normalizedWidth);
+    const centeredStart = (normalizedWidth - physicalPixelCount) / 2;
+    const srcPixelStart = srcRowOffset + Math.floor(centeredStart) + sourcePixelOffset;
     const srcPixelEnd = srcPixelStart + pixelCount;
     const totalPixels = normalizedWidth * normalizedHeight;
     const dstByteStart = startAddress * 3;
@@ -121,11 +123,14 @@ function getCompiledPatchPlan(patch = null, width = 0, height = 0) {
       srcByteEnd,
       dstByteStart,
       pixelCount,
-      validSpan: srcPixelStart >= 0 && srcPixelEnd <= totalPixels,
+      validSpan: Number.isInteger(centeredStart) && srcPixelStart >= srcRowOffset
+        && srcPixelEnd <= srcRowOffset + normalizedWidth && srcPixelEnd <= totalPixels,
+      firstColumn: Math.floor(centeredStart),
+      halfPixel: !Number.isInteger(centeredStart),
       srcRowOffset,
       sourcePixelOffset,
       totalPixels,
-      physicalPixelCount: clampInt(route.physicalPixelCount, 1, 65535, pixelCount),
+      physicalPixelCount,
       direction: String(route.direction || 'forward').toLowerCase() === 'reverse' ? 'reverse' : 'forward',
       colorOrder: String(route.colorOrder || 'RGB').toUpperCase(),
       brightness: clampFloat(route.brightness, 0, 1, 1),
@@ -211,11 +216,21 @@ export function splitRgbByArtnetPatch({ rgb = [], width = 0, height = 0, patch =
         const physicalSource = route.direction === 'reverse'
           ? Math.max(0, route.physicalPixelCount - 1 - (route.sourcePixelOffset + i))
           : route.sourcePixelOffset + i;
-        const srcPixel = route.srcRowOffset + physicalSource;
-        if (srcPixel < 0 || srcPixel >= route.totalPixels) continue;
+        const x = route.firstColumn + physicalSource;
+        const srcPixel = route.srcRowOffset + x;
         const srcByte = srcPixel * 3;
         const dstByte = route.dstByteStart + i * 3;
-        writeCorrectedPixel(dst, dstByte, bytes[srcByte] || 0, bytes[srcByte + 1] || 0, bytes[srcByte + 2] || 0, route);
+        const inside = x >= 0 && x < plan.width;
+        let r = inside ? bytes[srcByte] || 0 : 0;
+        let g = inside ? bytes[srcByte + 1] || 0 : 0;
+        let b = inside ? bytes[srcByte + 2] || 0 : 0;
+        if (route.halfPixel) {
+          const next = x + 1 >= 0 && x + 1 < plan.width;
+          r = (r + (next ? bytes[srcByte + 3] || 0 : 0) + 1) >> 1;
+          g = (g + (next ? bytes[srcByte + 4] || 0 : 0) + 1) >> 1;
+          b = (b + (next ? bytes[srcByte + 5] || 0 : 0) + 1) >> 1;
+        }
+        writeCorrectedPixel(dst, dstByte, r, g, b, route);
       }
     }
     const builtPacket = (fastPath ? buildReusableArtDmxPacket : buildArtDmxPacket)({

@@ -32,6 +32,7 @@
     "qa:core": "node scripts/run-qa.mjs --group=core",
     "check:serial": "node -c src/server/raw_serial_routes.js && node -c public/serial_output.js",
     "test:artnet-packet-prep": "node scripts/test-artnet-packet-prep.mjs",
+    "test:centered-strip": "node scripts/test-centered-strip.mjs",
     "check:artnet": "node scripts/test-artnet-server-boundary.mjs && node scripts/test-artnet-packet-prep.mjs",
     "dev": "node server.js",
     "audit": "node scripts/project-audit.mjs",

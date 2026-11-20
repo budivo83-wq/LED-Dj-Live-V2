@@ -121,7 +121,7 @@ async function sendSnapshot(next) {
     ? applyMappingOutputTestFrame(frame, width, height, rows, payload.mappingTest)
     : frame;
   const mappingMode = effectiveSerialRoutingMode(rows, mode);
-  const serialFrame = buildSerialFrame(sourceFrame, width, height, rows, mappingMode);
+  const serialFrame = buildSerialFrame(sourceFrame, width, height, rows, mappingMode, sourceFrame !== frame);
 
   if (mode === "blx_serial" && !shouldUseLegacySerialPayload(rows, mode)) {
     const built = buildBlxV2SerialPayload(serialFrame, width, height, payload);

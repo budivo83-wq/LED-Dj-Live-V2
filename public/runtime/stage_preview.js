@@ -1,3 +1,4 @@
+import { centeredStripStart, sampleStripChannel } from "./strip_sampling.js";
 const MAPPING_STORAGE_KEY = "led-engine-mapping-v2";
 
 function clamp(value, min, max, fallback = min) {
@@ -87,22 +88,21 @@ export function createStagePreviewRenderer({ canvas, storage = globalThis.localS
       ctx.lineWidth = Math.max(1, scale * 0.018);
       ctx.strokeRect(x, y, w, h);
 
-      const drawablePixels = Math.min(pixelCount, Math.max(0, Number(frameWidth) || 0));
+      const drawablePixels = frameWidth > 0 ? pixelCount : 0;
       if (drawablePixels > 0 && stripCanvas && stripCtx) {
         if (stripCanvas.width !== drawablePixels || stripCanvas.height !== 1) {
           stripCanvas.width = drawablePixels;
           stripCanvas.height = 1;
         }
         const image = stripCtx.createImageData(drawablePixels, 1);
+        const start = centeredStripStart(frameWidth, pixelCount);
+        const reverse = String(physical.direction || "forward").toLowerCase() === "reverse";
         for (let pixel = 0; pixel < drawablePixels; pixel += 1) {
-          const framePixel = String(physical.direction || "forward").toLowerCase() === "reverse"
-            ? drawablePixels - 1 - pixel
-            : pixel;
-          const sourceOffset = (index * frameWidth + framePixel) * 3;
+          const sourceX = start + (reverse ? pixelCount - 1 - pixel : pixel);
           const targetOffset = pixel * 4;
-          image.data[targetOffset] = frame[sourceOffset] || 0;
-          image.data[targetOffset + 1] = frame[sourceOffset + 1] || 0;
-          image.data[targetOffset + 2] = frame[sourceOffset + 2] || 0;
+          for (let c = 0; c < 3; c++) {
+            image.data[targetOffset + c] = sampleStripChannel(frame, index * frameWidth * 3, frameWidth, sourceX, c);
+          }
           image.data[targetOffset + 3] = 255;
         }
         stripCtx.putImageData(image, 0, 0);
