@@ -35,6 +35,7 @@ import { artnetMasterFrameStore22EJ } from "./src/output/artnet_master_frame_sto
 import { serverOutputRegistry37BC } from "./src/server/server_output_registry_37bc.js";
 import { createRuntimeModeController } from "./src/server/runtime_mode_controller.js";
 import { createServerPaths, assetFolderAliases, publicPaths } from "./src/server/server_paths.js";
+import { pinWindowsPreviewTopmost } from "./src/server/windows_preview_topmost.js";
 // STEP22MC: ArtNet live input disabled in single-writer build.
 // It can receive our own outgoing UDP packets on :6454 and feed them back into MASTER.
 // import { createArtNetLiveInput22GN } from "./src/output/artnet_live_input_22gn.js";
@@ -190,7 +191,8 @@ registerMainRoutes(app, {
   liveServices,
   liveStateStore,
   blxControlService,
-  artnetControlService
+  artnetControlService,
+  pinPreviewWindow: pinWindowsPreviewTopmost
 });
 
 registerRuntimeHooks({ server, blxUdp, shutdown });

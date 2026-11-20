@@ -33,7 +33,23 @@ export function bindPreviewWindow(doc) {
     owner.__ledPreviewWindowSizes = sizes;
     owner.dispatchEvent(new owner.CustomEvent('led-preview-layout-changed'));
   }
-  let popup, key, streams = [];
+  let popup, key, streams = [], pinToken = '';
+  async function pinAlwaysOnTop() {
+    if (!popup || popup.closed || !pinToken) return;
+    const token = pinToken;
+    try {
+      await owner.fetch('/api/windows/preview-topmost', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ titleToken: token })
+      });
+    } catch {}
+    if (popup && !popup.closed && pinToken === token) {
+      pinToken = '';
+      const layout = previewWindowLayout(doc.body.dataset);
+      popup.document.title = 'LED Dj Live · ' + (layout?.title || 'Preview');
+    }
+  }
   function stop() {
     for (const stream of streams) for (const track of stream.getTracks()) track.stop();
     streams = [];
@@ -50,7 +66,7 @@ export function bindPreviewWindow(doc) {
     resizeProjection();
     const body = popup.document.body;
     body.replaceChildren();
-    popup.document.title = 'LED Dj Live · ' + (layout?.title || 'Preview');
+    popup.document.title = 'LED Dj Live · ' + (layout?.title || 'Preview') + (pinToken ? ' · ' + pinToken : '');
     body.style.cssText = 'margin:0;height:100vh;background:black;color:white;font:16px system-ui;display:grid;align-items:center;text-align:center;overflow:hidden';
     body.style.gridTemplateRows = layout?.canvases.length === 2 ? '1fr 2fr' : '1fr';
     if (!layout) {
@@ -100,6 +116,8 @@ export function bindPreviewWindow(doc) {
     if (popup && !popup.closed) { popup.focus(); return; }
     popup = owner.open('', '_blank', 'popup,resizable=yes,width=960,height=600');
     if (!popup) { owner.alert('Povol pro LED Dj Live otevírání vyskakovacích oken.'); return; }
+    pinToken = 'LED-DJ-PREVIEW-' + Date.now().toString(36).toUpperCase()
+      + '-' + Math.random().toString(36).slice(2, 10).toUpperCase();
     popup.addEventListener('pagehide', () => {
       stop(); popup = null;
       delete owner.__ledPreviewWindowSizes;
@@ -116,6 +134,7 @@ export function bindPreviewWindow(doc) {
       if (control) control.hidden = Boolean(popup.document.fullscreenElement);
     });
     sync();
+    void pinAlwaysOnTop();
   });
   collapse?.addEventListener('click', () => {
     if (popup && !popup.closed && !panel?.classList.contains('is-collapsed')) popup.close();

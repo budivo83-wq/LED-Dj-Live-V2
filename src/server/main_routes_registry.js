@@ -19,6 +19,7 @@ import { registerArtNetNetworkRoutes22DV } from "./artnet_network_routes_22dv.js
 import { registerArtNetLiveConfigRoutes22DX } from "./artnet_live_config_routes_22dx.js";
 import { registerArtNetMasterFrameRoutes22EJ } from "./artnet_master_frame_routes_22ej.js";
 import { registerArtNetDebugRoutes22DZ } from "./artnet_debug_routes_22dz.js";
+import { registerPreviewWindowRoutes } from "./preview_window_routes.js";
 
 export function registerMainRoutes(app, deps) {
   const {
@@ -46,7 +47,8 @@ export function registerMainRoutes(app, deps) {
     liveServices,
     liveStateStore,
     blxControlService,
-    artnetControlService
+    artnetControlService,
+    pinPreviewWindow
   } = deps;
 
   registerRuntimeProfileRoutes(app, {
@@ -55,6 +57,7 @@ export function registerMainRoutes(app, deps) {
     getRevision: getRuntimeProfileRevision,
     setRuntimeMode
   });
+  registerPreviewWindowRoutes(app, { pinPreviewWindow });
   registerHardwareStatsRoutes(app, { runtimeProfile });
 
   registerSerialRoutes(app, { serialController, expressRef, legacySerialFrameEnabled: legacyOutputEnabled });

@@ -16,7 +16,7 @@ const GROUPS = {
     'test:migration-flags',
   ],
   frame: ['test:frame-contract', 'test:output-pipeline-scheduler'],
-  startup: ['test:startup-prewarm-contract', 'test:quit-contract'],
+  startup: ['test:startup-prewarm-contract', 'test:preview-topmost', 'test:quit-contract'],
   performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract'],
   output: [
     'test:centered-strip',
