@@ -44,4 +44,10 @@ assert.equal(scheduled.length, 2, "queued replacement should arm exactly one fol
 assert.equal(cleared.length, 0, "scheduler should not clear and re-arm the same wake-up");
 assert.equal(pipeline.getMetrics().timerArmed, true, "follow-up timer should remain armed");
 
+pipeline.dispose();
+assert.equal(cleared.length, 1, "dispose should clear the single pending scheduler timer");
+assert.equal(pipeline.getMetrics().timerArmed, false, "disposed pipeline should not report an armed timer");
+pipeline.enqueue({ frame: new Uint8Array([3]), frameId: 3 });
+assert.equal(scheduled.length, 2, "disposed pipeline should reject new frames without arming a timer");
+
 console.log("OUTPUT_PIPELINE_SCHEDULER: PASS");

@@ -16,7 +16,7 @@
 - [x] Změřit výchozí stav auditem, full JS checkem a core QA.
 - [x] Přidat pracovní backlog s měřitelnými akceptačními podmínkami.
 - [ ] U každého hotpath refaktoru doplnit nebo rozšířit kontraktní test.
-- [ ] Ověřit, že start/stop runtime neinstaluje duplicitní timer nebo listener.
+- [x] Ověřit a zpevnit teardown output scheduleru proti duplicitnímu timeru a pozdnímu sendu.
 - [ ] Zkontrolovat hranice live outputu: single-writer, backpressure, shutdown a recovery.
 
 ### P1 — render a output hotpath
@@ -40,6 +40,25 @@
 - [ ] Prověřit `innerHTML` v aktivních smyčkách a přesunout statické části do šablon.
 - [ ] Sjednotit telemetry budget a obnovovací periody podle aktivní obrazovky.
 - [ ] Přidat jednoduchý benchmark pro preview FPS, output FPS a queue pressure.
+
+## Analýza a pořadí provádění — 2026-11-20
+
+Výchozí ověření v aktuální pracovní kopii:
+
+- `check:full`: 559 JavaScript souborů bez syntaktických chyb.
+- `qa:core`: prošel, včetně import auditu a output boundary kontraktů.
+- `test:generator-step38v`: prošel.
+- `test:output-pipeline-scheduler`: prošel před i po první změně.
+- Aktivní runtime audit nyní eviduje 316 live public modulů, 184 staged/server modulů a 0 nedosažitelných public modulů.
+
+Největší potvrzené oblasti pro další práci:
+
+1. `public/runtime/render_pipeline.js` (1600 řádků): oddělit neměnné frame závislosti od per-layer práce a změřit CPU render bez změny frame kontraktu.
+2. `public/generator.js` + `public/runtime/generator_engine.js`: přidat opakovatelný benchmark a sledovat alokace při dvojím renderu/live publish cestě.
+3. `public/runtime/output_pipeline.js` + Art-Net/Serial adaptéry: sjednotit cancellation a shutdown napříč transporty; zachovat single-writer a backpressure kontrakty.
+4. Diagnostika/UI: teprve po hotpath měření omezovat DOM rebuildy a snapshot serializaci podle signatury změny.
+
+První provedený zásah je explicitní `dispose()` output scheduleru s regresním testem. Další změny budou izolované po jednom tématu a před každou optimalizací vznikne měřitelný baseline.
 
 ## Pravidla postupného provádění
 

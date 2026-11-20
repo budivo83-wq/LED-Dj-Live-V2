@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-11-16T23:27:29.498Z",
+  "generatedAt": "2026-11-20T08:01:31.218Z",
   "summary": {
     "htmlRoots": 11,
-    "livePublicJs": 312,
+    "livePublicJs": 316,
     "unreachedPublicJs": 0,
-    "stagedSrcJs": 182
+    "stagedSrcJs": 184
   },
   "roots": [
     "public/shell.html",
@@ -156,7 +156,9 @@
     {
       "rel": "public/gpu_renderer.js",
       "status": "LIVE_IMPORT",
-      "outputHits": [],
+      "outputHits": [
+        "serial"
+      ],
       "hotHits": [
         "setTimeout"
       ]
@@ -1113,6 +1115,15 @@
       ]
     },
     {
+      "rel": "public/runtime/output_transport_adapter.js",
+      "status": "LIVE_IMPORT",
+      "outputHits": [
+        "Serial",
+        "WebSocket"
+      ],
+      "hotHits": []
+    },
+    {
       "rel": "public/runtime/output_writer_deep_report_37bx.js",
       "status": "LIVE_IMPORT",
       "outputHits": [
@@ -1141,6 +1152,17 @@
       "hotHits": [
         "setInterval",
         "setTimeout"
+      ]
+    },
+    {
+      "rel": "public/runtime/preview_window.js",
+      "status": "LIVE_IMPORT",
+      "outputHits": [
+        "fetch("
+      ],
+      "hotHits": [
+        "dispatchEvent",
+        "addEventListener"
       ]
     },
     {
@@ -2413,6 +2435,14 @@
         "WebSocket"
       ],
       "hotHits": []
+    },
+    {
+      "rel": "src/server/windows_preview_topmost.js",
+      "status": "SERVER_OR_STAGED_SRC",
+      "outputHits": [],
+      "hotHits": [
+        "setTimeout"
+      ]
     },
     {
       "rel": "src/server/ws_controller.js",

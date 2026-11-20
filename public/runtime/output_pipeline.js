@@ -20,6 +20,7 @@ export function createOutputPipeline(deps) {
   let queuedAt = 0;
   let timerId = 0;
   let schedulerActive = false;
+  let disposed = false;
   let nextWakeAt = 0;
   let sending = false;
   let nextAt = 0;
@@ -228,6 +229,7 @@ export function createOutputPipeline(deps) {
   }
 
   function enqueue(frame) {
+    if (disposed) return;
     const packet = normalizeFrameInput(frame);
     if (!packet) return;
     if (!isEnabled()) {
@@ -275,13 +277,13 @@ export function createOutputPipeline(deps) {
   // recompute wake time against performance.now(), and publish metrics only from
   // the normal throttled metrics path.
   function arm() {
-    if (schedulerActive || timerId || sending) return;
+    if (disposed || schedulerActive || timerId || sending) return;
     schedulerActive = true;
     scheduleNextWake();
   }
 
   function scheduleNextWake() {
-    if (!schedulerActive) return;
+    if (disposed || !schedulerActive) return;
     if (timerId) {
       window.clearTimeout(timerId);
       timerId = 0;
@@ -293,6 +295,7 @@ export function createOutputPipeline(deps) {
   }
 
   function onSchedulerWake() {
+    if (disposed) return;
     timerId = 0;
     const hadWork = Boolean(queuedFrame);
     drain();
@@ -311,7 +314,7 @@ export function createOutputPipeline(deps) {
   }
 
   function drain() {
-    if (sending) return;
+    if (disposed || sending) return;
     if (!queuedFrame) {
       return;
     }
@@ -401,6 +404,7 @@ export function createOutputPipeline(deps) {
       nextAt = until;
     } finally {
       sending = false;
+      if (disposed) return;
       // STEP37AC: do not emit output-pipeline DOM/debug metrics on every sent frame.
       // Drops/errors/health changes still bypass the interval via the important gate.
       emitMetrics();
@@ -412,6 +416,7 @@ export function createOutputPipeline(deps) {
   }
 
   function flush() {
+    if (disposed) return;
     if (timerId) {
       window.clearTimeout(timerId);
       timerId = 0;
@@ -421,9 +426,30 @@ export function createOutputPipeline(deps) {
     drain();
   }
 
+  // Explicit teardown keeps the single-writer scheduler lifecycle bounded.
+  // Callers that rebuild runtime services must not leave a pending timeout or
+  // a queued frame capable of sending after the old service is gone.
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    if (timerId) {
+      window.clearTimeout(timerId);
+      timerId = 0;
+    }
+    queuedFrame = null;
+    queuedMeta = null;
+    queuedAt = 0;
+    schedulerActive = false;
+    nextWakeAt = 0;
+    metrics.queueDepth = 0;
+    metrics.timerArmed = false;
+    metrics.schedulerActive = false;
+  }
+
   return {
     enqueue,
     flush,
+    dispose,
     getMetrics: snapshotMetrics
   };
 }
