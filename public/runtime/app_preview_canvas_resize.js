@@ -110,6 +110,12 @@ export function createAppPreviewCanvasResize({
   }
 
   function measureShaderTarget() {
+    const projection = window.__ledPreviewWindowSizes?.shaderPreviewCanvas;
+    if (projection) {
+      const dpr = Math.max(1, getDevicePixelRatio() || 1);
+      return { width: Math.max(1, Math.round(projection.width * dpr)),
+        height: Math.max(1, Math.round(projection.height * dpr)) };
+    }
     const rect = previewBox?.getBoundingClientRect?.();
     const dpr = Math.max(1, getDevicePixelRatio() || 1);
     const { width: matrixWidth, height: matrixHeight } = getDimensions();
@@ -235,12 +241,14 @@ export function createAppPreviewCanvasResize({
       const rect = previewBox?.getBoundingClientRect?.();
       const stageRect = stagePreviewCanvas.getBoundingClientRect?.();
       const dpr = Math.max(1, getDevicePixelRatio() || 1);
-      const stageWidth = Math.max(1, Math.round((stageRect?.width || rect?.width || stagePreviewCanvas.clientWidth || width) * dpr));
-      const stageHeight = Math.max(1, Math.round((stageRect?.height || rect?.height || stagePreviewCanvas.clientHeight || height) * dpr));
+      const projection = window.__ledPreviewWindowSizes?.stagePreviewCanvas;
+      const stageWidth = Math.max(1, Math.round((projection?.width || stageRect?.width || rect?.width || stagePreviewCanvas.clientWidth || width) * dpr));
+      const stageHeight = Math.max(1, Math.round((projection?.height || stageRect?.height || rect?.height || stagePreviewCanvas.clientHeight || height) * dpr));
       stagePreviewRenderer.resize(stageWidth, stageHeight);
     }
     const resizeStageMini = (miniCanvas, miniRenderer) => {
-      if (!miniCanvas || !miniRenderer || miniCanvas.offsetParent === null) return;
+      const projection = window.__ledPreviewWindowSizes?.[miniCanvas?.id];
+      if (!miniCanvas || !miniRenderer || (!projection && miniCanvas.offsetParent === null)) return;
       if (miniRenderer === stagePixelPreviewRenderer) {
         const pixelWidth = Math.max(1, Math.round(matrixWidth * getCellSize()));
         const pixelHeight = Math.max(1, Math.round(matrixHeight * getCellSize()));
@@ -250,8 +258,8 @@ export function createAppPreviewCanvasResize({
       }
       const rect = miniCanvas.getBoundingClientRect?.();
       const dpr = Math.max(1, getDevicePixelRatio() || 1);
-      const miniWidth = Math.max(1, Math.round((rect?.width || miniCanvas.clientWidth || width) * dpr));
-      const miniHeight = Math.max(1, Math.round((rect?.height || miniCanvas.clientHeight || height) * dpr));
+      const miniWidth = Math.max(1, Math.round((projection?.width || rect?.width || miniCanvas.clientWidth || width) * dpr));
+      const miniHeight = Math.max(1, Math.round((projection?.height || rect?.height || miniCanvas.clientHeight || height) * dpr));
       if (miniCanvas.width !== miniWidth) miniCanvas.width = miniWidth;
       if (miniCanvas.height !== miniHeight) miniCanvas.height = miniHeight;
       miniRenderer.resize?.(miniWidth, miniHeight, matrixWidth, matrixHeight);

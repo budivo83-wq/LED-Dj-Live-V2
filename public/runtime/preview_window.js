@@ -17,6 +17,22 @@ export function bindPreviewWindow(doc) {
   if (!button || button.dataset.bound) return;
   button.dataset.bound = '1';
   const owner = doc.defaultView;
+  const collapse = doc.getElementById('previewCollapseToggle');
+  const panel = doc.getElementById('previewPanel');
+  function setCollapsed(value) {
+    if (panel && panel.classList.contains('is-collapsed') !== value) collapse?.click();
+  }
+  function resizeProjection() {
+    if (!popup || popup.closed) return;
+    const layout = previewWindowLayout(doc.body.dataset);
+    const sizes = {};
+    for (const [index, id] of (layout?.canvases || []).entries()) {
+      sizes[id] = { width: popup.innerWidth, height: popup.innerHeight *
+        (layout.canvases.length === 2 ? (index === 0 ? 1/3 : 2/3) : 1) };
+    }
+    owner.__ledPreviewWindowSizes = sizes;
+    owner.dispatchEvent(new owner.CustomEvent('led-preview-layout-changed'));
+  }
   let popup, key, streams = [];
   function stop() {
     for (const stream of streams) for (const track of stream.getTracks()) track.stop();
@@ -31,6 +47,7 @@ export function bindPreviewWindow(doc) {
     if (next === key) return;
     stop();
     key = next;
+    resizeProjection();
     const body = popup.document.body;
     body.replaceChildren();
     popup.document.title = 'LED Dj Live · ' + (layout?.title || 'Preview');
@@ -47,7 +64,7 @@ export function bindPreviewWindow(doc) {
         streams.push(stream);
         const video = popup.document.createElement('video');
         video.muted = video.autoplay = video.playsInline = true;
-        video.style.cssText = 'width:100%;height:100%;min-height:0;object-fit:contain';
+        video.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0;object-fit:fill';
         const style = owner.getComputedStyle(canvas);
         video.style.filter = style.filter;
         video.style.imageRendering = style.imageRendering;
@@ -81,7 +98,14 @@ export function bindPreviewWindow(doc) {
     if (popup && !popup.closed) { popup.focus(); return; }
     popup = owner.open('', '_blank', 'popup,resizable=yes,width=960,height=600');
     if (!popup) { owner.alert('Povol pro LED Dj Live otevírání vyskakovacích oken.'); return; }
-    popup.addEventListener('pagehide', () => { stop(); popup = null; }, { once:true });
+    popup.addEventListener('pagehide', () => {
+      stop(); popup = null;
+      delete owner.__ledPreviewWindowSizes;
+      setCollapsed(false);
+      owner.dispatchEvent(new owner.CustomEvent('led-preview-layout-changed'));
+    }, { once:true });
+    popup.addEventListener('resize', resizeProjection);
+    setCollapsed(true);
     popup.document.addEventListener('dblclick', event => {
       if (event.target.tagName === 'VIDEO') void toggleFullscreen();
     });
@@ -90,6 +114,9 @@ export function bindPreviewWindow(doc) {
       if (control) control.hidden = Boolean(popup.document.fullscreenElement);
     });
     sync();
+  });
+  collapse?.addEventListener('click', () => {
+    if (popup && !popup.closed && !panel?.classList.contains('is-collapsed')) popup.close();
   });
   const observer = new MutationObserver(sync);
   observer.observe(doc.body, { attributes:true, attributeFilter:['data-preview-mode','data-stage-preview-variant','data-shader-preview-size'] });

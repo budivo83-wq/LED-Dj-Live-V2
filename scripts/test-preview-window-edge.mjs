@@ -12,6 +12,7 @@ const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
 assert.ok(edge, 'Microsoft Edge is required');
 const moduleSource = readFileSync(new URL('../public/runtime/preview_window.js', import.meta.url));
 const page = `<body data-preview-mode="pixel-big"><button id="previewWindowBtn">OPEN</button>
+<section id="previewPanel"><button id="previewCollapseToggle">Collapse</button></section>
 <canvas id="ledCanvas"></canvas><canvas id="shaderPreviewCanvas"></canvas><canvas id="stagePreviewCanvas"></canvas>
 <script type="module">
 import {bindPreviewWindow} from '/preview.js';
@@ -19,8 +20,12 @@ const open = window.open.bind(window);
 let popup;
 window.open = (...args) => popup = open(...args);
 try {
+  const panel = document.getElementById('previewPanel');
+  const collapse = document.getElementById('previewCollapseToggle');
+  collapse.onclick = () => panel.classList.toggle('is-collapsed');
   bindPreviewWindow(document);
   document.querySelector('button').click();
+  if (!panel.classList.contains('is-collapsed')) throw Error('main preview did not collapse');
   for (const [mode,title] of [['pixel-big','Pixel Big'],['shader','Shader Big'],['stage','Stage']]) {
     document.body.dataset.previewMode = mode;
     document.body.dataset.shaderPreviewSize = 'big';
@@ -28,6 +33,9 @@ try {
     const video = popup.document.querySelector('video');
     const track = video?.srcObject?.getVideoTracks()[0];
     if (!popup.document.title.endsWith(title) || track?.readyState !== 'live') throw Error(title);
+    const sizes = window.__ledPreviewWindowSizes;
+    if (!Object.values(sizes).every(s=>s.width===popup.innerWidth && s.height===popup.innerHeight)) throw Error('projection dimensions');
+    if (popup.getComputedStyle(video).objectFit !== 'fill') throw Error('preview does not fill window');
     const canvas = document.getElementById({shader:'shaderPreviewCanvas',stage:'stagePreviewCanvas','pixel-big':'ledCanvas'}[mode]);
     const ctx = canvas.getContext('2d');
     for(let i=0;i<60 && video.readyState<2;i++) {
@@ -47,6 +55,11 @@ try {
   popup.close();
   for(let i=0;i<30 && track.readyState !== 'ended';i++) await new Promise(r=>setTimeout(r,50));
   if(track.readyState !== 'ended') throw Error('track cleanup');
+  if(panel.classList.contains('is-collapsed')) throw Error('main preview not restored');
+  document.getElementById('previewWindowBtn').click();
+  collapse.click();
+  await new Promise(r=>setTimeout(r,100));
+  if(!popup.closed) throw Error('expanding main preview did not close projection');
   await fetch('/result',{method:'POST',body:'PASS'});
 } catch(e) { await fetch('/result',{method:'POST',body:String(e)}); }
 </script>`;
