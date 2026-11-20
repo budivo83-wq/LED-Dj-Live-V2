@@ -136,8 +136,8 @@ function packRgb(r, g, b) {
     | Math.max(0, Math.min(255, Math.round(b * 255)));
 }
 
-function renderPixel(x, y, width, height, time, beat, patch, graphPlan) {
-  const cache = getRenderCache(patch, graphPlan);
+function renderPixel(x, y, width, height, time, beat, cache, accents) {
+  const { externalAccent, dropAccent, phraseAccent, beatPulse, macroPulse } = accents;
   const { modules, outMix, plasmaMix, tunnelMix, gridMix, particleMix,
     kaleidoMix, colorFlowMix, gateMix, scanlineMix, liquidGlassMix,
     electricVeinsMix, fractalSnakeMix, solarWindMix, digitalRainMix,
@@ -163,12 +163,6 @@ function renderPixel(x, y, width, height, time, beat, patch, graphPlan) {
   const r = Math.hypot(ax, ay);
   const a = Math.atan2(ay, ax) / Math.PI;
   const t = time * (0.2 + speed * 1.7);
-  const beatContext = patch.beatContext && typeof patch.beatContext === 'object' ? patch.beatContext : {};
-  const externalAccent = clamp01(beatContext.accent, 0);
-  const dropAccent = clamp01(beatContext.dropAccent, 0);
-  const phraseAccent = clamp01(beatContext.phraseAccent, 0);
-  const beatPulse = Math.max(0.5 + 0.5 * Math.sin(beat * Math.PI * 2), externalAccent * 0.92, dropAccent);
-  const macroPulse = 0.65 + pulse * beatPulse * 0.72 + dropAccent * 0.12;
   let field = 0;
 
   if (plasmaMix > 0.001) {
@@ -302,10 +296,17 @@ export function renderGeneratorFrame(options = {}) {
   const beat = Number(options.beat ?? (time * bpm / 60)) || 0;
   const graphPlan = options.graphPlan || graphToRenderPlan(options.graph || patch.graph || { nodes: [] });
   const frame = new Uint8Array(width * height * 3);
+  const cache = getRenderCache(patch, graphPlan);
+  const externalAccent = clamp01(patch.beatContext?.accent, 0);
+  const dropAccent = clamp01(patch.beatContext?.dropAccent, 0);
+  const phraseAccent = clamp01(patch.beatContext?.phraseAccent, 0);
+  const beatPulse = Math.max(0.5 + 0.5 * Math.sin(beat * Math.PI * 2), externalAccent * 0.92, dropAccent);
+  const macroPulse = 0.65 + cache.pulse * beatPulse * 0.72 + dropAccent * 0.12;
+  const accents = { externalAccent, dropAccent, phraseAccent, beatPulse, macroPulse };
   let offset = 0;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const rgb = renderPixel(x, y, width, height, time, beat, patch, graphPlan);
+      const rgb = renderPixel(x, y, width, height, time, beat, cache, accents);
       frame[offset++] = (rgb >> 16) & 255;
       frame[offset++] = (rgb >> 8) & 255;
       frame[offset++] = rgb & 255;
