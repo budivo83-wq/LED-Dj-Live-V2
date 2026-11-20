@@ -39,7 +39,8 @@
 - [ ] Omezit DOM rebuildy diagnostických panelů na změnu signatury stavu.
 - [ ] Prověřit `innerHTML` v aktivních smyčkách a přesunout statické části do šablon.
 - [ ] Sjednotit telemetry budget a obnovovací periody podle aktivní obrazovky.
-- [ ] Přidat jednoduchý benchmark pro preview FPS, output FPS a queue pressure.
+- [x] Přidat jednoduchý benchmark pro generátorový render (`npm run benchmark:generator-render`).
+- [ ] Doplnit preview FPS, output FPS a queue pressure benchmark do stejného měřicího workflow.
 
 ## Analýza a pořadí provádění — 2026-11-20
 
@@ -58,7 +59,7 @@ Největší potvrzené oblasti pro další práci:
 3. `public/runtime/output_pipeline.js` + Art-Net/Serial adaptéry: sjednotit cancellation a shutdown napříč transporty; zachovat single-writer a backpressure kontrakty.
 4. Diagnostika/UI: teprve po hotpath měření omezovat DOM rebuildy a snapshot serializaci podle signatury změny.
 
-První provedený zásah je explicitní `dispose()` output scheduleru s regresním testem. Další změny budou izolované po jednom tématu a před každou optimalizací vznikne měřitelný baseline.
+První provedený zásah je explicitní `dispose()` output scheduleru s regresním testem. Druhý zásah přesunul neměnné frame výpočty mimo pixelovou smyčku generátoru a přidal měření 300×8 renderu. Další změny budou izolované po jednom tématu a před každou optimalizací vznikne měřitelný baseline.
 
 ## Pravidla postupného provádění
 

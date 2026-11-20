@@ -136,7 +136,8 @@ function packRgb(r, g, b) {
     | Math.max(0, Math.min(255, Math.round(b * 255)));
 }
 
-function renderPixel(x, y, width, height, time, beat, cache, accents) {
+function renderPixel(x, y, frameContext, cache, accents) {
+  const { width, height, time, beat, invWidth, invHeight, unitWidth, unitHeight, aspect, t } = frameContext;
   const { externalAccent, dropAccent, phraseAccent, beatPulse, macroPulse } = accents;
   const { modules, outMix, plasmaMix, tunnelMix, gridMix, particleMix,
     kaleidoMix, colorFlowMix, gateMix, scanlineMix, liquidGlassMix,
@@ -144,8 +145,8 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
     magneticParticlesMix, neonOrganismMix, audioPulseFieldMix, energy,
     density, speed, colorShift, feedback, warp, pulse, shimmer } = cache;
   if (outMix <= 0.001) return 0;
-  let nx = (x / Math.max(1, width - 1)) * 2 - 1;
-  let ny = (y / Math.max(1, height - 1)) * 2 - 1;
+  let nx = (x * invWidth) * 2 - 1;
+  let ny = (y * invHeight) * 2 - 1;
   if (kaleidoMix > 0.001) {
     const folds = 2 + Math.round(kaleidoMix * 5);
     const angle = Math.atan2(ny, nx);
@@ -154,7 +155,6 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
     nx = Math.cos(folded * Math.PI) * radius;
     ny = Math.sin(folded * Math.PI) * radius * Math.sign(ny || 1);
   }
-  const aspect = width / Math.max(1, height);
   const liquidLens = liquidGlassMix * Math.sin(nx * (8.0 + density * 14.0) + time * (0.8 + speed * 2.0)) * Math.cos(ny * (5.0 + warp * 10.0) - time * 1.2) * 0.12;
   const windShear = solarWindMix * Math.sin(ny * (3.0 + density * 12.0) + time * (1.0 + speed * 5.0)) * 0.10;
   const warpWave = Math.sin(time * (0.55 + speed * 1.25) + ny * (2.0 + density * 8.0)) * warp * 0.16;
@@ -162,7 +162,6 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
   const ay = ny + Math.cos(time * (0.42 + speed) + nx * 5.0) * warp * 0.08 + liquidGlassMix * Math.sin(nx * 11.0 - time * 1.7) * 0.05;
   const r = Math.hypot(ax, ay);
   const a = Math.atan2(ay, ax) / Math.PI;
-  const t = time * (0.2 + speed * 1.7);
   let field = 0;
 
   if (plasmaMix > 0.001) {
@@ -174,8 +173,8 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
     field += tunnelMix * 0.56 * (0.5 + 0.5 * tunnel);
   }
   if (gridMix > 0.001) {
-    const gx = Math.abs(Math.sin((x / width) * Math.PI * (8 + density * 36) - t * 3));
-    const gy = Math.abs(Math.sin((y / height) * Math.PI * (2 + density * 10) + t * 1.7));
+    const gx = Math.abs(Math.sin((x * unitWidth) * Math.PI * (8 + density * 36) - t * 3));
+    const gy = Math.abs(Math.sin((y * unitHeight) * Math.PI * (2 + density * 10) + t * 1.7));
     const grid = 1 - Math.min(gx, gy);
     field += gridMix * 0.34 * smoothstep(0.78, 0.98, grid);
   }
@@ -190,7 +189,7 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
     field += liquidGlassMix * 0.38 * Math.pow(glass, 1.7);
   }
   if (fractalSnakeMix > 0.001) {
-    const snakePath = Math.sin((x / width) * Math.PI * (2.5 + density * 7.0) - t * (2.0 + speed * 3.0));
+    const snakePath = Math.sin((x * unitWidth) * Math.PI * (2.5 + density * 7.0) - t * (2.0 + speed * 3.0));
     const snakeBody = 1 - Math.min(1, Math.abs(ny - snakePath * (0.32 + warp * 0.28)) * (3.2 + density * 8.0));
     const scales = 0.5 + 0.5 * Math.sin((x + y * 9) * (0.10 + density * 0.18) + t * 3.0);
     field += fractalSnakeMix * (0.25 + energy * 0.30) * Math.max(0, snakeBody) * (0.45 + scales * 0.55);
@@ -202,7 +201,7 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
     field += neonOrganismMix * (0.18 * membrane + 0.38 * core * (0.5 + beatPulse * pulse));
   }
   if (solarWindMix > 0.001) {
-    const streak = Math.pow(0.5 + 0.5 * Math.sin((x / width) * Math.PI * (16 + density * 32) - t * (6.0 + speed * 10.0) + y * 1.7), 7.0);
+    const streak = Math.pow(0.5 + 0.5 * Math.sin((x * unitWidth) * Math.PI * (16 + density * 32) - t * (6.0 + speed * 10.0) + y * 1.7), 7.0);
     field += solarWindMix * streak * (0.10 + energy * 0.28 + shimmer * 0.14);
   }
   if (magneticParticlesMix > 0.001) {
@@ -222,7 +221,7 @@ function renderPixel(x, y, width, height, time, beat, cache, accents) {
   }
   if (digitalRainMix > 0.001) {
     const col = Math.floor(x / Math.max(2, 12 - density * 7));
-    const dropHead = fract((y / height) + hash2(col, 0, 11) + t * (0.18 + speed * 0.75));
+    const dropHead = fract((y * unitHeight) + hash2(col, 0, 11) + t * (0.18 + speed * 0.75));
     const trail = Math.pow(1 - Math.abs(dropHead - 0.08) * 5.0, 5.0);
     const glyph = hash2(col, Math.floor((y + t * 18) / 1.7), Math.floor(beat * 2));
     field += digitalRainMix * Math.max(0, trail) * (0.14 + glyph * 0.28 + energy * 0.14);
@@ -303,10 +302,22 @@ export function renderGeneratorFrame(options = {}) {
   const beatPulse = Math.max(0.5 + 0.5 * Math.sin(beat * Math.PI * 2), externalAccent * 0.92, dropAccent);
   const macroPulse = 0.65 + cache.pulse * beatPulse * 0.72 + dropAccent * 0.12;
   const accents = { externalAccent, dropAccent, phraseAccent, beatPulse, macroPulse };
+  const frameContext = {
+    width,
+    height,
+    time,
+    beat,
+    invWidth: 1 / Math.max(1, width - 1),
+    invHeight: 1 / Math.max(1, height - 1),
+    unitWidth: 1 / width,
+    unitHeight: 1 / height,
+    aspect: width / Math.max(1, height),
+    t: time * (0.2 + cache.speed * 1.7)
+  };
   let offset = 0;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const rgb = renderPixel(x, y, width, height, time, beat, cache, accents);
+      const rgb = renderPixel(x, y, frameContext, cache, accents);
       frame[offset++] = (rgb >> 16) & 255;
       frame[offset++] = (rgb >> 8) & 255;
       frame[offset++] = rgb & 255;
