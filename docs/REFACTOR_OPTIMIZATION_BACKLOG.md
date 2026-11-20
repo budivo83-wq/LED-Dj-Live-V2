@@ -24,6 +24,7 @@
 - [x] Zabránit opakované normalizaci neměnné výchozí konfigurace beat intelligence.
 - [ ] Změřit alokace a dobu `renderGeneratorFrame` před/po změnách.
 - [ ] Oddělit výpočet neměnných frame závislostí od per-layer práce v `render_pipeline.js`.
+- [x] Cachovat normalizované RGB ruční palety a invalidovat cache při změně barvy nebo aktivního slotu.
 - [ ] Prověřit serializaci diagnostiky a snapshotů mimo kritickou render/output cestu.
 - [ ] Sjednotit scheduler wake-up a cancellation logiku v output pipeline.
 

@@ -45,6 +45,7 @@ export function createLayerRuntime(deps) {
     key: "",
     table: new Uint8ClampedArray(256)
   };
+  const manualPaletteRgbCache = new WeakMap();
   let frameOutputCorrectionTable = null;
   let frameRenderTime = null;
   let frameWidth = 0;
@@ -172,12 +173,47 @@ export function createLayerRuntime(deps) {
   }
 
   function manualPaletteColor(palette, value) {
-    const colors = activeManualPaletteColors(palette).map(hexToRgb);
-    if (colors.length <= 1) return colors[0] || [0, 0, 0];
+    const colors = getManualPaletteRgbColors(palette);
+    if (colors.length <= 1) {
+      const color = colors[0];
+      return color ? [color[0], color[1], color[2]] : [0, 0, 0];
+    }
     const position = clamp01(value) * (colors.length - 1);
     const index = Math.min(colors.length - 2, Math.floor(position));
     const local = position - index;
-    return mixColor(colors[index], colors[index + 1], local).map(clamp);
+    const start = colors[index];
+    const end = colors[index + 1];
+    const keep = 1 - local;
+    return [
+      clamp(start[0] * keep + end[0] * local),
+      clamp(start[1] * keep + end[1] * local),
+      clamp(start[2] * keep + end[2] * local)
+    ];
+  }
+
+  function getManualPaletteRgbColors(palette) {
+    if (!palette || typeof palette !== "object") return [];
+    const sourceColors = palette.colors;
+    const sourceActive = palette.active;
+    const activeIsArray = Array.isArray(sourceActive);
+    const color0 = sourceColors?.[0];
+    const color1 = sourceColors?.[1];
+    const color2 = sourceColors?.[2];
+    const active0 = activeIsArray ? sourceActive[0] : undefined;
+    const active1 = activeIsArray ? sourceActive[1] : undefined;
+    const active2 = activeIsArray ? sourceActive[2] : undefined;
+    const cached = manualPaletteRgbCache.get(palette);
+    if (cached
+      && cached.color0 === color0 && cached.color1 === color1 && cached.color2 === color2
+      && cached.activeIsArray === activeIsArray
+      && cached.active0 === active0 && cached.active1 === active1 && cached.active2 === active2) {
+      return cached.rgb;
+    }
+    const rgb = activeManualPaletteColors(palette).map(hexToRgb);
+    manualPaletteRgbCache.set(palette, {
+      color0, color1, color2, activeIsArray, active0, active1, active2, rgb
+    });
+    return rgb;
   }
 
   function renderLayerColor(layerKey, layerState, layerModules, x, y) {

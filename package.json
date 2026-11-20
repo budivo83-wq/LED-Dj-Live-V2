@@ -58,6 +58,7 @@
     "test:generator-step38v": "node scripts/test-generator-step38v.mjs",
     "benchmark:generator-render": "node scripts/benchmark-generator-render.mjs",
     "benchmark:cpu-compose": "node scripts/benchmark-cpu-compose.mjs",
+    "test:manual-palette-cache": "node scripts/test-manual-palette-cache.mjs",
     "test:musical-shader-library": "node scripts/test-musical-shader-library.mjs",
     "test:output-pipeline-scheduler": "node scripts/test-output-pipeline-scheduler.mjs",
     "test:artnet-output-fps-stability": "node scripts/test-artnet-output-fps-stability.mjs"
