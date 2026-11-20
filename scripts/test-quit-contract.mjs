@@ -12,16 +12,15 @@ const uiFiles = [
   "public/shorts.js"
 ];
 
-assert.match(launcher, /taskkill\.exe \/PID \$pid \/T \/F/);
-assert.match(launcher, /Stop-ProcessTree \$script:node\.Id/);
-assert.match(launcher, /Get-CimInstance Win32_Process/);
-assert.match(launcher, /\.Name -eq 'msedge\.exe'/);
-assert.match(launcher, /Get-Process -Id \$script:node\.Id/);
-assert.match(vbs, /taskkill\.exe \/PID \$pid \/T \/F/);
-assert.match(vbs, /Stop-ProcessTree \$script:node\.Id/);
-assert.match(vbs, /Get-CimInstance Win32_Process/);
-assert.match(vbs, /\.Name -eq 'msedge\.exe'/);
-assert.match(vbs, /Get-Process -Id \$script:node\.Id/);
+assert.match(launcher, /\$project = \$PSScriptRoot/);
+assert.match(launcher, /taskkill\.exe \/PID \$process\.Id \/T \/F/);
+assert.match(launcher, /Stop-OwnedProcessTree \$script:node/);
+assert.match(launcher, /Stop-OwnedProcessTree \$script:edgeProc/);
+assert.match(launcher, /\$activate\.WaitOne\(250\)/);
+assert.match(launcher, /AppActivate\(\$script:edgeProc\.Id\)/);
+assert.doesNotMatch(launcher, /Get-CimInstance Win32_Process/);
+assert.match(vbs, /\.launch_leddj\.ps1/);
+assert.doesNotMatch(vbs, /CreateTextFile/);
 assert.match(ops, /app\.post\("\/api\/device\/quit"/);
 assert.match(ops, /shutdown\("api:quit"\)/);
 

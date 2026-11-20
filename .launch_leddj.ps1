@@ -1,5 +1,5 @@
-$ErrorActionPreference = 'SilentlyContinue'
-$project = 'C:\Users\budiv\Documents\BudiSoft studio\BudiSoft studio\LED Dj live\v1.5.2\LED_Dj_live_clean_STEP38V_GENERATOR_BEAT_INTELLIGENCE'
+$ErrorActionPreference = 'Stop'
+$project = $PSScriptRoot
 $url = 'http://localhost:3000'
 $healthUrl = 'http://127.0.0.1:3000/api/health'
 $logPath = Join-Path $project 'launcher.log'
@@ -14,29 +14,27 @@ function Write-LauncherLog([string]$message) {
   Add-Content -LiteralPath $logPath -Value ("[$stamp] $message")
 }
 
-function Stop-ProcessTree([int]$pid) {
-  if (-not $pid) { return }
-  & taskkill.exe /PID $pid /T /F *> $null
+function Stop-OwnedProcessTree($process) {
+  if ($process -and -not $process.HasExited) {
+    & taskkill.exe /PID $process.Id /T /F *> $null
+  }
 }
 
 function Cleanup {
   if ($script:cleanedUp) { return }
   $script:cleanedUp = $true
-  if ($script:edgeProc) { Stop-ProcessTree $script:edgeProc.Id }
-  if ($script:node) { Stop-ProcessTree $script:node.Id }
-  Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine -like ('*' + $project.Replace('\\','\\\\') + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  $edgeProfile = Join-Path $project '.edge-app-profile'
-  Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -and $_.CommandLine -like ('*--user-data-dir=' + $edgeProfile + '*') } | ForEach-Object { Stop-ProcessTree $_.ProcessId }
+  try { Stop-OwnedProcessTree $script:edgeProc }
+  finally { Stop-OwnedProcessTree $script:node }
 }
 
 function Wait-ForHttpReady([string]$targetUrl, [int]$timeoutSec = 30) {
   $deadline = (Get-Date).AddSeconds($timeoutSec)
   while ((Get-Date) -lt $deadline) {
+    if ($script:node.HasExited) { return $false }
     try {
       $response = Invoke-WebRequest -Uri $targetUrl -UseBasicParsing -TimeoutSec 2 -MaximumRedirection 0 -ErrorAction Stop
-      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) { return $true }
+      if ($response.StatusCode -eq 200) { return $true }
     } catch {
-      if ($_.Exception.Response) { return $true }
       Start-Sleep -Milliseconds 250
     }
   }
@@ -47,7 +45,14 @@ function Show-LauncherError([string]$message) {
   [System.Windows.Forms.MessageBox]::Show($message, 'LED Dj live launcher', 'OK', 'Error') | Out-Null
 }
 
-Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
+# All desktop copies use port 3000. A second launch signals the owner.
+$created = $false
+$activate = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'Local\LedDjLive-Port3000-Activate', [ref]$created)
+if (-not $created) {
+  [void]$activate.Set()
+  $activate.Dispose()
+  return
+}
 try {
   Write-LauncherLog 'Starting backend node.exe server.js'
   $stdoutPath = Join-Path $project 'server.stdout.log'
@@ -58,11 +63,15 @@ try {
     $exitCode = if ($script:node.HasExited) { $script:node.ExitCode } else { 'running' }
     throw ('Server did not become ready on ' + $healthUrl + ' (node=' + $exitCode + ')')
   }
+  $listener = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction Stop
+  if ($script:node.HasExited -or $script:node.Id -notin $listener.OwningProcess) {
+    throw 'Port 3000 is already used by another server.'
+  }
   Write-LauncherLog 'Server ready on http://localhost:3000'
 
   $edgePaths = @(
-    $env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe',
-    ${env:ProgramFiles(x86)} + '\Microsoft\Edge\Application\msedge.exe'
+    ($env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe')
+    (${env:ProgramFiles(x86)} + '\Microsoft\Edge\Application\msedge.exe')
   )
   $edge = $edgePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
   if (-not $edge) { $edge = 'msedge.exe' }
@@ -74,11 +83,11 @@ try {
   $y = 0
 
   $profile = Join-Path $project '.edge-app-profile'
-  $args = @(
-    '--app=' + $url,
-    '--user-data-dir=' + $profile,
-    '--window-size=' + $width + ',' + $height,
-    '--window-position=' + $x + ',' + $y,
+  $edgeArgs = @(
+    "--app=$url"
+    "--user-data-dir=`"$profile`""
+    "--window-size=$width,$height"
+    "--window-position=$x,$y"
     '--disable-infobars',
     '--disable-session-crashed-bubble',
     '--no-first-run',
@@ -86,16 +95,22 @@ try {
     '--overscroll-history-navigation=0'
   )
 
-  $script:edgeProc = Start-Process -FilePath $edge -ArgumentList $args -PassThru
+  $script:edgeProc = Start-Process -FilePath $edge -ArgumentList $edgeArgs -PassThru
   Write-LauncherLog ('Edge started with PID ' + $script:edgeProc.Id)
   while ($script:edgeProc -and -not $script:edgeProc.HasExited) {
-    if ($script:node -and -not (Get-Process -Id $script:node.Id -ErrorAction SilentlyContinue)) { break }
-    Start-Sleep -Milliseconds 250
+    if ($script:node.HasExited) { break }
+    if ($activate.WaitOne(250)) {
+      try {
+        (New-Object -ComObject WScript.Shell).AppActivate($script:edgeProc.Id) | Out-Null
+      } catch {
+        Write-Warning "Could not focus the existing window: $_"
+      }
+    }
   }
 } catch {
   $err = $_.Exception.Message
   Write-LauncherLog ('ERROR: ' + $err)
   Show-LauncherError ($err + [Environment]::NewLine + 'Zkontroluj launcher.log a server.err.log ve slozce projektu.')
 } finally {
-  Cleanup
+  try { Cleanup } finally { $activate.Dispose() }
 }
