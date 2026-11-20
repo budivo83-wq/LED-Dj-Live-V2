@@ -65,6 +65,8 @@ export function bindPreviewWindow(doc) {
         const video = popup.document.createElement('video');
         video.muted = video.autoplay = video.playsInline = true;
         video.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0;object-fit:fill';
+        // Preserve geometry while captureStream catches up after a resize.
+        if (id === 'shaderPreviewCanvas' || id === 'stageShaderPreviewCanvas') video.style.objectFit = 'contain';
         const style = owner.getComputedStyle(canvas);
         video.style.filter = style.filter;
         video.style.imageRendering = style.imageRendering;

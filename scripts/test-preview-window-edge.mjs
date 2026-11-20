@@ -16,10 +16,40 @@ const page = `<body data-preview-mode="pixel-big"><button id="previewWindowBtn">
 <canvas id="ledCanvas"></canvas><canvas id="shaderPreviewCanvas"></canvas><canvas id="stagePreviewCanvas"></canvas>
 <script type="module">
 import {bindPreviewWindow} from '/preview.js';
+import {createShaderSceneRenderer} from '/gpu_renderer.js';
+import {gpuFor} from '/shader_anim_engine.js';
 const open = window.open.bind(window);
 let popup;
 window.open = (...args) => popup = open(...args);
 try {
+  const target = document.createElement('canvas');
+  target.id = 'aspectTest';
+  const renderer = createShaderSceneRenderer(target);
+  if (!renderer) throw Error('WebGL unavailable');
+  const layer = {gpu:gpuFor('shader_moire_rings'),params:[.5,.5,.5,.5],
+    time:0,master:1,visibility:1,mix:1};
+  const scene = {enabled:true,width:30,height:10,time:0,beat:0,cross:0,
+    master:1,gamma:1,brightnessLimit:1,layers:[layer,layer]};
+  // Central 100x100 pixels must depict the same scene at every window aspect.
+  const frames = [];
+  for (const [width,height] of [[100,100],[200,100],[100,200]]) {
+    window.__ledPreviewWindowSizes = {aspectTest:{width,height}};
+    renderer.resize(width,height);
+    if (!renderer.drawShaderScene(scene)) throw Error('shader compile failed');
+    const pixels = renderer.readFrame();
+    const center = [];
+    for(let y=0;y<100;y++) for(let x=0;x<100;x++) {
+      const offset = ((y+(height-100)/2)*width+x+(width-100)/2)*3;
+      center.push(...pixels.subarray(offset,offset+3));
+    }
+    frames.push(center);
+  }
+  if (!frames[0].some(v=>v>20)) throw Error('shader rendered black');
+  for(const frame of frames.slice(1)) {
+    const error = frame.reduce((sum,v,i)=>sum+Math.abs(v-frames[0][i]),0)/frame.length;
+    if(error>2) throw Error('shader aspect distortion: '+error);
+  }
+  delete window.__ledPreviewWindowSizes;
   const panel = document.getElementById('previewPanel');
   const collapse = document.getElementById('previewCollapseToggle');
   collapse.onclick = () => panel.classList.toggle('is-collapsed');
@@ -35,7 +65,7 @@ try {
     if (!popup.document.title.endsWith(title) || track?.readyState !== 'live') throw Error(title);
     const sizes = window.__ledPreviewWindowSizes;
     if (!Object.values(sizes).every(s=>s.width===popup.innerWidth && s.height===popup.innerHeight)) throw Error('projection dimensions');
-    if (popup.getComputedStyle(video).objectFit !== 'fill') throw Error('preview does not fill window');
+    if (popup.getComputedStyle(video).objectFit !== (mode === 'shader' ? 'contain' : 'fill')) throw Error('preview sizing policy');
     const canvas = document.getElementById({shader:'shaderPreviewCanvas',stage:'stagePreviewCanvas','pixel-big':'ledCanvas'}[mode]);
     const ctx = canvas.getContext('2d');
     for(let i=0;i<60 && video.readyState<2;i++) {
@@ -93,11 +123,17 @@ const server = createServer(async (req,res) => {
     res.end(); report(message); return;
   }
   if(req.url === '/preview.js') { res.setHeader('Content-Type','text/javascript'); res.end(moduleSource); return; }
+  const moduleName = req.url.split('?')[0];
+  if (['/gpu_renderer.js','/shader_anim_engine.js'].includes(moduleName)) {
+    res.setHeader('Content-Type','text/javascript');
+    res.end(readFileSync(new URL('../public'+moduleName, import.meta.url))); return;
+  }
   res.setHeader('Content-Type','text/html'); res.end(page);
 });
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const browser = spawn(edge,['--headless=new','--remote-debugging-port=0','--disable-popup-blocking','--no-first-run',
+  '--use-angle=swiftshader','--enable-unsafe-swiftshader',
   '--disable-background-networking','--disable-extensions','--disable-background-timer-throttling',
   '--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore',windowsHide:true});
 let timer;

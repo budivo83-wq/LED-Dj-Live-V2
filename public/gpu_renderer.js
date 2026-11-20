@@ -115,6 +115,7 @@ export function createShaderSceneRenderer(canvas) {
 
   const positionBuffer = gl.createBuffer();
   const uvBuffer = gl.createBuffer();
+  const sceneUvBuffer = gl.createBuffer();
   const programs = new Map();
   const frameTexture = gl.createTexture();
   const frameProgram = createProgram(gl, `
@@ -147,6 +148,8 @@ export function createShaderSceneRenderer(canvas) {
   gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, sceneUvBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.DYNAMIC_DRAW);
   if (frameTexture) {
     gl.bindTexture(gl.TEXTURE_2D, frameTexture);
     // STEP37ED: when shader preview falls back to the low-resolution master
@@ -163,6 +166,8 @@ export function createShaderSceneRenderer(canvas) {
 
   let lastWidth = 0;
   let lastHeight = 0;
+  let lastSceneScaleX = 1;
+  let lastSceneScaleY = 1;
   let readbackRgba = null;
   let readbackFrames = [null, null];
   let readbackFrameIndex = 0;
@@ -170,11 +175,25 @@ export function createShaderSceneRenderer(canvas) {
   return {
     kind: "webgl",
     resize(width, height) {
-      if (width === lastWidth && height === lastHeight) return;
+      const detached = canvas.ownerDocument?.defaultView?.__ledPreviewWindowSizes?.[canvas.id];
+      const shortest = Math.max(1, Math.min(width, height));
+      const sceneScaleX = detached ? width / shortest : 1;
+      const sceneScaleY = detached ? height / shortest : 1;
+      if (width === lastWidth && height === lastHeight
+        && sceneScaleX === lastSceneScaleX && sceneScaleY === lastSceneScaleY) return;
       lastWidth = width;
       lastHeight = height;
+      lastSceneScaleX = sceneScaleX;
+      lastSceneScaleY = sceneScaleY;
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
+      const sceneUvs = new Float32Array(uvs.length);
+      for (let index = 0; index < uvs.length; index += 2) {
+        sceneUvs[index] = (uvs[index] - 0.5) * sceneScaleX + 0.5;
+        sceneUvs[index + 1] = (uvs[index + 1] - 0.5) * sceneScaleY + 0.5;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, sceneUvBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, sceneUvs, gl.DYNAMIC_DRAW);
       gl.viewport(0, 0, canvas.width, canvas.height);
     },
     drawShaderScene(scene) {
@@ -201,7 +220,7 @@ export function createShaderSceneRenderer(canvas) {
       gl.enableVertexAttribArray(shader.locations.position);
       gl.vertexAttribPointer(shader.locations.position, 2, gl.FLOAT, false, 0, 0);
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER, sceneUvBuffer);
       gl.enableVertexAttribArray(shader.locations.uv);
       gl.vertexAttribPointer(shader.locations.uv, 2, gl.FLOAT, false, 0, 0);
 
