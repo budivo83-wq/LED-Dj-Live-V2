@@ -64,6 +64,18 @@ export function createFrameComposer(deps) {
     return layerRuntime ? layerRuntime.applyOutputCorrection(color) : color;
   }
 
+  function applyOutputCorrectionInPlace(color, target) {
+    const layerRuntime = frameLayerRuntime || getLayerRuntime();
+    if (layerRuntime?.applyOutputCorrectionInPlace) {
+      return layerRuntime.applyOutputCorrectionInPlace(color, target);
+    }
+    const corrected = layerRuntime ? layerRuntime.applyOutputCorrection(color) : color;
+    target[0] = corrected[0];
+    target[1] = corrected[1];
+    target[2] = corrected[2];
+    return target;
+  }
+
   function renderPixelColor(layerKey, x, y, mix) {
     const layerState = frameLayerStates?.[layerKey] || getLayerState(layerKey);
     if (!layerState) return [0, 0, 0];
@@ -114,6 +126,7 @@ export function createFrameComposer(deps) {
 
   return {
     applyOutputCorrection,
+    applyOutputCorrectionInPlace,
     renderPixelColor,
     applySingleFx,
     beginFrame,

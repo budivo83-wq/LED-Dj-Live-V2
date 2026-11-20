@@ -1073,6 +1073,7 @@ async function init() {
     beginFrameComposition: () => frameComposer?.beginFrame?.(),
     blend,
     applyOutputCorrection,
+    applyOutputCorrectionInPlace: (color, target) => frameComposer?.applyOutputCorrectionInPlace?.(color, target) || target,
     getState: () => state,
     getTransitions: () => transitions,
     runtimeProfile: RUNTIME_PROFILE,

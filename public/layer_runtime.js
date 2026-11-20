@@ -125,6 +125,14 @@ export function createLayerRuntime(deps) {
     ];
   }
 
+  function applyOutputCorrectionInPlace(color, target) {
+    const table = frameOutputCorrectionTable || getOutputCorrectionTable();
+    target[0] = table[color[0] | 0] | 0;
+    target[1] = table[color[1] | 0] | 0;
+    target[2] = table[color[2] | 0] | 0;
+    return target;
+  }
+
   function getOutputCorrectionTable() {
     const master = clamp01(state.master);
     const brightnessLimit = clamp01(settings.brightnessLimit);
@@ -346,5 +354,5 @@ export function createLayerRuntime(deps) {
     updateAnimationSelectorBackground(layer, previewCanvas, now);
   }
 
-  return { layerTime, getLayerVisibility, applyOutputCorrection, beginFrame, manualPaletteColor, renderLayerColor, getLayerColor, drawLayerRawPreview };
+  return { layerTime, getLayerVisibility, applyOutputCorrection, applyOutputCorrectionInPlace, beginFrame, manualPaletteColor, renderLayerColor, getLayerColor, drawLayerRawPreview };
 }

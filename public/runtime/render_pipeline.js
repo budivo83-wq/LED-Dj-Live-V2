@@ -58,6 +58,7 @@ export function createRenderPipeline(deps) {
     beginFrameComposition,
     blend,
     applyOutputCorrection,
+    applyOutputCorrectionInPlace,
     getState,
     getTransitions,
     onGpuDrawFailed,
@@ -992,6 +993,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const fx2Active = isFxActive(fx2);
     const fxMasterActive = isFxActive(fxMaster);
     const fxMaster2Active = isFxActive(fxMaster2);
+    const correctedColor = [0, 0, 0];
     // STEP22GC: always compose the master frame while the global engine is ON.
     // The previous condition used isOutputEnabled(), which became tied to the
     // live transport gate during the Serial/ArtNet cleanup. Result: layer cards
@@ -1010,7 +1012,9 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
           const blended = blend(c1, c2);
           const postFx1 = fxMasterActive ? applySingleFx(blended, fxMaster, x, y, 2) : blended;
           const postFx2 = fxMaster2Active ? applySingleFx(postFx1, fxMaster2, x, y, 3) : postFx1;
-          const color = applyOutputCorrection(postFx2);
+          const color = applyOutputCorrectionInPlace
+            ? applyOutputCorrectionInPlace(postFx2, correctedColor)
+            : applyOutputCorrection(postFx2);
           const offset = rowOffset + x * 3;
           frame[offset] = color[0] | 0;
           frame[offset + 1] = color[1] | 0;
