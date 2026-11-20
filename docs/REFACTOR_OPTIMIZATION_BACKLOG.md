@@ -63,6 +63,16 @@ První provedený zásah je explicitní `dispose()` output scheduleru s regresn�
 
 ## Pravidla postupného provádění
 
+### Ověření CPU kompozice (2026-11-20)
+
+`npm run benchmark:cpu-compose` srovnává původní alokující API a scratch
+varianty skutečného composeru, FX a korekční tabulky. Používá syntetické
+vrstvy 300×8 a čtyři aktivní FX, střídá pořadí variant po zahřátí.
+Kontrola 112 celých RGB snímků zahrnuje sedm blend režimů a přechody.
+První běh: medián 0,483 → 0,466 ms; p95 0,634 → 0,610 ms.
+Jde o lokální Node měření, nikoli měření shaderů, DOM, live FPS nebo sítě.
+Malý rozdíl vyžaduje potvrzení na reálné scéně; test neklade časový limit.
+
 1. Jeden tematicky izolovaný zásah na commit.
 2. Před změnou uložit výchozí test; po změně spustit cílený test, `check:full` a core QA podle rizika.
 3. Necommitovat uživatelské runtime konfigurace ani `.env` soubory.
