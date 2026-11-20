@@ -70,10 +70,9 @@ export function buildArtnetDryRunFrame({ rgb, stripCount = 8, pixelsPerStrip = 3
       })
     : (requireExplicitPatch ? (fastPath ? [] : Object.freeze([])) : splitRgbByUniverseMap({ rgb: bytes, universeMap: map, sequence, fastPath }));
   const sync = artSync ? buildArtSyncPacket() : null;
-  const syncPackets = (sync && packets.length) ? buildArtSyncPacketsForPacketTargets(packets, sync, outputIp) : [];
-  const packetList = artSync
-    ? (fastPath ? (() => { for (const syncPacket of syncPackets) packets.push(syncPacket); return packets; })() : [...packets, ...syncPackets])
-    : packets;
+  const dmxCount = packets.length;
+  const packetList = sync && !fastPath ? [...packets] : packets;
+  if (sync && dmxCount) appendArtSyncPackets(packetList, dmxCount, sync, outputIp);
   const out = {
     ok: true,
     version: STEP22DO_ARTNET_TX_VERSION,
@@ -82,8 +81,8 @@ export function buildArtnetDryRunFrame({ rgb, stripCount = 8, pixelsPerStrip = 3
     packets: packetList,
     summary: {
       firstUniverse: packets[0]?.universe ?? null,
-      lastUniverse: packets[packets.length - 1]?.universe ?? null,
-      artDmxPackets: packets.length,
+      lastUniverse: packets[dmxCount - 1]?.universe ?? null,
+      artDmxPackets: dmxCount,
       totalPackets: packetList.length,
       firstPacketBytes: packets[0]?.packetBytes ?? 0,
       syncPacket: Boolean(sync),
@@ -111,19 +110,23 @@ export function buildArtnetDryRunFrame({ rgb, stripCount = 8, pixelsPerStrip = 3
 }
 
 
-function buildArtSyncPacketsForPacketTargets(packets = [], sync = null, fallbackHost = '') {
-  if (!sync) return [];
-  const targets = new Map();
-  for (const packet of packets || []) {
+function appendArtSyncPackets(packets, dmxCount, sync, fallbackHost) {
+  let previousHost, previousPort;
+  const targets = new Set();
+  for (let i = 0; i < dmxCount; i++) {
+    const packet = packets[i];
     const host = String(packet?.targetIp || packet?.host || fallbackHost || '').trim();
     const port = clampInt(packet?.targetPort || packet?.port || sync.port || 6454, 1, 65535, 6454);
+    if (host === previousHost && port === previousPort) continue;
+    previousHost = host;
+    previousPort = port;
     const key = `${host || '__default__'}:${port}`;
-    if (!targets.has(key)) targets.set(key, { host, port });
+    if (targets.has(key)) continue;
+    targets.add(key);
+    packets.push(host
+      ? { ...sync, targetIp: host, host, targetPort: port, port }
+      : { ...sync, targetPort: port, port });
   }
-  if (!targets.size) targets.set(`${String(fallbackHost || '').trim() || '__default__'}:${sync.port || 6454}`, { host: String(fallbackHost || '').trim(), port: sync.port || 6454 });
-  return [...targets.values()].map((target) => target.host
-    ? { ...sync, targetIp: target.host, host: target.host, targetPort: target.port, port: target.port }
-    : { ...sync, targetPort: target.port, port: target.port });
 }
 
 export function buildStep22DoPlan(options = {}) {

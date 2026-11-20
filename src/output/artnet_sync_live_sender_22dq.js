@@ -1366,15 +1366,8 @@ export function createStep22DqLiveSender(defaults = {}) {
     }
     const queueNow = Date.now();
     const batchId = state.frameCount + 1;
-    // STEP22OB: avoid reduce/object reads on every 60 FPS master frame. Packet
-    // sizes are stable for a given ArtNet patch/layout; refresh diagnostics only
-    // when the packet count changes.
-    let packetBytes = Number(state.fastPathCachedPacketBytes || 0);
-    if (!packetBytes || Number(state.fastPathCachedPacketCount || 0) !== packets.length) {
-      packetBytes = packets.length ? packets.reduce((sum, p) => sum + Number(p.packetBytes || p.packet?.byteLength || 0), 0) : 0;
-      state.fastPathCachedPacketBytes = packetBytes;
-      state.fastPathCachedPacketCount = packets.length;
-    }
+    let packetBytes = 0;
+    for (const packet of packets) packetBytes += packet.packetBytes;
     const batch = { id: batchId, queuedAt: queueNow, targetIp, targetPort, packetTargets, targetMode: resolvedTarget.targetMode, broadcast: resolvedTarget.broadcast, queuedPackets: packets.length, callbackOk: 0, callbackError: 0, callbackDone: false, lastError: null };
     state.lastUdpBatch = batch;
     const callbackMode = String(frameOptions.callbackMode || state.callbackMode || 'none');
@@ -1429,8 +1422,8 @@ export function createStep22DqLiveSender(defaults = {}) {
     };
     state.lastPacketSummary = {
       packetCount: packets.length,
-      artDmxCount: Math.max(0, packets.length - (artSyncEnabled ? 1 : 0)),
-      artSyncCount: artSyncEnabled ? 1 : 0,
+      artDmxCount: dry.summary.artDmxPackets,
+      artSyncCount: packets.length - dry.summary.artDmxPackets,
       universeMin: dry.summary?.firstUniverse ?? null,
       universeMax: dry.summary?.lastUniverse ?? null,
       missingUniverses: [],
