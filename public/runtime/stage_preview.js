@@ -55,30 +55,21 @@ export function createStagePreviewRenderer({ canvas, storage = globalThis.localS
       return;
     }
 
-    const virtualWidth = Math.max(1, Number(activeMapping?.virtual?.width || frameWidth || 1), ...segments.map((s) => Number(s?.source?.x || 0) + Number(s?.source?.width || s?.physical?.pixelCount || 1)));
+    const virtualWidth = Math.max(1, frameWidth, ...segments.map(s => Number(s?.physical?.pixelCount || s?.source?.width || 1)));
     const virtualHeight = Math.max(1, Number(activeMapping?.virtual?.height || frameHeight || 1), ...segments.map((s) => Number(s?.source?.y || 0) + Number(s?.source?.height || 1)));
-    const layoutMinX = Math.min(...segments.map((segment) => Number(segment?.source?.x || 0)));
-    const layoutMaxX = Math.max(...segments.map((segment) => {
-      const source = segment?.source || {};
-      return Number(source.x || 0) + Number(source.width || segment?.physical?.pixelCount || 1);
-    }));
     const pad = Math.max(12, Math.min(width, height) * 0.055);
     const scale = Math.min((width - pad * 2) / virtualWidth, (height - pad * 2) / virtualHeight);
-    // Center the actual strip block, not the unused remainder of the virtual map.
-    const offsetX = width / 2 - ((layoutMinX + layoutMaxX) * scale) / 2;
     const offsetY = (height - virtualHeight * scale) / 2;
 
     segments.forEach((segment, index) => {
       const source = segment?.source || {};
       const physical = segment?.physical || {};
-      const sx = clamp(source.x, 0, 65535, 0);
       const sy = clamp(source.y, 0, 65535, index);
       const pixelCount = Math.max(1, Math.round(Number(physical.pixelCount || source.width || frameWidth || 1)));
-      const sw = Math.max(1, Number(source.width || pixelCount));
       const sh = Math.max(1, Number(source.height || 1));
-      const x = offsetX + sx * scale;
       const y = offsetY + sy * scale;
-      const w = Math.max(8, sw * scale);
+      const w = Math.max(1, pixelCount * scale);
+      const x = (width - w) / 2;
       const h = Math.max(14, sh * scale);
       const color = segment.enabled === false ? "rgba(100,110,120,.25)" : "rgba(255,255,255,.08)";
 

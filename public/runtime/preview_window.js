@@ -54,16 +54,41 @@ export function bindPreviewWindow(doc) {
         video.srcObject = stream;
         body.append(video);
       }
+      const full = popup.document.createElement('button');
+      full.type = 'button';
+      full.textContent = 'Celá obrazovka';
+      full.title = 'Přesuň okno na zvolený monitor a zapni celou obrazovku. Esc pro návrat.';
+      full.style.cssText = 'position:fixed;right:12px;top:12px;padding:6px 12px;color:white;background:#181818;border:1px solid #666;border-radius:4px;cursor:pointer';
+      full.hidden = Boolean(popup.document.fullscreenElement);
+      full.addEventListener('click', toggleFullscreen);
+      body.append(full);
     } catch {
       stop();
       body.textContent = 'Tento prohlížeč nemůže přenést náhled.';
     }
   }
+  async function toggleFullscreen() {
+    const projection = popup?.document;
+    if (!projection) return;
+    try {
+      if (projection.fullscreenElement) await projection.exitFullscreen();
+      else await projection.documentElement.requestFullscreen();
+    } catch {
+      popup?.alert('Celou obrazovku lze zapnout také klávesou F11 v okně náhledu.');
+    }
+  }
   button.addEventListener('click', () => {
     if (popup && !popup.closed) { popup.focus(); return; }
-    popup = owner.open('', '_blank', 'popup,width=960,height=600');
+    popup = owner.open('', '_blank', 'popup,resizable=yes,width=960,height=600');
     if (!popup) { owner.alert('Povol pro LED Dj Live otevírání vyskakovacích oken.'); return; }
     popup.addEventListener('pagehide', () => { stop(); popup = null; }, { once:true });
+    popup.document.addEventListener('dblclick', event => {
+      if (event.target.tagName === 'VIDEO') void toggleFullscreen();
+    });
+    popup.document.addEventListener('fullscreenchange', () => {
+      const control = popup?.document.querySelector('button');
+      if (control) control.hidden = Boolean(popup.document.fullscreenElement);
+    });
     sync();
   });
   const observer = new MutationObserver(sync);

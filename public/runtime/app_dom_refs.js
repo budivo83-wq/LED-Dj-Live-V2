@@ -226,7 +226,6 @@ export function createAppDomRefs({ byId, documentRef = document }) {
       $("previewTabDual"),
       $("previewTabDebug")
     ].filter(Boolean),
-    shaderFullscreenBtn: $("shaderFullscreenBtn"),
     shaderInspector: $("shaderInspector"),
     shaderDebugInfo: $("shaderDebugInfo"),
     shaderL1Name: $("shaderL1Name"),

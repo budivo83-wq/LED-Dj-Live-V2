@@ -49,4 +49,24 @@ for (const length of [1, 159, 160, 201, 300]) {
     }
   }
 }
-console.log('Stage, Serial and Art-Net use the same centered strip samples.');
+// Unequal physical strips in the same Stage must share one screen axis,
+// even with old saved source rectangles and after resizing the preview.
+const lengths = [300, 160, 159];
+const segments = lengths.map((pixelCount, i) => ({
+  physical: {pixelCount}, source: {x: i * 20, y: i, width: 300}
+}));
+const stage = createStagePreviewRenderer({canvas, storage: {
+  getItem: () => JSON.stringify({segments})
+}});
+for (const w of [701, 1200]) {
+  const bounds = [];
+  ctx.drawImage = (_, x, y, width) => bounds.push({x, width});
+  stage.resize(w, 240);
+  stage.draw(new Uint8Array(300 * 3 * 3), 300, 3);
+  assert.equal(bounds.length, 3);
+  for (const [i, strip] of bounds.entries()) {
+    assert.ok(Math.abs(strip.x + strip.width / 2 - w / 2) < 1e-8);
+    assert.ok(Math.abs(strip.width / bounds[0].width - lengths[i] / 300) < 1e-8);
+  }
+}
+console.log('Stage geometry and Stage/Serial/Art-Net sampling are centered.');

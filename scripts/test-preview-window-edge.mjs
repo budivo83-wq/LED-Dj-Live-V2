@@ -39,6 +39,11 @@ try {
     if (sample.getImageData(0,0,1,1).data[0]<200) throw Error(title+' missing pixels');
   }
   const track = popup.document.querySelector('video').srcObject.getVideoTracks()[0];
+  const activated = await fetch('/activate');
+  if (!activated.ok) throw Error(await activated.text());
+  if (!popup.document.fullscreenElement || document.fullscreenElement) throw Error('fullscreen owner');
+  await popup.document.exitFullscreen();
+  if (popup.closed || popup.document.fullscreenElement) throw Error('return to movable window');
   popup.close();
   for(let i=0;i<30 && track.readyState !== 'ended';i++) await new Promise(r=>setTimeout(r,50));
   if(track.readyState !== 'ended') throw Error('track cleanup');
@@ -47,7 +52,29 @@ try {
 </script>`;
 let report;
 const outcome = new Promise(resolve => { report = resolve; });
+const profile = mkdtempSync(join(tmpdir(),'led-preview-edge-'));
 const server = createServer(async (req,res) => {
+  if (req.url === '/activate') {
+    let ws;
+    try {
+      // Browser fullscreen requires a user gesture in the projection window.
+      const port = Number(readFileSync(join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);
+      const pages = await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+      const target = pages.find(p => p.title === 'LED Dj Live · Stage');
+      ws = new WebSocket(target.webSocketDebuggerUrl);
+      await once(ws, 'open');
+      const response = once(ws, 'message');
+      ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
+        expression:"new Promise(resolve => {document.addEventListener('fullscreenchange',()=>resolve(true),{once:true});document.querySelector('button').click()})",
+        awaitPromise:true,userGesture:true,returnByValue:true
+      }}));
+      const [event] = await response;
+      assert.equal(JSON.parse(event.data).result?.result?.value,true);
+      res.end('ok');
+    } catch (error) { res.statusCode = 500; res.end(String(error)); }
+    finally { ws?.close(); }
+    return;
+  }
   if(req.url === '/result' && req.method === 'POST') {
     let message = ''; for await (const chunk of req) message += chunk;
     res.end(); report(message); return;
@@ -57,8 +84,7 @@ const server = createServer(async (req,res) => {
 });
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
-const profile = mkdtempSync(join(tmpdir(),'led-preview-edge-'));
-const browser = spawn(edge,['--headless=new','--disable-popup-blocking','--no-first-run',
+const browser = spawn(edge,['--headless=new','--remote-debugging-port=0','--disable-popup-blocking','--no-first-run',
   '--disable-background-networking','--disable-extensions','--disable-background-timer-throttling',
   '--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore',windowsHide:true});
 let timer;

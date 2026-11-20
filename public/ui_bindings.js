@@ -209,8 +209,6 @@ export function createUiBindings(deps) {
     let lastNonDebugPreviewMode = "pixel";
     let shaderPreviewZoomed = false;
     const PREVIEW_BRIGHTNESS_KEY = "led-engine-preview-brightness-v1";
-    const shaderFullscreenButton = controls.shaderFullscreenBtn;
-    const shaderPreviewCanvas = documentRef?.getElementById?.("shaderPreviewCanvas");
     const applyPreviewBrightness = (rawValue) => {
       const value = Math.max(1, Math.min(4, Number(rawValue) || 1));
       const normalized = Math.round(value * 10) / 10;
@@ -226,27 +224,6 @@ export function createUiBindings(deps) {
     const applyShaderPreviewZoomClass = () => {
       documentRef?.body?.classList?.toggle("shader-preview-zoom-1to1", shaderPreviewZoomed);
     };
-    const syncShaderFullscreenButton = () => {
-      const shaderBig = getPreviewMode?.() === "shader" && String(state.shaderPreviewMode || "big").toLowerCase() === "big";
-      const active = documentRef?.fullscreenElement === shaderPreviewCanvas;
-      if (!shaderFullscreenButton) return;
-      shaderFullscreenButton.disabled = !shaderBig;
-      shaderFullscreenButton.classList.toggle("active", active);
-      shaderFullscreenButton.textContent = active ? "EXIT SHADER FULLSCREEN" : "SHADER FULLSCREEN";
-      shaderFullscreenButton.title = shaderBig
-        ? (active ? "Ukončit fullscreen Shader Big (Esc)" : "Zobrazit Shader Big přes celou obrazovku")
-        : "Dostupné pouze v režimu Shader Big";
-      try { window.dispatchEvent(new CustomEvent("led-preview-layout-changed")); } catch {}
-    };
-    shaderFullscreenButton?.addEventListener("click", async () => {
-      if (documentRef?.fullscreenElement === shaderPreviewCanvas) {
-        try { await documentRef.exitFullscreen(); } catch {}
-        return;
-      }
-      if (getPreviewMode?.() !== "shader" || String(state.shaderPreviewMode || "big").toLowerCase() !== "big") return;
-      try { await shaderPreviewCanvas?.requestFullscreen?.(); } catch (error) { console.warn("Shader fullscreen failed", error); }
-    });
-    documentRef?.addEventListener?.("fullscreenchange", syncShaderFullscreenButton);
     const notifyPreviewModeChanged = (reason, previousMode) => {
       try {
         window.dispatchEvent(new CustomEvent("led-preview-mode-changed", {
@@ -286,7 +263,6 @@ export function createUiBindings(deps) {
       const run = () => {
         previewSyncPending = false;
         try { syncControls(); } catch {}
-        syncShaderFullscreenButton();
         try { window.dispatchEvent(new CustomEvent("led-preview-layout-changed")); } catch {}
       };
       try { requestAnimationFrame(run); } catch { setTimeout(run, 0); }
@@ -385,7 +361,7 @@ export function createUiBindings(deps) {
         if (shouldCommit) maybeCommitPreviewMode();
       });
     });
-    syncShaderFullscreenButton();
+    try { window.dispatchEvent(new CustomEvent("led-preview-layout-changed")); } catch {}
   }
 
   function commitLiveParam(reason = "live-param", options = {}) {
