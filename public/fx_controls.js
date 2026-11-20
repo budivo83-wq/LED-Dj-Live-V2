@@ -168,6 +168,47 @@ export function blendRuntime(deps, a, b) {
   return blendWithMode(a, b, state.blendMode);
 }
 
+// Common blend modes write into a caller-owned RGB scratch buffer so the
+// compositor does not allocate a new three-element array per pixel.
+export function blendWithModeRuntimeInto(deps, a, b, mode, target) {
+  switch (mode) {
+    case "fade":
+    case "add":
+      target[0] = Math.min(255, a[0] + b[0]);
+      target[1] = Math.min(255, a[1] + b[1]);
+      target[2] = Math.min(255, a[2] + b[2]);
+      return target;
+    case "screen":
+      target[0] = 255 - ((255 - a[0]) * (255 - b[0])) / 255;
+      target[1] = 255 - ((255 - a[1]) * (255 - b[1])) / 255;
+      target[2] = 255 - ((255 - a[2]) * (255 - b[2])) / 255;
+      return target;
+    case "multiply":
+      target[0] = (a[0] * b[0]) / 255;
+      target[1] = (a[1] * b[1]) / 255;
+      target[2] = (a[2] * b[2]) / 255;
+      return target;
+    case "mix":
+      target[0] = (a[0] + b[0]) * 0.5;
+      target[1] = (a[1] + b[1]) * 0.5;
+      target[2] = (a[2] + b[2]) * 0.5;
+      return target;
+    case "max":
+    case "lighten":
+      target[0] = Math.max(a[0], b[0]);
+      target[1] = Math.max(a[1], b[1]);
+      target[2] = Math.max(a[2], b[2]);
+      return target;
+    default: {
+      const result = blendWithModeRuntime(deps, a, b, mode);
+      target[0] = result[0];
+      target[1] = result[1];
+      target[2] = result[2];
+      return target;
+    }
+  }
+}
+
 function softlightChannel(baseValue, topValue) {
   const base = baseValue / 255;
   const top = topValue / 255;

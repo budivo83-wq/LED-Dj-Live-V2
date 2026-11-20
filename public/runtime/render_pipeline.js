@@ -57,6 +57,7 @@ export function createRenderPipeline(deps) {
     applySingleFx,
     beginFrameComposition,
     blend,
+    blendInPlace,
     applyOutputCorrection,
     applyOutputCorrectionInPlace,
     getState,
@@ -993,6 +994,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const fx2Active = isFxActive(fx2);
     const fxMasterActive = isFxActive(fxMaster);
     const fxMaster2Active = isFxActive(fxMaster2);
+    const blendedColor = [0, 0, 0];
     const correctedColor = [0, 0, 0];
     // STEP22GC: always compose the master frame while the global engine is ON.
     // The previous condition used isOutputEnabled(), which became tied to the
@@ -1009,7 +1011,9 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
           const c2Base = renderPixelColor("l2", x, y, c2Mix);
           const c1 = fx1Active ? applySingleFx(c1Base, fx1, x, y, 0) : c1Base;
           const c2 = fx2Active ? applySingleFx(c2Base, fx2, x, y, 1) : c2Base;
-          const blended = blend(c1, c2);
+          const blended = blendInPlace
+            ? blendInPlace(c1, c2, blendedColor)
+            : blend(c1, c2);
           const postFx1 = fxMasterActive ? applySingleFx(blended, fxMaster, x, y, 2) : blended;
           const postFx2 = fxMaster2Active ? applySingleFx(postFx1, fxMaster2, x, y, 3) : postFx1;
           const color = applyOutputCorrectionInPlace

@@ -1072,6 +1072,7 @@ async function init() {
     applySingleFx,
     beginFrameComposition: () => frameComposer?.beginFrame?.(),
     blend,
+    blendInPlace: (a, b, target) => frameComposer?.blendInPlace?.(a, b, target) || target,
     applyOutputCorrection,
     applyOutputCorrectionInPlace: (color, target) => frameComposer?.applyOutputCorrectionInPlace?.(color, target) || target,
     getState: () => state,

@@ -1,4 +1,4 @@
-import { applySingleFxRuntime, blendWithModeRuntime } from "../fx_controls.js";
+import { applySingleFxRuntime, blendWithModeRuntime, blendWithModeRuntimeInto } from "../fx_controls.js";
 
 export const FRAME_COMPOSER_VERSION = "3B-extracted";
 
@@ -119,6 +119,20 @@ export function createFrameComposer(deps) {
     return transitioned;
   }
 
+  function blendInPlace(a, b, target) {
+    if (!frameBlend.initialized) beginFrame();
+    const state = frameBlend.state;
+    const transition = frameBlend.transition;
+    if (!transition || frameBlend.progress >= 1) {
+      return blendWithModeRuntimeInto(blendRuntimeDeps, a, b, state.blendMode, target);
+    }
+    const result = blend(a, b);
+    target[0] = result[0];
+    target[1] = result[1];
+    target[2] = result[2];
+    return target;
+  }
+
   function blendWithMode(a, b, mode) {
     blendRuntimeDeps.state = frameBlend.initialized ? frameBlend.state : getState();
     return blendWithModeRuntime(blendRuntimeDeps, a, b, mode);
@@ -131,6 +145,7 @@ export function createFrameComposer(deps) {
     applySingleFx,
     beginFrame,
     blend,
+    blendInPlace,
     blendWithMode
   };
 }
