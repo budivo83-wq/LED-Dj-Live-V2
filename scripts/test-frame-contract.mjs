@@ -8,7 +8,7 @@ import {
   normalizeFrameSource
 } from '../public/runtime/frame_contract.js';
 import { createOutputTransportAdapter } from '../public/runtime/output_transport_adapter.js';
-import { blendWithModeRuntimeInto } from '../public/fx_controls.js';
+import { applySingleFxRuntime, applySingleFxRuntimeInto, blendWithModeRuntimeInto } from '../public/fx_controls.js';
 
 assert.equal(FRAME_CONTRACT_VERSION, '1.0.0');
 assert.deepEqual(normalizeFrameDimensions({ width: '300.4', height: 8.6 }), { width: 300, height: 9 });
@@ -51,6 +51,18 @@ for (const mode of ['add', 'fade', 'screen', 'multiply', 'mix', 'max', 'lighten'
   assert.deepEqual(blendWithModeRuntimeInto(blendDeps, a, b, mode, target), expected, `in-place blend matches ${mode}`);
   assert.notEqual(target, a);
   assert.notEqual(target, b);
+}
+
+const fxDeps = { clamp01: (value) => Math.max(0, Math.min(1, Number(value) || 0)), getBeatPosition: () => 2.75 };
+for (const mode of ['pulse', 'strobe', 'shimmer', 'spark', 'gate', 'wave', 'crush', 'invert', 'strobeGate', 'beatCut', 'glitchMix']) {
+  const color = [24, 128, 232];
+  const fx = { flash: true, hold: false, mode, rate: 0.65, amount: 0.45 };
+  const target = [0, 0, 0];
+  assert.deepEqual(
+    applySingleFxRuntimeInto(fxDeps, color, fx, 7, 3, 1, target),
+    applySingleFxRuntime(fxDeps, color, fx, 7, 3, 1),
+    `in-place FX matches ${mode}`
+  );
 }
 
 console.log('PASS shared frame contract');

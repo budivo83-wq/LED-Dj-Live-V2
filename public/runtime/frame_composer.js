@@ -1,4 +1,4 @@
-import { applySingleFxRuntime, blendWithModeRuntime, blendWithModeRuntimeInto } from "../fx_controls.js";
+import { applySingleFxRuntime, applySingleFxRuntimeInto, blendWithModeRuntime, blendWithModeRuntimeInto } from "../fx_controls.js";
 
 export const FRAME_COMPOSER_VERSION = "3B-extracted";
 
@@ -91,6 +91,10 @@ export function createFrameComposer(deps) {
     return applySingleFxRuntime(fxRuntimeDeps, color, fx, x, y, phaseOffset);
   }
 
+  function applySingleFxInPlace(color, fx, x, y, phaseOffset, target) {
+    return applySingleFxRuntimeInto(fxRuntimeDeps, color, fx, x, y, phaseOffset, target);
+  }
+
   function blend(a, b) {
     if (!frameBlend.initialized) beginFrame();
     const state = frameBlend.state;
@@ -143,6 +147,7 @@ export function createFrameComposer(deps) {
     applyOutputCorrectionInPlace,
     renderPixelColor,
     applySingleFx,
+    applySingleFxInPlace,
     beginFrame,
     blend,
     blendInPlace,

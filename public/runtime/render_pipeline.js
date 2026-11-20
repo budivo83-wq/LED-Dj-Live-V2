@@ -55,6 +55,7 @@ export function createRenderPipeline(deps) {
     setLastPreviewRenderer,
     schedulerDebugState,
     applySingleFx,
+    applySingleFxInPlace,
     beginFrameComposition,
     blend,
     blendInPlace,
@@ -995,6 +996,10 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const fxMasterActive = isFxActive(fxMaster);
     const fxMaster2Active = isFxActive(fxMaster2);
     const blendedColor = [0, 0, 0];
+    const fx1Color = [0, 0, 0];
+    const fx2Color = [0, 0, 0];
+    const masterFx1Color = [0, 0, 0];
+    const masterFx2Color = [0, 0, 0];
     const correctedColor = [0, 0, 0];
     // STEP22GC: always compose the master frame while the global engine is ON.
     // The previous condition used isOutputEnabled(), which became tied to the
@@ -1009,13 +1014,21 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         for (let x = 0; x < W; x += 1) {
           const c1Base = renderPixelColor("l1", x, y, c1Mix);
           const c2Base = renderPixelColor("l2", x, y, c2Mix);
-          const c1 = fx1Active ? applySingleFx(c1Base, fx1, x, y, 0) : c1Base;
-          const c2 = fx2Active ? applySingleFx(c2Base, fx2, x, y, 1) : c2Base;
+          const c1 = fx1Active && applySingleFxInPlace
+            ? applySingleFxInPlace(c1Base, fx1, x, y, 0, fx1Color)
+            : (fx1Active ? applySingleFx(c1Base, fx1, x, y, 0) : c1Base);
+          const c2 = fx2Active && applySingleFxInPlace
+            ? applySingleFxInPlace(c2Base, fx2, x, y, 1, fx2Color)
+            : (fx2Active ? applySingleFx(c2Base, fx2, x, y, 1) : c2Base);
           const blended = blendInPlace
             ? blendInPlace(c1, c2, blendedColor)
             : blend(c1, c2);
-          const postFx1 = fxMasterActive ? applySingleFx(blended, fxMaster, x, y, 2) : blended;
-          const postFx2 = fxMaster2Active ? applySingleFx(postFx1, fxMaster2, x, y, 3) : postFx1;
+          const postFx1 = fxMasterActive && applySingleFxInPlace
+            ? applySingleFxInPlace(blended, fxMaster, x, y, 2, masterFx1Color)
+            : (fxMasterActive ? applySingleFx(blended, fxMaster, x, y, 2) : blended);
+          const postFx2 = fxMaster2Active && applySingleFxInPlace
+            ? applySingleFxInPlace(postFx1, fxMaster2, x, y, 3, masterFx2Color)
+            : (fxMaster2Active ? applySingleFx(postFx1, fxMaster2, x, y, 3) : postFx1);
           const color = applyOutputCorrectionInPlace
             ? applyOutputCorrectionInPlace(postFx2, correctedColor)
             : applyOutputCorrection(postFx2);

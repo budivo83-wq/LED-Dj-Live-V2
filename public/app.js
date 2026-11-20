@@ -1070,6 +1070,7 @@ async function init() {
     setLastPreviewRenderer: (value) => { lastPreviewRenderer = value; },
     schedulerDebugState,
     applySingleFx,
+    applySingleFxInPlace: (color, fx, x, y, phaseOffset, target) => frameComposer?.applySingleFxInPlace?.(color, fx, x, y, phaseOffset, target) || target,
     beginFrameComposition: () => frameComposer?.beginFrame?.(),
     blend,
     blendInPlace: (a, b, target) => frameComposer?.blendInPlace?.(a, b, target) || target,
