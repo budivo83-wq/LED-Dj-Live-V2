@@ -15,99 +15,16 @@ const GROUPS = {
     'test:ui-staged-boundary',
     'test:migration-flags',
   ],
-  frame: [
-    'test:frame-bus',
-    'test:frame-authority-producer-ledger',
-    'test:frame-authority-policy-gate',
-    'test:frame-authority-output-policy',
-    'test:render-path-audit',
-    'test:frame-authority-meta-passthrough',
-    'test:frame-authority-composed-api',
-    'test:frame-authority-output-read-boundary',
-    'test:frame-authority-consumer-ledger',
-    'test:frame-authority-consumer-subscribe-ledger',
-    'test:frame-authority-telemetry-snapshot',
-    'test:frame-authority-consumer-contracts',
-    'test:frame-authority-raw-consumer-audit',
-  ],
-  startup: [
-    'test:startup-shell',
-    'test:shell-navigation-scheduler-13v',
-    'test:shell-boot-diagnostics-13w',
-    'test:shell-boot-fallbacks-13x',
-    'test:shell-message-contract-13y',
-    'test:shell-telemetry-relay-13z',
-    'test:shell-server-smoke-13aa',
-    'test:app-collapse-facade-13ab',
-    'test:startup-animation-boot',
-    'test:startup-animation-lists',
-    'test:module-list-loader-fallback-401',
-    'test:master-preview-contract',
-    'test:panel-binding-contract',
-    'test:app-visual-value-helpers',
-    'test:app-runtime-context',
-  ],
-  shadertoy: [
-    'test:shadertoy-page-v2-13bu-as',
-  ],
-  performance: [
-    'test:performance-css-refactor',
-    'test:performance-css-token-contract',
-  ],
-  telemetry: [
-    'test:telemetry-bus',
-    'test:telemetry-debug-panel',
-    'test:telemetry-health',
-    'test:telemetry-history',
-    'test:telemetry-prew-debug-tab',
-    'test:telemetry-timeline',
-    'test:telemetry-debug-live-source',
-    'test:telemetry-debug-fallback-source',
-    'test:telemetry-debug-baseline-refresh',
-    'test:telemetry-debug-unconditional-refresh',
-    'test:runtime-source-trace',
-  ],
+  frame: ['test:frame-contract', 'test:output-pipeline-scheduler'],
+  startup: ['test:startup-prewarm-contract', 'test:quit-contract'],
+  performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract'],
   output: [
     'test:preview-fps-contract',
     'test:preview-budget-pressure-contract',
     'test:live-output-driver-bridge-plan',
     'test:output-route-registry',
-    'test:output-owned-render',
-    'test:output-autostart',
-    'test:output-server-replay',
-  ],
-  gallery: [
-    'test:animation-gallery-readonly',
-    'test:animation-library-manifest',
-    'test:animation-layer-assignment',
-    'test:animation-code-editor-import',
-    'test:animation-gallery-workspace-tabs',
-    'test:animation-layer-menu-order',
-    'test:animation-metadata-editor',
-    'test:animation-library-management',
-    'test:animation-editor-validation',
-    'test:animation-gallery-thumbnails-preview',
-    'test:animation-gallery-selector-palettes',
-    'test:animation-editor-mainlike-layout',
-    'test:animation-gallery-selector-draft',
-    'test:animation-gallery-albums-menu',
-    'test:animation-gallery-favorites-guard',
-    'test:animation-gallery-selector-card-split',
-    'test:animation-gallery-view-filters',
-    'test:animation-editor-layout-polish',
-    'test:animation-editor-layout-repair',
-    'test:animation-editor-table-space',
-    'test:animation-editor-hard-reset',
-    'test:animation-gallery-details-card-contract',
-    'test:animation-editor-picker-custom',
-  ],
-  mapping: [
-    'test:mapping-v2-contract',
-  ],
-  preflight11p: [
-    'test:next-engine-live-executor-preflight',
-    'test:next-engine-live-frame-mirror-validation',
-    'test:next-engine-live-controlled-arm-phase',
+    'test:artnet-packet-prep',
+    'test:artnet-output-fps-stability',
   ],
 };
 
@@ -120,7 +37,11 @@ function parseRequestedGroups(argv) {
   const groupArg = argv.find((arg) => arg.startsWith('--group='));
   if (!groupArg) return ALL_GROUPS;
   const requested = groupArg.slice('--group='.length).split(',').map((x) => x.trim()).filter(Boolean);
-  const unknown = requested.filter((name) => !GROUPS[name]);
+  if (!requested.length) {
+    console.error('[qa] Empty group selection');
+    process.exit(2);
+  }
+  const unknown = requested.filter((name) => !Object.hasOwn(GROUPS, name));
   if (unknown.length) {
     console.error(`[qa] Unknown group(s): ${unknown.join(', ')}`);
     console.error(`[qa] Available groups: ${ALL_GROUPS.join(', ')}`);
@@ -164,16 +85,13 @@ console.log(`[qa] Running groups: ${selectedGroups.join(', ')}`);
 console.log(`[qa] Per-script timeout: ${DEFAULT_TIMEOUT_MS}ms`);
 
 for (const groupName of selectedGroups) {
-  const scripts = GROUPS[groupName].filter((scriptName) => availableScripts.has(scriptName));
-  const skipped = GROUPS[groupName].filter((scriptName) => !availableScripts.has(scriptName));
+  const scripts = GROUPS[groupName];
+  const missing = scripts.filter(name => !availableScripts.has(name));
+  if (missing.length || !scripts.length) {
+    console.error(`[qa] Invalid group ${groupName}: ${missing.join(', ') || 'no scripts'}`);
+    process.exit(2);
+  }
   console.log(`\n[qa] === ${groupName} (${scripts.length}) ===`);
-  if (skipped.length) {
-    console.log(`[qa] skipping unavailable scripts: ${skipped.join(', ')}`);
-  }
-  if (!scripts.length) {
-    console.log(`[qa] no available scripts in group ${groupName}, skipping`);
-    continue;
-  }
   for (const scriptName of scripts) {
     console.log(`\n[qa] -> npm run ${scriptName}`);
     const result = await runNpmScript(scriptName);

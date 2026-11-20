@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { runStartupSequence } from "../public/runtime/startup_sequence.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -5,7 +7,7 @@ const root = process.cwd();
 const source = readFileSync(join(root, "public", "runtime", "render_pipeline.js"), "utf8");
 const fpsSource = readFileSync(join(root, "public", "runtime", "fps_governor.js"), "utf8");
 const appSource = readFileSync(join(root, "public", "app.js"), "utf8");
-const startupSource = readFileSync(join(root, "public", "runtime", "startup_sequence.js"), "utf8");
+
 
 const failures = [];
 
@@ -45,10 +47,21 @@ if (!/function scheduleNextDraw\(now = performance\.now\(\), force = false\)/.te
   || !/renderPipeline\?\.scheduleNextDraw\(now, force\);/.test(appSource)) {
   failures.push("startup and visibility refreshes should forward the forced preview restart");
 }
-if (!/state\.previewMode = "shader";/.test(startupSource)
-  || !/state\.shaderPreviewMode = "big";/.test(startupSource)
-  || !/renderPipeline\?\.draw\?\.\(performance\.now\(\)\);/.test(startupSource)) {
-  failures.push("startup should select shader BIG and draw the first preview frame");
+const noop = () => {};
+for (const saved of ['stage', 'pixel', 'shader', 'debug', 'invalid', undefined]) {
+  const state = {};
+  const firstDraw = new Error('first preview drawn');
+  await assert.rejects(runStartupSequence({
+    state, startupStep: noop, initShaderInspectorToggle: noop, initPreviewCollapseToggle: noop,
+    restoreLocalState() { state.previewMode = saved; state.shaderPreviewMode = 'led'; },
+    setPreferLocalStateOnBoot: noop, restoreTransitionSettings: noop, ensureBeatClock: noop,
+    syncControls: noop, resizePreviewCanvas: noop,
+    renderPipeline: { draw() {
+      assert.equal(state.previewMode, saved === 'invalid' || saved === undefined ? 'pixel' : saved);
+      assert.equal(state.shaderPreviewMode, 'led');
+      throw firstDraw;
+    } }
+  }), error => error === firstDraw);
 }
 if (!/scheduleNextDraw\(activeAt, true\);/.test(source)) {
   failures.push("activating the Performance shell view should force an immediate preview draw");
