@@ -1,3 +1,5 @@
+import { bindPreviewWindow } from './runtime/preview_window.js';
+
 export function createUiBindings(deps) {
   const {
     controls,
@@ -203,6 +205,7 @@ export function createUiBindings(deps) {
   }
 
   function bindPreviewTabs() {
+    bindPreviewWindow(documentRef);
     let lastNonDebugPreviewMode = "pixel";
     let shaderPreviewZoomed = false;
     const PREVIEW_BRIGHTNESS_KEY = "led-engine-preview-brightness-v1";

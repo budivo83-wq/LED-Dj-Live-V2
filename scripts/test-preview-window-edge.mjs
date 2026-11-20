@@ -1,0 +1,71 @@
+// Standalone Windows smoke test. Serves only a fixture page and the preview module.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+
+const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
+  .filter(Boolean).map(dir => join(dir, 'Microsoft/Edge/Application/msedge.exe')).find(existsSync);
+assert.ok(edge, 'Microsoft Edge is required');
+const moduleSource = readFileSync(new URL('../public/runtime/preview_window.js', import.meta.url));
+const page = `<body data-preview-mode="pixel-big"><button id="previewWindowBtn">OPEN</button>
+<canvas id="ledCanvas"></canvas><canvas id="shaderPreviewCanvas"></canvas><canvas id="stagePreviewCanvas"></canvas>
+<script type="module">
+import {bindPreviewWindow} from '/preview.js';
+const open = window.open.bind(window);
+let popup;
+window.open = (...args) => popup = open(...args);
+try {
+  bindPreviewWindow(document);
+  document.querySelector('button').click();
+  for (const [mode,title] of [['pixel-big','Pixel Big'],['shader','Shader Big'],['stage','Stage']]) {
+    document.body.dataset.previewMode = mode;
+    document.body.dataset.shaderPreviewSize = 'big';
+    await new Promise(r => setTimeout(r,50));
+    const video = popup.document.querySelector('video');
+    const track = video?.srcObject?.getVideoTracks()[0];
+    if (!popup.document.title.endsWith(title) || track?.readyState !== 'live') throw Error(title);
+    const canvas = document.getElementById({shader:'shaderPreviewCanvas',stage:'stagePreviewCanvas','pixel-big':'ledCanvas'}[mode]);
+    const ctx = canvas.getContext('2d');
+    for(let i=0;i<60 && video.readyState<2;i++) {
+      ctx.fillStyle = '#ff0000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      await new Promise(r=>setTimeout(r,30));
+    }
+    const sample = document.createElement('canvas').getContext('2d');
+    sample.drawImage(video,0,0);
+    if (sample.getImageData(0,0,1,1).data[0]<200) throw Error(title+' missing pixels');
+  }
+  const track = popup.document.querySelector('video').srcObject.getVideoTracks()[0];
+  popup.close();
+  for(let i=0;i<30 && track.readyState !== 'ended';i++) await new Promise(r=>setTimeout(r,50));
+  if(track.readyState !== 'ended') throw Error('track cleanup');
+  await fetch('/result',{method:'POST',body:'PASS'});
+} catch(e) { await fetch('/result',{method:'POST',body:String(e)}); }
+</script>`;
+let report;
+const outcome = new Promise(resolve => { report = resolve; });
+const server = createServer(async (req,res) => {
+  if(req.url === '/result' && req.method === 'POST') {
+    let message = ''; for await (const chunk of req) message += chunk;
+    res.end(); report(message); return;
+  }
+  if(req.url === '/preview.js') { res.setHeader('Content-Type','text/javascript'); res.end(moduleSource); return; }
+  res.setHeader('Content-Type','text/html'); res.end(page);
+});
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const profile = mkdtempSync(join(tmpdir(),'led-preview-edge-'));
+const browser = spawn(edge,['--headless=new','--disable-popup-blocking','--no-first-run',
+  '--disable-background-networking','--disable-extensions','--disable-background-timer-throttling',
+  '--user-data-dir='+profile,'http://127.0.0.1:'+server.address().port],{stdio:'ignore',windowsHide:true});
+let timer;
+try {
+  const result = await Promise.race([outcome,new Promise(resolve => {timer=setTimeout(()=>resolve('timeout'),25000);})]);
+  assert.equal(result,'PASS');
+  console.log('Edge popup, mode switches and track cleanup passed.');
+} finally {
+  clearTimeout(timer); browser.kill(); server.close(); server.closeAllConnections();
+}
