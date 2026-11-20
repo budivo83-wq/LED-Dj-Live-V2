@@ -1,7 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
-$url = 'http://localhost:3000'
-$healthUrl = 'http://127.0.0.1:3000/api/health'
+$port = if ($env:PORT) { [int]$env:PORT } else { 3000 }
+if ($port -lt 1 -or $port -gt 65535) { throw 'PORT must be between 1 and 65535.' }
+$url = "http://localhost:$port"
+$healthUrl = "http://127.0.0.1:$port/api/health"
 $logPath = Join-Path $project 'launcher.log'
 $script:cleanedUp = $false
 $script:node = $null
@@ -45,9 +47,9 @@ function Show-LauncherError([string]$message) {
   [System.Windows.Forms.MessageBox]::Show($message, 'LED Dj live launcher', 'OK', 'Error') | Out-Null
 }
 
-# All desktop copies use port 3000. A second launch signals the owner.
+# A second launch on the same port signals the owner.
 $created = $false
-$activate = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'Local\LedDjLive-Port3000-Activate', [ref]$created)
+$activate = [Threading.EventWaitHandle]::new($false, 'AutoReset', "Local\LedDjLive-Port$port-Activate", [ref]$created)
 if (-not $created) {
   [void]$activate.Set()
   $activate.Dispose()
@@ -63,11 +65,11 @@ try {
     $exitCode = if ($script:node.HasExited) { $script:node.ExitCode } else { 'running' }
     throw ('Server did not become ready on ' + $healthUrl + ' (node=' + $exitCode + ')')
   }
-  $listener = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction Stop
+  $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop
   if ($script:node.HasExited -or $script:node.Id -notin $listener.OwningProcess) {
-    throw 'Port 3000 is already used by another server.'
+    throw "Port $port is already used by another server."
   }
-  Write-LauncherLog 'Server ready on http://localhost:3000'
+  Write-LauncherLog "Server ready on $url"
 
   $edgePaths = @(
     ($env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe')
@@ -82,7 +84,8 @@ try {
   $x = [Math]::Floor(($screen.Width - $width) / 2)
   $y = 0
 
-  $profile = Join-Path $project '.edge-app-profile'
+  $profileName = if ($port -eq 3000) { '.edge-app-profile' } else { ".edge-app-profile-$port" }
+  $profile = Join-Path $project $profileName
   $edgeArgs = @(
     "--app=$url"
     "--user-data-dir=`"$profile`""
