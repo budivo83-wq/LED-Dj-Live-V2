@@ -31,8 +31,8 @@
 .generator-actions button.danger { border-color: rgba(255,90,120,.55); color: #ffb3c0; background: rgba(255,90,120,.08); }
 .generator-preview-card { display: grid; gap: 10px; overflow: visible; }
 .generator-preview-focus {
-  position: sticky;
-  top: 78px;
+  position: relative;
+  top: auto;
   z-index: 12;
   display: grid;
   gap: 10px;

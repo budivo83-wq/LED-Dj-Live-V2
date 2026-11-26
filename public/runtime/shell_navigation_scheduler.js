@@ -6,6 +6,7 @@ export const SHELL_VIEWS = Object.freeze([
   "generator.html",
   "mapping.html",
   "settings.html",
+  "audio-analysis.html",
   "shorts.html",
   "shadertoy.html",
   "live-input.html"
@@ -28,6 +29,13 @@ export function createShellNavigationScheduler(deps) {
   function navigateToView(rawView) {
     const nextView = normalizeView(extractViewName(rawView), defaultView);
     if (!nextView) return false;
+    if (nextView === 'audio-analysis.html') {
+      const audioWindow = globalThis.open?.('audio-analysis.html?audioWindow=1', 'leddj-audio-analysis', 'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
+      if (audioWindow) {
+        try { audioWindow.focus?.(); } catch {}
+      }
+      return true;
+    }
     const current = currentUiView(uiFrame, defaultView);
     if (current === nextView) return true;
 

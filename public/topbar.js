@@ -269,8 +269,9 @@ function currentPage() {
 function redirectStandalonePageToShell() {
   if (window.top !== window) return;
   const page = currentPage();
-  const shellPages = new Set(["index.html", "animations.html", "mapping.html", "settings.html", "shorts.html"]);
+  const shellPages = new Set(["index.html", "animations.html", "mapping.html", "settings.html", "audio-analysis.html", "shorts.html"]);
   if (!shellPages.has(page)) return;
+  if (page === "audio-analysis.html" && new URLSearchParams(location.search).get("audioWindow") === "1") return;
   const shellUrl = `shell.html?view=${encodeURIComponent(page)}`;
   location.replace(shellUrl);
 }

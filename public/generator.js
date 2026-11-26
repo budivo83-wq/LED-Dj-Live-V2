@@ -167,6 +167,46 @@ import {
 
 const STEP_VERSION = 'STEP38V_GENERATOR_BEAT_INTELLIGENCE';
 const $ = (id) => document.getElementById(id);
+let audioAnalysisBridgeState = { enabled: false, values: {}, at: 0 };
+const generatorPreviewWindowChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-generator-preview-v1') : null;
+let previewWindowOpen = false;
+let lastPreviewWindowFrameAt = 0;
+generatorPreviewWindowChannel?.addEventListener('message', (event) => {
+  if (event.data?.type === 'generator-preview-ready') previewWindowOpen = true;
+});
+function publishPreviewWindowFrame(now) {
+  if (!previewWindowOpen || !generatorPreviewWindowChannel || now - lastPreviewWindowFrameAt < 66) return;
+  if (!canvas || typeof canvas.transferToImageBitmap !== 'function') return;
+  lastPreviewWindowFrameAt = now;
+  try {
+    const bitmap = canvas.transferToImageBitmap();
+    generatorPreviewWindowChannel.postMessage({ type: 'generator-preview-frame', bitmap, width: canvas.width, height: canvas.height, mode }, [bitmap]);
+  } catch {}
+}
+const audioAnalysisBridgeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null;
+function acceptAudioAnalysisBridge(payload) {
+  if (!payload || payload.type !== 'audio-analysis-bridge') return;
+  audioAnalysisBridgeState = payload.enabled === true
+    ? { enabled: true, values: payload.values && typeof payload.values === 'object' ? payload.values : {}, at: Number(payload.at || Date.now()) }
+    : { enabled: false, values: {}, at: Number(payload.at || Date.now()) };
+}
+audioAnalysisBridgeChannel?.addEventListener('message', (event) => acceptAudioAnalysisBridge(event.data));
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'leddj.audioAnalysis.bridge.v1' || !event.newValue) return;
+  try { acceptAudioAnalysisBridge(JSON.parse(event.newValue)); } catch {}
+});
+function applyAudioAnalysisPreview(livePatch, now) {
+  if (!audioAnalysisBridgeState.enabled || Date.now() - audioAnalysisBridgeState.at > 750) return livePatch;
+  const values = audioAnalysisBridgeState.values || {};
+  const mapped = { ...livePatch };
+  const safe = (name, fallback = 0) => Math.max(0, Math.min(1, Number(values[name] ?? fallback) || 0));
+  if (values['Generator energy'] != null) mapped.energy = safe('Generator energy', mapped.energy);
+  if (values['Layer motion'] != null) mapped.speed = safe('Layer motion', mapped.speed);
+  if (values['Palette brightness'] != null) mapped.brightness = safe('Palette brightness', mapped.brightness);
+  const pulse = Math.max(safe('Beat pulse'), safe('Flash intensity'), safe('Master intensity'));
+  if (pulse > 0) mapped.intensity = Math.max(0, Math.min(1, Number(mapped.intensity || 0) * 0.72 + pulse * 0.28));
+  return mapped;
+}
 const canvas = $('generatorCanvas');
 const modeBadge = $('generatorModeBadge');
 const fpsBadge = $('generatorFpsBadge');
@@ -1934,6 +1974,7 @@ function draw(now) {
     modules: getGraphModuleFlags(),
     graph
   };
+  livePatch = applyAudioAnalysisPreview(livePatch, now);
   let liveGraphPlan = getRenderGraphPlan();
   if (sceneMorphRuntime.active) {
     const morphResult = applyGeneratorSceneMorph(sceneMorphRuntime, { patch: livePatch, graph: renderGraph, curves }, {
@@ -2006,6 +2047,7 @@ function draw(now) {
       }
     }
     paintGeneratorFrameToCanvas(canvas, rendered);
+    publishPreviewWindowFrame(now);
     frames += 1;
     beatNode && (beatNode.textContent = (liveRendered?.meta?.beat ?? rendered.meta.beat).toFixed(2));
     if (mode === 'live') {

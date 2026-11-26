@@ -416,6 +416,10 @@ armLoadTimeout();
 startRunnerWatchdog();
 
 window.addEventListener("message", (event) => {
+  if (event.data?.type === "leddj-main-navigate" && isView(String(event.data.view || "")) && event.data.view !== "audio-analysis.html") {
+    navigateToView(event.data.view);
+    return;
+  }
   if (event.source === uiFrame.contentWindow && event.data?.type === "led-shell-quit") {
     setLoading(100, "Ukončuji aplikaci");
     try { navigator.sendBeacon?.("/api/device/quit", new Blob(["{}"], { type: "application/json" })); } catch {}
