@@ -1,146 +1,95 @@
+/* Generator Control Room v2
+ * The render/runtime contract stays in generator.js. This file owns only layout,
+ * visibility and the small bridge status UI for the audio-analysis page.
+ */
 const generatorMain = document.querySelector('.generator-workbench');
 if (generatorMain) {
+  const firstAside = generatorMain.querySelector(':scope > aside');
+  const previewCard = generatorMain.querySelector('.generator-preview-card');
+  const rightAside = generatorMain.querySelector(':scope > aside:last-child');
+  const previewFocus = previewCard?.querySelector('.generator-preview-focus');
+  const advanced = [...generatorMain.querySelectorAll('.generator-preview-card > section')];
+  const take = (selector, root = generatorMain) => root.querySelector(selector);
+  const make = (tag, className, html = '') => { const node = document.createElement(tag); if (className) node.className = className; node.innerHTML = html; return node; };
+  const card = (title, eyebrow = '') => { const node = make('section', 'gen-card'); node.innerHTML = `<header class="gen-card-head"><div><span class="gen-eyebrow">${eyebrow}</span><h2>${title}</h2></div></header><div class="gen-card-body"></div>`; return node; };
+  const body = (node) => node.querySelector('.gen-card-body');
+
+  const sourceModeActions = firstAside?.querySelectorAll(':scope > .generator-actions')[0];
+  const sourceQuickActions = firstAside?.querySelectorAll(':scope > .generator-actions')[1];
+  const presetBank = take('.generator-preset-bank', firstAside);
+  const moduleList = take('#generatorModuleList', firstAside);
+  const macroGrid = take('#generatorMacroGrid', rightAside);
+  const controlStack = take('#generatorControls', rightAside);
+  const log = take('#generatorLog', rightAside);
+  const nodeEditor = take('.generator-node-editor-panel');
+
   const style = document.createElement('style');
   style.textContent = `
-    .generator-command-center{grid-column:1/-1;display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:14px;align-items:center;padding:16px 18px;border:1px solid rgba(126,240,194,.22);border-radius:18px;background:linear-gradient(120deg,rgba(126,240,194,.09),rgba(126,175,255,.06));box-shadow:0 14px 36px rgba(0,0,0,.2)}
-    .generator-command-center h1{margin:0;color:#fff;font-size:22px;letter-spacing:.04em}.generator-command-center p{margin:5px 0 0;color:rgba(238,242,255,.62);font-size:12px}
-    .generator-view-tabs{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.generator-view-tabs button{min-height:36px;padding:0 13px;border:1px solid rgba(126,240,194,.28);border-radius:10px;background:rgba(0,0,0,.22);color:rgba(238,242,255,.72);cursor:pointer;font-size:11px;font-weight:700;letter-spacing:.08em}.generator-view-tabs button.active{background:rgba(126,240,194,.2);border-color:rgba(126,240,194,.8);color:#fff}
-    .generator-quick-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.generator-quick-actions button{min-height:29px;padding:0 10px;border:1px solid rgba(255,255,255,.15);border-radius:9px;background:rgba(255,255,255,.06);color:#eef2ff;cursor:pointer;font-size:10px}.generator-quick-actions button[data-action="live"]{border-color:rgba(255,90,120,.55);color:#ffbdc8}.generator-live-summary{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.generator-live-summary span{display:inline-flex;gap:6px;align-items:baseline;padding:6px 9px;border:1px solid rgba(255,255,255,.11);border-radius:9px;background:rgba(0,0,0,.2);font-size:10px;color:rgba(238,242,255,.55);text-transform:uppercase;letter-spacing:.08em}.generator-live-summary strong{color:#fff;font-size:11px;letter-spacing:0}
-    .generator-page .generator-workbench{grid-template-columns:minmax(250px,.86fr) minmax(500px,1.65fr) minmax(300px,.9fr);grid-template-rows:auto auto;align-items:start}
-    .generator-page .generator-workbench>.generator-panel{min-width:0}.generator-view-section.generator-view-hidden{display:none!important}.generator-panel[data-always-visible="true"]{display:block!important}
-    .generator-view-note{color:rgba(238,242,255,.5);font-size:10px;text-transform:uppercase;letter-spacing:.12em;margin-top:8px}.generator-section-toggle{min-height:27px;padding:0 9px;border:1px solid rgba(255,255,255,.14);border-radius:8px;background:rgba(255,255,255,.05);color:rgba(238,242,255,.7);cursor:pointer;font-size:10px}.generator-section-header{display:flex;align-items:center;justify-content:space-between;gap:10px}.generator-section-collapsed>.generator-section-body{display:none}.generator-section-body{display:block}.generator-details-off .generator-muted{display:none}.generator-details-off .generator-section-body>.generator-muted{display:none}.generator-build-guide{grid-column:1/-1;display:none;gap:10px;padding:12px 14px;border:1px solid rgba(126,175,255,.24);border-radius:14px;background:rgba(126,175,255,.06)}.generator-build-guide.visible{display:grid}.generator-build-guide h3{margin:0;color:#fff;font-size:12px}.generator-build-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.generator-build-step{display:grid;gap:5px;text-align:left;padding:10px;border:1px solid rgba(255,255,255,.11);border-radius:11px;background:rgba(0,0,0,.16);color:#eef2ff;cursor:pointer}.generator-build-step strong{font-size:11px}.generator-build-step small{color:rgba(238,242,255,.55);font-size:10px}.generator-build-step:hover{border-color:rgba(126,175,255,.65);background:rgba(126,175,255,.12)}.generator-build-only-hidden{display:none!important}
-    @media(max-width:1040px){.generator-command-center{grid-template-columns:1fr}.generator-view-tabs{justify-content:flex-start}.generator-page .generator-workbench{grid-template-columns:1fr}}
+    :root{--gen-bg:#070a11;--gen-panel:#101722;--gen-line:rgba(255,255,255,.11);--gen-soft:rgba(255,255,255,.055);--gen-green:#79f2c3;--gen-blue:#7ab6ff;--gen-yellow:#ffd36e;--gen-red:#ff718c}
+    body.generator-page{background:radial-gradient(circle at 50% -20%,rgba(73,118,177,.18),transparent 45%),var(--gen-bg);overflow:auto}
+    .generator-page .generator-workbench{display:block;max-width:1680px;margin:0 auto;padding:18px 22px 42px;min-height:calc(100vh - 78px)}
+    .generator-v2-command{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:end;margin-bottom:14px;padding:18px 20px;border:1px solid rgba(121,242,195,.24);border-radius:20px;background:linear-gradient(120deg,rgba(121,242,195,.10),rgba(122,182,255,.08) 55%,rgba(255,255,255,.03));box-shadow:0 18px 60px rgba(0,0,0,.24)}
+    .generator-v2-command h1{margin:2px 0 5px;color:#fff;font-size:25px;letter-spacing:.02em}.generator-v2-command p{margin:0;color:rgba(238,242,255,.61);font-size:12px;line-height:1.45}.gen-eyebrow{display:block;color:var(--gen-green);font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}.gen-tabs{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.gen-tabs button{min-height:38px;padding:0 13px;border:1px solid var(--gen-line);border-radius:10px;background:rgba(0,0,0,.22);color:rgba(238,242,255,.68);font-size:10px;font-weight:800;letter-spacing:.1em;cursor:pointer}.gen-tabs button.active{color:#07130f;border-color:var(--gen-green);background:var(--gen-green)}
+    .gen-command-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:13px}.gen-command-actions button{min-height:30px;padding:0 10px;border:1px solid var(--gen-line);border-radius:8px;background:rgba(0,0,0,.22);color:rgba(238,242,255,.78);font-size:10px;font-weight:800;letter-spacing:.06em;cursor:pointer}.gen-command-actions button:hover{border-color:var(--gen-green);color:#fff}.gen-command-actions button[data-action="live"]{border-color:rgba(255,113,140,.55);color:#ffb5c1}.gen-command-actions button[data-action="blackout"]{border-color:rgba(255,211,110,.42);color:var(--gen-yellow)}
+    .gen-status-line{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}.gen-status-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid var(--gen-line);border-radius:999px;background:rgba(0,0,0,.22);color:rgba(238,242,255,.56);font-size:10px;text-transform:uppercase;letter-spacing:.08em}.gen-status-pill strong{color:#fff;letter-spacing:0}
+    .gen-layout{display:grid;grid-template-columns:260px minmax(480px,1fr) 286px;gap:14px;align-items:start}.gen-column{display:grid;gap:14px;min-width:0}.gen-card{border:1px solid var(--gen-line);border-radius:18px;background:linear-gradient(150deg,rgba(16,23,34,.97),rgba(10,15,24,.96));box-shadow:0 12px 36px rgba(0,0,0,.20);overflow:hidden}.gen-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 15px 9px}.gen-card-head h2{margin:2px 0 0;color:#fff;font-size:13px;letter-spacing:.08em;text-transform:uppercase}.gen-card-body{padding:0 15px 15px}.gen-card .generator-muted{font-size:11px}.gen-card h3{margin:14px 0 8px;color:rgba(238,242,255,.75);font-size:10px;letter-spacing:.13em;text-transform:uppercase}.gen-card .generator-actions{margin:8px 0;gap:6px}.gen-card .generator-actions button{min-height:32px;border-radius:9px;font-size:10px}
+    .gen-preview-card{padding:0}.gen-preview-card .generator-preview-focus{position:relative;inset:auto;margin:0;padding:15px;border:0;border-radius:0;background:transparent;box-shadow:none}.gen-preview-card .generator-preview-head h2{font-size:14px}.gen-preview-card .generator-preview-frame{padding:8px;border-radius:14px;background:radial-gradient(circle at 50% 50%,rgba(121,242,195,.13),transparent 58%),#030507}.gen-preview-card #generatorCanvas{height:clamp(210px,38vh,430px);border-radius:8px}.gen-preview-card .generator-preview-hint{display:none}.gen-preview-card .generator-status-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:9px}.gen-preview-card .generator-status-grid div{padding:8px;border-radius:10px;background:var(--gen-soft)}.gen-preview-card .generator-status-grid span{font-size:9px}.gen-preview-card .generator-status-grid strong{font-size:11px}
+    .gen-mode{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.gen-mode button{min-height:39px;border:1px solid var(--gen-line);border-radius:9px;background:var(--gen-soft);color:rgba(238,242,255,.75);font-size:10px;font-weight:800;cursor:pointer}.gen-mode button.active{color:#06130f;background:var(--gen-green);border-color:var(--gen-green)}.gen-mode button.danger{color:#ffb5c1}.gen-mode button.danger.active{background:var(--gen-red);color:#21060d;border-color:var(--gen-red)}
+    .gen-preset{display:grid;gap:7px}.gen-preset input,.gen-preset select,.gen-card select,.gen-card input[type=number]{width:100%;min-height:32px;box-sizing:border-box;border:1px solid var(--gen-line);border-radius:9px;background:#080d15;color:#eef2ff;padding:0 8px}.gen-preset .generator-actions{display:grid;grid-template-columns:1fr 1fr 1fr}.gen-module-list{max-height:280px;overflow:auto}.gen-card .generator-module{grid-template-columns:auto 1fr;padding:8px;border-radius:10px;background:var(--gen-soft)}.gen-card .generator-module strong{font-size:11px}.gen-card .generator-module small{font-size:10px}
+    .gen-audio{border-color:rgba(122,182,255,.35);background:linear-gradient(135deg,rgba(122,182,255,.09),rgba(121,242,195,.045));transition:border-color .18s,box-shadow .18s}.gen-audio.is-focused{border-color:var(--gen-blue);box-shadow:0 0 0 2px rgba(122,182,255,.18),0 16px 42px rgba(0,0,0,.26)}.gen-audio-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.gen-audio-state{display:flex;align-items:center;gap:7px;color:var(--gen-yellow);font-size:10px;font-weight:800;letter-spacing:.09em}.gen-audio-state i{width:8px;height:8px;border-radius:50%;background:var(--gen-yellow);box-shadow:0 0 14px var(--gen-yellow)}.gen-audio-state.live{color:var(--gen-green)}.gen-audio-state.live i{background:var(--gen-green);box-shadow:0 0 14px var(--gen-green)}.gen-audio-bars{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;height:44px;align-items:end;margin:10px 0}.gen-audio-bars i{display:block;height:18%;border-radius:3px 3px 1px 1px;background:linear-gradient(to top,var(--gen-blue),var(--gen-green));opacity:.75;transition:height .12s ease}.gen-audio-actions{display:flex;gap:6px;flex-wrap:wrap}.gen-audio-actions button{min-height:30px;padding:0 9px;border:1px solid rgba(122,182,255,.34);border-radius:8px;background:rgba(122,182,255,.08);color:#dceaff;font-size:10px;cursor:pointer}.gen-audio-map{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.gen-audio-map span{padding:7px 8px;border:1px solid var(--gen-line);border-radius:8px;color:rgba(238,242,255,.56);font-size:10px}.gen-audio-map strong{display:block;color:#fff;margin-top:2px}
+    .gen-card .generator-macro-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.gen-card .generator-macro{padding:8px;border-radius:11px}.gen-card .generator-control-stack{gap:8px}.gen-card .generator-slider{gap:4px}.gen-card .generator-slider header{font-size:10px}.gen-card .generator-log{max-height:120px;min-height:70px;font-size:10px;border-radius:9px}
+    .gen-advanced{margin-top:14px}.gen-advanced.is-hidden{display:none}.gen-advanced .generator-view-section{margin:0 0 12px}.gen-advanced .generator-view-section:last-child{margin-bottom:0}.gen-advanced .generator-node-editor-panel{border:0;background:transparent;padding:0}
+    @media(max-width:1120px){.gen-layout{grid-template-columns:230px minmax(420px,1fr)}.gen-inspector{grid-column:1/-1;grid-template-columns:1fr 1fr}.gen-inspector .gen-card:last-child{grid-column:1/-1}}
+    @media(max-width:760px){.generator-page .generator-workbench{padding:10px}.generator-v2-command{grid-template-columns:1fr}.gen-tabs{justify-content:flex-start}.gen-layout{grid-template-columns:1fr}.gen-inspector{grid-column:auto;grid-template-columns:1fr}.gen-preview-card .generator-status-grid{grid-template-columns:repeat(2,1fr)}}
   `;
   document.head.append(style);
 
-  const centerPanel = generatorMain.querySelector('.generator-preview-card');
-  const previewHint = centerPanel?.querySelector('.generator-preview-hint');
-  if (previewHint) previewHint.textContent = 'Preview je součástí stránky a při scrollování odjede společně s ostatním obsahem.';
-  const command = document.createElement('section');
-  command.className = 'generator-command-center';
-  command.innerHTML = '<div><h1>Generator Control Room</h1><p>Vyber pracovní pohled podle toho, jestli právě vystupuješ, stavíš patch, routuješ signály, nebo testuješ výstup.</p><div class="generator-live-summary"><span>Mode <strong data-summary="mode">OFF</strong></span><span>Patch <strong data-summary="patch">—</strong></span><span>Bridge <strong data-summary="bridge">RELEASED</strong></span></div><div class="generator-quick-actions"><button data-action="preview">START PREVIEW</button><button data-action="live">LIVE MASTER</button><button data-action="release">RELEASE</button><button data-action="blackout">BLACKOUT</button><button data-action="details">DETAILS ON</button></div><div class="generator-view-note" id="generatorViewNote">Perform · bezpečný pracovní pohled pro živé ovládání</div></div><nav class="generator-view-tabs" aria-label="Generator workspaces"><button data-view="perform" class="active">PERFORM</button><button data-view="build">BUILD</button><button data-view="routing">ROUTING</button><button data-view="test">TEST</button></nav>';
-  generatorMain.prepend(command);
-  const previewHead = centerPanel?.querySelector('.generator-preview-head');
-  if (previewHead && !previewHead.querySelector('[data-open-preview-window]')) {
-    const windowButton = document.createElement('button');
-    windowButton.type = 'button';
-    windowButton.className = 'generator-preview-expand';
-    windowButton.dataset.openPreviewWindow = 'true';
-    windowButton.textContent = 'OPEN PREVIEW WINDOW';
-    windowButton.addEventListener('click', () => {
-      const previewWindow = window.open('generator-preview.html', 'leddj-generator-preview', 'popup,width=980,height=620,resizable=yes,scrollbars=no');
-      if (!previewWindow) windowButton.textContent = 'POPUP BLOCKED · ALLOW WINDOWS';
-      else { windowButton.textContent = 'PREVIEW WINDOW OPEN'; previewWindow.focus?.(); }
-    });
-    previewHead.append(windowButton);
-  }
-  const buildGuide = document.createElement('section');
-  buildGuide.className = 'generator-build-guide';
-  buildGuide.innerHTML = '<h3>Build guide · vytvoř patch v několika krocích</h3><div class="generator-build-steps"><button class="generator-build-step" data-build-step="preset"><strong>1 · Preset</strong><small>Začni hotovým základem nebo čistým patchem.</small></button><button class="generator-build-step" data-build-step="character"><strong>2 · Character</strong><small>Nastav energii, barvu, rychlost a intenzitu.</small></button><button class="generator-build-step" data-build-step="pipeline"><strong>3 · Pipeline</strong><small>Zapni moduly a uprav pořadí Node graphu.</small></button><button class="generator-build-step" data-build-step="save"><strong>4 · Save</strong><small>Ulož patch a připrav bezpečný preview.</small></button></div>';
-  generatorMain.insertBefore(buildGuide, generatorMain.children[1] || null);
+  const command = make('section', 'generator-v2-command');
+  command.innerHTML = `<div><span class="gen-eyebrow">LED DJ LIVE / GENERATOR</span><h1>Control Room</h1><p>Jeden přehledný pracovní prostor pro tvorbu obrazu, hudební reakci a bezpečný live výstup.</p><div class="gen-status-line"><span class="gen-status-pill">MODE <strong data-gen-summary="mode">OFF</strong></span><span class="gen-status-pill">PATCH <strong data-gen-summary="patch">—</strong></span><span class="gen-status-pill">AUDIO <strong data-gen-summary="audio">OFF</strong></span><span class="gen-status-pill">OUTPUT <strong data-gen-summary="bridge">RELEASED</strong></span></div><div class="gen-command-actions"><button type="button" data-action="preview">START PREVIEW</button><button type="button" data-action="live">LIVE MASTER</button><button type="button" data-action="release">RELEASE</button><button type="button" data-action="blackout">BLACKOUT</button></div></div><nav class="gen-tabs" aria-label="Generator workspace"><button class="active" data-gen-tab="live">LIVE</button><button data-gen-tab="build">BUILD</button><button data-gen-tab="audio">AUDIO</button><button data-gen-tab="system">SYSTEM</button></nav>`;
+  generatorMain.replaceChildren(command);
 
-  const friendlyLabels = new Map([
-    ['01 Generator Control', 'Control'],
-    ['02 Preview / Master Frame', 'Preview'],
-    ['03 Macros / Curves', 'Shape'],
-    ['04 Live Operator', 'Live control'],
-    ['05 Music Modes', 'Music'],
-    ['05B Beat Intelligence', 'Beat & phrase'],
-    ['06 Scene Morph', 'Transitions'],
-    ['07 Journey Timeline', 'Journey'],
-    ['08 Output Truth', 'Routing truth'],
-    ['09 Field Test Controls', 'Hardware test'],
-    ['Node graph v2', 'Node graph']
-  ]);
-  generatorMain.querySelectorAll('h2,h3').forEach((heading) => {
-    const normalized = heading.textContent.trim();
-    if (friendlyLabels.has(normalized)) heading.textContent = friendlyLabels.get(normalized);
-  });
+  const layout = make('div', 'gen-layout');
+  const left = make('aside', 'gen-column gen-left');
+  const center = make('section', 'gen-column gen-center');
+  const right = make('aside', 'gen-column gen-inspector');
+  const modeCard = card('Scene / output', '01 · Live control');
+  body(modeCard).innerHTML = '<p class="generator-muted">Preview je bezpečný. LIVE MASTER přebírá hlavní výstup až po výslovném zapnutí.</p>';
+  const modeWrap = make('div', 'gen-mode'); if (sourceModeActions) modeWrap.append(...sourceModeActions.querySelectorAll('button')); body(modeCard).append(modeWrap);
+  const safe = make('div', 'generator-actions'); if (sourceQuickActions) safe.append(...sourceQuickActions.querySelectorAll('button')); body(modeCard).append(safe); left.append(modeCard);
 
-  const groupSelectors = {
-    perform: ['.generator-operator-panel', '.generator-music-mode-panel', '.generator-beat-intel-panel', '.generator-scene-morph-panel', '.generator-journey-panel'],
-    build: ['.generator-node-editor-panel'],
-    routing: ['.generator-midi-panel', '.generator-output-truth-panel'],
-    test: ['.generator-field-test-panel', '.generator-live-test-panel', '.generator-stability-panel']
-  };
-  const allGrouped = new Set();
-  Object.entries(groupSelectors).forEach(([group, selectors]) => {
-    selectors.forEach((selector) => generatorMain.querySelectorAll(selector).forEach((node) => {
-      node.classList.add('generator-view-section');
-      node.dataset.generatorViewGroup = group;
-      allGrouped.add(node);
-    }));
+  const patchCard = card('Patch library', '02 · Build a look'); const patchBody = body(patchCard); const patchWrap = make('div', 'gen-preset'); if (presetBank) patchWrap.append(...presetBank.childNodes); patchBody.append(patchWrap); patchBody.insertAdjacentHTML('beforeend', '<h3>Modules</h3>'); if (moduleList) patchBody.append(moduleList); left.append(patchCard);
+  const preview = card('Preview / master frame', '03 · Visual feedback'); preview.classList.add('gen-preview-card'); if (previewFocus) body(preview).append(previewFocus); center.append(preview);
+
+  const audio = card('Sound link', '04 · Audio reactive'); audio.classList.add('gen-audio'); body(audio).innerHTML = `<div class="gen-audio-head"><div><strong>Audio analysis → Generator</strong><p class="generator-muted">Signál z Audio Analysis moduluje energii, pohyb, jas a beat pulse.</p></div><span class="gen-audio-state" id="generatorAudioState"><i></i><b>OFFLINE</b></span></div><div class="gen-audio-bars" id="generatorAudioBars">${'<i></i>'.repeat(6)}</div><div class="gen-audio-map"><span>Energy<strong id="generatorAudioEnergy">0%</strong></span><span>Motion<strong id="generatorAudioMotion">0%</strong></span><span>Beat<strong id="generatorAudioBeat">0%</strong></span><span>Drop<strong id="generatorAudioDrop">0%</strong></span></div><div class="gen-audio-actions"><button type="button" id="generatorAudioOpen">OPEN AUDIO ANALYSIS</button><button type="button" id="generatorAudioToggle">REQUEST AUDIO LINK</button></div>`; center.append(audio);
+
+  const shape = card('Shape & energy', '05 · Fast controls'); if (macroGrid) body(shape).append(macroGrid); if (controlStack) body(shape).append(controlStack); right.append(shape);
+  const diag = card('Activity log', '06 · Feedback'); if (log) body(diag).append(log); right.append(diag);
+
+  const advancedWrap = make('section', 'gen-advanced');
+  const tabGroups = { live: ['generator-operator-panel','generator-music-mode-panel','generator-scene-morph-panel','generator-journey-panel'], build: ['generator-node-editor-panel'], audio: ['generator-beat-intel-panel'], system: ['generator-midi-panel','generator-output-truth-panel','generator-field-test-panel','generator-live-test-panel','generator-stability-panel'] };
+  advanced.forEach((section) => { section.classList.add('generator-view-section'); const group = Object.entries(tabGroups).find(([, names]) => names.some((name) => section.classList.contains(name)))?.[0] || 'system'; section.dataset.genGroup = group; advancedWrap.append(section); });
+  center.append(advancedWrap); layout.append(left, center, right); generatorMain.append(layout);
+
+  const setTab = (tab) => { const nextTab = ['live','build','audio','system'].includes(tab) ? tab : 'live'; generatorMain.dataset.genTab = nextTab; command.querySelectorAll('[data-gen-tab]').forEach((button) => button.classList.toggle('active', button.dataset.genTab === nextTab)); advancedWrap.classList.toggle('is-hidden', nextTab === 'live'); advancedWrap.querySelectorAll('.generator-view-section').forEach((section) => { section.hidden = section.dataset.genGroup !== nextTab; }); audio.classList.toggle('is-focused', nextTab === 'audio'); try { localStorage.setItem('leddj.generator.workspace.v2', nextTab); } catch {} if (nextTab === 'audio') window.requestAnimationFrame(() => audio.scrollIntoView({ behavior: 'smooth', block: 'nearest' })); };
+  command.querySelectorAll('[data-gen-tab]').forEach((button) => button.addEventListener('click', () => setTab(button.dataset.genTab)));
+  const quickActions = { preview: 'generatorPreview', live: 'generatorLive', release: 'generatorRelease', blackout: 'generatorBlackoutFrame' };
+  command.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => document.getElementById(quickActions[button.dataset.action])?.click()));
+  let initialTab = 'live'; try { initialTab = localStorage.getItem('leddj.generator.workspace.v2') || 'live'; } catch {} setTab(initialTab);
+
+  const audioChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null; const audioState = document.getElementById('generatorAudioState'); const audioBars = [...document.querySelectorAll('#generatorAudioBars i')];
+  const setAudio = (payload) => { if (!payload || payload.type !== 'audio-analysis-bridge') return; const values = payload.values || {}; const fresh = payload.enabled === true && Date.now() - Number(payload.at || Date.now()) < 1200; audioState?.classList.toggle('live', fresh); if (audioState) audioState.querySelector('b').textContent = fresh ? 'LIVE' : 'WAITING'; const read = (key) => Math.round(Math.max(0, Math.min(1, Number(values[key] || 0))) * 100); const energy = read('Generator energy'), motion = read('Layer motion'), beat = read('Beat pulse'), drop = read('Scene transition'); document.getElementById('generatorAudioEnergy').textContent = `${energy}%`; document.getElementById('generatorAudioMotion').textContent = `${motion}%`; document.getElementById('generatorAudioBeat').textContent = `${beat}%`; document.getElementById('generatorAudioDrop').textContent = `${drop}%`; [energy, motion, beat, drop, Math.max(energy, beat), Math.max(motion, drop)].forEach((value, index) => { if (audioBars[index]) audioBars[index].style.height = `${Math.max(8, value)}%`; }); const summary = command.querySelector('[data-gen-summary="audio"]'); if (summary) summary.textContent = fresh ? 'LIVE' : 'WAITING'; };
+  audioChannel?.addEventListener('message', (event) => setAudio(event.data)); try { setAudio(JSON.parse(localStorage.getItem('leddj.audioAnalysis.bridge.v1') || 'null')); } catch {}
+  document.getElementById('generatorAudioOpen')?.addEventListener('click', () => {
+    let audioWindow = null;
+    try { audioWindow = window.open('', 'leddj-audio-analysis'); } catch {}
+    if (audioWindow && !audioWindow.closed) {
+      try { if (!audioWindow.location.href || audioWindow.location.href === 'about:blank') audioWindow.location.href = 'audio-analysis.html?audioWindow=1'; } catch {}
+    } else {
+      audioWindow = window.open('audio-analysis.html?audioWindow=1', 'leddj-audio-analysis', 'popup,width=1180,height=820,resizable=yes');
+    }
+    try { audioWindow?.postMessage({ type: 'audio-analysis-show' }, '*'); audioWindow?.focus?.(); } catch {}
   });
-  allGrouped.forEach((section) => {
-    const header = section.querySelector(':scope > header');
-    if (!header) return;
-    header.classList.add('generator-section-header');
-    const body = document.createElement('div');
-    body.className = 'generator-section-body';
-    [...section.children].filter((child) => child !== header).forEach((child) => body.append(child));
-    section.append(body);
-    const toggle = document.createElement('button');
-    toggle.className = 'generator-section-toggle';
-    toggle.type = 'button';
-    toggle.textContent = 'COLLAPSE';
-    toggle.addEventListener('click', () => {
-      const collapsed = section.classList.toggle('generator-section-collapsed');
-      toggle.textContent = collapsed ? 'EXPAND' : 'COLLAPSE';
-    });
-    header.append(toggle);
-  });
-  const viewNotes = {
-    perform: 'Perform · bezpečný pracovní pohled pro živé ovládání',
-    build: 'Build · tvorba patchů, modulů a node graphu',
-    routing: 'Routing · MIDI, audio bridge a pravda výstupu',
-    test: 'Test · diagnostika a fyzické testy výstupního řetězce'
-  };
-  const buildStepTargets = {
-    preset: generatorMain.querySelector('.generator-preset-bank'),
-    character: generatorMain.querySelector('.generator-macro-grid'),
-    pipeline: generatorMain.querySelector('.generator-node-editor-panel'),
-    save: document.getElementById('generatorSavePresetAs') || document.getElementById('generatorSave')
-  };
-  const presetBank = generatorMain.querySelector('.generator-preset-bank');
-  const moduleList = generatorMain.querySelector('#generatorModuleList');
-  const curveControls = generatorMain.querySelector('#generatorControls');
-  const buildOnlyHeadings = [...generatorMain.querySelectorAll('h3')].filter((heading) => ['Preset bank', 'Modules', 'Curves'].includes(heading.textContent.trim()));
-  presetBank?.classList.add('generator-build-only');
-  moduleList?.classList.add('generator-build-only');
-  curveControls?.classList.add('generator-build-only');
-  buildOnlyHeadings.forEach((heading) => heading.classList.add('generator-build-only'));
-  command.querySelectorAll('[data-build-step]').forEach((button) => button.addEventListener('click', () => {
-    const target = buildStepTargets[button.dataset.buildStep];
-    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    if (button.dataset.buildStep === 'save') target?.focus?.();
-  }));
-  const setView = (view) => {
-    allGrouped.forEach((node) => node.classList.toggle('generator-view-hidden', node.dataset.generatorViewGroup !== view));
-    command.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
-    buildGuide.classList.toggle('visible', view === 'build');
-    [presetBank, moduleList, curveControls, ...buildOnlyHeadings].forEach((node) => node?.classList.toggle('generator-build-only-hidden', view !== 'build'));
-    command.querySelector('#generatorViewNote').textContent = viewNotes[view] || viewNotes.perform;
-    localStorage.setItem('leddj.generator.workspace.v1', view);
-  };
-  command.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
-  const clickMap = { preview: 'generatorPreview', live: 'generatorLive', release: 'generatorRelease', blackout: 'generatorBlackoutFrame' };
-  command.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => document.getElementById(clickMap[button.dataset.action])?.click()));
-  const summaryNodes = Object.fromEntries([...command.querySelectorAll('[data-summary]')].map((node) => [node.dataset.summary, node]));
-  const updateSummary = () => {
-    summaryNodes.mode.textContent = document.getElementById('generatorModeBadge')?.textContent || 'OFF';
-    summaryNodes.patch.textContent = document.getElementById('generatorPatchName')?.textContent || '—';
-    summaryNodes.bridge.textContent = document.getElementById('generatorBridgeStatus')?.textContent || 'RELEASED';
-  };
-  updateSummary();
-  window.setInterval(updateSummary, 500);
-  let detailsVisible = true;
-  const detailsButton = command.querySelector('[data-action="details"]');
-  detailsButton.addEventListener('click', () => {
-    detailsVisible = !detailsVisible;
-    generatorMain.classList.toggle('generator-details-off', !detailsVisible);
-    detailsButton.textContent = detailsVisible ? 'DETAILS ON' : 'DETAILS OFF';
-  });
-  let initialView = 'perform';
-  try { initialView = ['perform', 'build', 'routing', 'test'].includes(localStorage.getItem('leddj.generator.workspace.v1')) ? localStorage.getItem('leddj.generator.workspace.v1') : 'perform'; } catch {}
-  setView(initialView);
+  document.getElementById('generatorAudioToggle')?.addEventListener('click', () => { audioChannel?.postMessage({ type: 'audio-analysis-command', command: 'enable' }); localStorage.setItem('leddj.audioAnalysis.bridge.request.v1', String(Date.now())); });
+
+  const summaryNodes = Object.fromEntries([...command.querySelectorAll('[data-gen-summary]')].map((node) => [node.dataset.genSummary, node])); const updateSummary = () => { summaryNodes.mode.textContent = document.getElementById('generatorModeBadge')?.textContent || 'OFF'; summaryNodes.patch.textContent = document.getElementById('generatorPatchName')?.textContent || '—'; summaryNodes.bridge.textContent = document.getElementById('generatorBridgeStatus')?.textContent || 'RELEASED'; }; updateSummary(); window.setInterval(updateSummary, 500);
 }

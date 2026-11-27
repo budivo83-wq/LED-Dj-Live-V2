@@ -30,7 +30,14 @@ export function createShellNavigationScheduler(deps) {
     const nextView = normalizeView(extractViewName(rawView), defaultView);
     if (!nextView) return false;
     if (nextView === 'audio-analysis.html') {
-      const audioWindow = globalThis.open?.('audio-analysis.html?audioWindow=1', 'leddj-audio-analysis', 'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
+      let audioWindow = null;
+      try { audioWindow = globalThis.open?.('', 'leddj-audio-analysis'); } catch {}
+      if (audioWindow && !audioWindow.closed) {
+        try { if (!audioWindow.location.href || audioWindow.location.href === 'about:blank') audioWindow.location.href = 'audio-analysis.html?audioWindow=1'; } catch {}
+      } else {
+        audioWindow = globalThis.open?.('audio-analysis.html?audioWindow=1', 'leddj-audio-analysis', 'popup,width=1500,height=980,resizable=yes,scrollbars=yes');
+      }
+      try { audioWindow?.postMessage?.({ type: 'audio-analysis-show' }, '*'); } catch {}
       if (audioWindow) {
         try { audioWindow.focus?.(); } catch {}
       }

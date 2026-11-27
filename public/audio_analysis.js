@@ -9,19 +9,35 @@ uiStyle.textContent = '.layout{align-items:start}.main{min-width:0}.inspector{po
 document.head.append(uiStyle);
 document.body.classList.add('audio-dense-dashboard');
 uiStyle.textContent += '.audio-dense-dashboard .app{padding:10px;max-width:1600px}.audio-dense-dashboard .layout{grid-template-columns:150px minmax(0,1fr) 220px;gap:9px;margin-top:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{border-radius:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{padding:9px}.audio-dense-dashboard .headline{margin-bottom:8px}.audio-dense-dashboard .headline h1{font-size:20px}.audio-dense-dashboard .grid{gap:8px}.audio-dense-dashboard .chart{height:96px!important}.audio-dense-dashboard .spectrum{height:58px!important;padding:6px;gap:2px}.audio-dense-dashboard .stats{gap:4px;margin-top:6px}.audio-dense-dashboard .stat{padding:5px}.audio-dense-dashboard .stat strong{font-size:15px}.audio-dense-dashboard .meter{height:48px;margin-top:6px}.audio-dense-dashboard .lane{margin:5px 0;gap:6px}.audio-dense-dashboard .lane label small{font-size:9px}.audio-dense-dashboard .track{height:14px}.audio-dense-dashboard .audio-analysis-column{gap:8px}.audio-dense-dashboard .cycle-controls{padding:8px!important;margin-top:8px!important}.audio-dense-dashboard .cycle-controls>p{display:none}.audio-dense-dashboard .cycle-controls h2{margin-bottom:5px}.audio-dense-dashboard .cycle-controls [style*="font-size:34px"]{font-size:25px!important}.audio-dense-dashboard .cycle-controls .progress{margin:5px 0}.audio-dense-dashboard .structureSummary{font-size:10px}.audio-dense-dashboard .inspector .control{margin:9px 0}.audio-dense-dashboard .inspector h3{margin:6px 0 8px}.audio-dense-dashboard .rail h3{margin:2px 0 7px}.audio-dense-dashboard .rail section{margin-top:12px;padding-top:9px}.audio-dense-dashboard .rail button{margin:3px 0;padding:6px 8px}.audio-dense-dashboard .generator-unused{display:none}@media(max-height:850px) and (min-width:981px){.audio-dense-dashboard .headline p{display:none}.audio-dense-dashboard .headline h1{font-size:17px}.audio-dense-dashboard .headline{margin-bottom:5px}.audio-dense-dashboard .panel h2{font-size:11px}.audio-dense-dashboard .cycle-controls .muted{font-size:9px}.audio-dense-dashboard .cycle-controls button,.audio-dense-dashboard .cycle-controls select{padding:5px 7px}.audio-dense-dashboard .control{margin:6px 0!important}}';
-if (new URLSearchParams(location.search).get('audioWindow') === '1') {
-  const actions = document.querySelector('.actions');
-  const mainNavigation = document.createElement('div');
-  mainNavigation.style.cssText = 'display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-left:8px';
-  mainNavigation.innerHTML = '<button type="button" data-main-view="index.html">Performance</button><button type="button" data-main-view="generator.html">Generator</button><button type="button" data-main-view="animations.html">Gallery</button><button type="button" data-main-view="mapping.html">Mapping</button><button type="button" data-main-view="settings.html">Settings</button><button type="button" data-close-audio>Close audio</button>';
-  actions?.append(mainNavigation);
-  mainNavigation.querySelectorAll('[data-main-view]').forEach((button) => button.addEventListener('click', () => {
-    const view = button.dataset.mainView;
-    if (window.opener && !window.opener.closed) window.opener.postMessage({ type: 'leddj-main-navigate', view }, '*');
-    else location.href = view;
-  }));
-  mainNavigation.querySelector('[data-close-audio]').addEventListener('click', () => window.close());
-}
+uiStyle.textContent += '.audio-workspace-nav{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-left:8px}.audio-workspace-nav button{padding:6px 9px;font-size:10px;border-radius:7px}.audio-workspace-nav button.active{border-color:var(--cyan);color:var(--cyan);background:#193346}';
+uiStyle.textContent += 'body.audio-ui-hidden>*{visibility:hidden}body.audio-ui-hidden{background:#080e18}';
+
+// Use one workspace navigation in every Audio Analysis launch mode. The old
+// conditional menu made the popup and direct page look like different apps.
+const audioWindowMode = new URLSearchParams(location.search).get('audioWindow') === '1';
+const actions = document.querySelector('.actions');
+actions?.querySelector('button[onclick*="generator.html"]')?.remove();
+const mainNavigation = document.createElement('nav');
+mainNavigation.className = 'audio-workspace-nav';
+mainNavigation.setAttribute('aria-label', 'Workspace');
+mainNavigation.innerHTML = '<button type="button" data-main-view="index.html">Performance</button><button type="button" data-main-view="generator.html">Generator</button><button type="button" data-main-view="animations.html">Gallery</button><button type="button" data-main-view="mapping.html">Mapping</button><button type="button" data-main-view="settings.html">Settings</button><button type="button" data-main-view="audio-analysis.html" class="active">Audio Analysis</button>' + (audioWindowMode ? '<button type="button" data-close-audio>Hide audio</button>' : '');
+actions?.append(mainNavigation);
+mainNavigation.querySelectorAll('[data-main-view]').forEach((button) => button.addEventListener('click', () => {
+  const view = button.dataset.mainView;
+  if (view === 'audio-analysis.html') return;
+  if (window.opener && !window.opener.closed) window.opener.postMessage({ type: 'leddj-main-navigate', view }, '*');
+  else if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'led-shell-navigate', view, href: view }, '*');
+  else location.href = view;
+}));
+mainNavigation.querySelector('[data-close-audio]')?.addEventListener('click', () => {
+  document.body.classList.add('audio-ui-hidden');
+  try { window.opener?.focus?.(); } catch {}
+});
+window.addEventListener('message', (event) => {
+  if (event.data?.type !== 'audio-analysis-show') return;
+  document.body.classList.remove('audio-ui-hidden');
+  try { window.focus?.(); } catch {}
+});
 const bpmNode = $('bpm');
 if (bpmNode) bpmNode.innerHTML = '<strong data-bpm-number>—</strong><span class="muted" data-bpm-label>BPM · waiting</span>';
 const bpmNumberNode = bpmNode?.querySelector('[data-bpm-number]');
@@ -38,7 +54,10 @@ inputSelect.setAttribute('aria-label', 'Zvukový vstup');
 inputSelect.style.maxWidth = '260px';
 inputSelect.innerHTML = '<option value="">Výchozí zvukový vstup</option>';
 startButton.parentElement.insertBefore(inputSelect, startButton);
-let selectedDeviceId = '';
+const AUDIO_SESSION_KEY = 'leddj.audioSession.v1';
+let selectedDeviceId = (() => {
+  try { return JSON.parse(localStorage.getItem(AUDIO_SESSION_KEY) || '{}').inputDeviceId || ''; } catch { return ''; }
+})();
 
 async function refreshAudioInputs() {
   if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -60,6 +79,7 @@ async function refreshAudioInputs() {
 
 inputSelect.addEventListener('change', () => {
   selectedDeviceId = inputSelect.value;
+  try { localStorage.setItem(AUDIO_SESSION_KEY, JSON.stringify({ inputDeviceId: selectedDeviceId })); } catch {}
   if (analyser && audioContext && !replayFile) switchAudioInput().catch((error) => {
     status.textContent = `INPUT SWITCH ERROR · ${error?.name || error?.message || 'unknown'}`;
   });
@@ -77,7 +97,7 @@ inspector?.append(diagnosticsPanel);
 const diagnosticValues = Object.fromEntries([...diagnosticsPanel.querySelectorAll('[data-diagnostic]')].map((node) => [node.dataset.diagnostic, node]));
 const recordingControls = document.createElement('div');
 recordingControls.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:10px';
-recordingControls.innerHTML = '<button id="recordAnalysis">Record 10s</button><button id="exportAnalysis">Export JSON</button><button id="importAnalysis">Import JSON</button><input id="importAnalysisFile" type="file" accept="application/json" hidden><button id="autoInputLevel">Auto input level</button><button id="autoNoiseGate">Auto noise gate</button>';
+recordingControls.innerHTML = '<button id="recordAnalysis">Record 10s</button><button id="markKick">Mark kick</button><button id="markSnare">Mark snare</button><button id="markDrop">Mark drop</button><button id="exportAnalysis">Export JSON</button><button id="importAnalysis">Import JSON</button><input id="importAnalysisFile" type="file" accept="application/json" hidden><button id="validateMarkers">Validate markers</button><button id="compareDetectors">Compare detectors</button><button id="recommendDetector">Recommend detector</button><button id="autoInputLevel">Auto input level</button><button id="autoNoiseGate">Auto noise gate</button>';
 diagnosticsPanel.append(recordingControls);
 const qualityControl = document.createElement('label');
 qualityControl.className = 'muted';
@@ -134,6 +154,29 @@ const autoInputLevelButton = recordingControls.querySelector('#autoInputLevel');
 const autoNoiseGateButton = recordingControls.querySelector('#autoNoiseGate');
 const importAnalysisButton = recordingControls.querySelector('#importAnalysis');
 const importAnalysisFile = recordingControls.querySelector('#importAnalysisFile');
+const compareDetectorsButton = recordingControls.querySelector('#compareDetectors');
+const recommendDetectorButton = recordingControls.querySelector('#recommendDetector');
+const validateMarkersButton = recordingControls.querySelector('#validateMarkers');
+const detectorCompareReport = document.createElement('div');
+detectorCompareReport.className = 'muted';
+detectorCompareReport.style.cssText = 'margin-top:7px;line-height:1.5';
+detectorCompareReport.textContent = 'Detector A/B · čeká na záznam s raw transienty';
+diagnosticsPanel.append(detectorCompareReport);
+compareDetectorsButton.addEventListener('click', () => {
+  const result = compareDetectorProfiles(analysisRecording);
+  detectorCompareReport.textContent = result || 'Detector A/B · záznam neobsahuje raw transienty';
+});
+recommendDetectorButton.addEventListener('click', () => {
+  const recommendation = recommendDetectorProfile(analysisRecording);
+  if (!recommendation) { detectorCompareReport.textContent = 'Detector recommendation · čeká na raw záznam'; return; }
+  detectorMode = recommendation.mode;
+  const modeNode = detectorPanel.querySelector('#detectorMode');
+  if (modeNode) modeNode.value = detectorMode;
+  detectorCompareReport.textContent = `Detector recommendation · ${recommendation.mode} · ${recommendation.reason}`;
+});
+validateMarkersButton.addEventListener('click', () => {
+  detectorCompareReport.textContent = validateReferenceMarkers(analysisRecording, referenceMarkers) || 'Validation · nejsou k dispozici reference';
+});
 importAnalysisButton.addEventListener('click', () => importAnalysisFile.click());
 importAnalysisFile.addEventListener('change', async () => {
   const file = importAnalysisFile.files?.[0];
@@ -142,6 +185,8 @@ importAnalysisFile.addEventListener('change', async () => {
     const payload = JSON.parse(await file.text());
     const samples = Array.isArray(payload) ? payload : payload.samples;
     if (!Array.isArray(samples) || !samples.length) throw new Error('No samples');
+    analysisRecording = samples;
+    referenceMarkers = Array.isArray(payload.references) ? payload.references : [];
     renderImportedAnalysis(samples);
     importAnalysisButton.textContent = `Imported ${samples.length}`;
   } catch { importAnalysisButton.textContent = 'Import failed'; }
@@ -166,7 +211,12 @@ autoNoiseGateButton.addEventListener('click', () => {
 });
 let analysisRecordingUntil = 0;
 let analysisRecording = [];
+let referenceMarkers = [];
 let lastRecordedAnalysisAt = 0;
+const markReference = (type) => { referenceMarkers.push({ type, t: performance.now() }); detectorCompareReport.textContent = `Reference · ${type} marked`; };
+recordingControls.querySelector('#markKick').addEventListener('click', () => markReference('kick'));
+recordingControls.querySelector('#markSnare').addEventListener('click', () => markReference('snare'));
+recordingControls.querySelector('#markDrop').addEventListener('click', () => markReference('drop'));
 recordAnalysisButton.addEventListener('click', () => {
   analysisRecording = [];
   analysisRecordingUntil = performance.now() + 10000;
@@ -174,7 +224,7 @@ recordAnalysisButton.addEventListener('click', () => {
   recordAnalysisButton.textContent = 'Recording…';
 });
 exportAnalysisButton.addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify({ version: 1, createdAt: new Date().toISOString(), samples: analysisRecording }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ version: 2, createdAt: new Date().toISOString(), samples: analysisRecording, references: referenceMarkers }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a'); link.href = url; link.download = 'leddj-audio-analysis.json'; link.click();
   URL.revokeObjectURL(url);
@@ -275,6 +325,13 @@ audioBridgeMaxOutputNode.addEventListener('input', () => {
 bridgePanel.querySelector('#audioBridgeTest').addEventListener('click', () => { testPulseUntil = performance.now() + 180; });
 audioBridgeToggle.addEventListener('change', () => {
   audioBridgeEnabled = audioBridgeToggle.checked;
+  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {});
+});
+audioBridgeChannel?.addEventListener('message', (event) => {
+  const command = event.data?.type === 'audio-analysis-command' ? event.data.command : '';
+  if (!['enable', 'disable', 'toggle'].includes(command)) return;
+  audioBridgeEnabled = command === 'toggle' ? !audioBridgeEnabled : command === 'enable';
+  audioBridgeToggle.checked = audioBridgeEnabled;
   publishAudioBridge(performance.now(), window.leddjMappedAudioState || {});
 });
 const beatPanel = document.querySelector('#beatState')?.closest('.panel');
@@ -1006,12 +1063,64 @@ function recordAnalysisSample(now, values) {
       clap: Number(values.clap.toFixed(4)),
       tom: Number(values.tom.toFixed(4)),
       hihat: Number(values.hihat.toFixed(4)),
+      rawKick: Number((values.rawKick || 0).toFixed(4)),
+      rawSnare: Number((values.rawSnare || 0).toFixed(4)),
+      rawClap: Number((values.rawClap || 0).toFixed(4)),
+      rawTom: Number((values.rawTom || 0).toFixed(4)),
+      rawHihat: Number((values.rawHihat || 0).toFixed(4)),
       drop: Number(values.drop.toFixed(4))
     });
   } else if (now >= analysisRecordingUntil) {
     analysisRecordingUntil = 0;
     recordAnalysisButton.textContent = `Recorded ${analysisRecording.length} samples`;
   }
+}
+
+function compareDetectorProfiles(samples) {
+  if (!Array.isArray(samples) || !samples.some((sample) => Number.isFinite(sample.rawKick))) return '';
+  const profiles = {
+    Stable: { kick: 0.3, snare: 0.32, clap: 0.34, tom: 0.36, hihat: 0.32 },
+    Balanced: { ...eventThresholds },
+    Precise: { kick: 0.14, snare: 0.16, clap: 0.18, tom: 0.2, hihat: 0.16 }
+  };
+  const rows = Object.entries(profiles).map(([name, thresholds]) => {
+    const counts = { kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0 };
+    samples.forEach((sample) => Object.keys(counts).forEach((event) => { if (Number(sample[`raw${event[0].toUpperCase()}${event.slice(1)}`] || 0) >= thresholds[event]) counts[event] += 1; }));
+    const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+    return `${name}: ${total} events · K${counts.kick} S${counts.snare} C${counts.clap} T${counts.tom} H${counts.hihat}`;
+  });
+  return `Detector A/B · ${rows.join(' · ')}`;
+}
+
+function recommendDetectorProfile(samples) {
+  if (!Array.isArray(samples) || !samples.some((sample) => Number.isFinite(sample.rawKick))) return null;
+  const durationSeconds = Math.max(1, (samples.at(-1)?.t - samples[0]?.t || samples.length * 100) / 1000);
+  const balanced = { ...eventThresholds };
+  const counts = Object.fromEntries(Object.keys(balanced).map((event) => [event, 0]));
+  samples.forEach((sample) => Object.keys(counts).forEach((event) => {
+    const key = `raw${event[0].toUpperCase()}${event.slice(1)}`;
+    if (Number(sample[key] || 0) >= balanced[event]) counts[event] += 1;
+  }));
+  const totalPerSecond = Object.values(counts).reduce((sum, value) => sum + value, 0) / durationSeconds;
+  if (totalPerSecond > 16) return { mode: 'stable', reason: `${totalPerSecond.toFixed(1)} events/s · příliš mnoho transientů` };
+  if (totalPerSecond < 3) return { mode: 'precise', reason: `${totalPerSecond.toFixed(1)} events/s · detektor je příliš konzervativní` };
+  return { mode: 'balanced', reason: `${totalPerSecond.toFixed(1)} events/s · vyvážená hustota eventů` };
+}
+
+function validateReferenceMarkers(samples, markers) {
+  if (!Array.isArray(samples) || !Array.isArray(markers) || !markers.length) return '';
+  const tolerance = 180;
+  const results = markers.map((marker) => {
+    const key = marker.type === 'drop' ? 'drop' : marker.type;
+    const match = samples.some((sample) => Math.abs(Number(sample.t) - Number(marker.t)) <= tolerance && Number(sample[key] || 0) >= 0.45);
+    return { type: marker.type, match };
+  });
+  const matched = results.filter((item) => item.match).length;
+  const byType = ['kick', 'snare', 'drop'].map((type) => {
+    const items = results.filter((item) => item.type === type);
+    return `${type} ${items.length ? Math.round(items.filter((item) => item.match).length / items.length * 100) : 0}%`;
+  });
+  return `Validation · recall ${Math.round(matched / results.length * 100)}% · ${byType.join(' · ')}`;
 }
 
 function registerBeat(now, confidence, downbeat = false) {
@@ -1315,7 +1424,7 @@ function paint(now) {
   const bpm = beatPeriodMs ? Math.round(60000 / beatPeriodMs * 10) / 10 : 0;
   const analysisConfidence = clamp01((onset * 0.45) + (kick * 0.2) + (snare * 0.2) + (audible ? 0.15 : 0));
   updateDiagnostics(now, rmsDb, analysisConfidence, performance.now() - analysisStartedAt);
-  recordAnalysisSample(now, { bpm, kick, snare, clap, tom, hihat, drop });
+  recordAnalysisSample(now, { bpm, kick, snare, clap, tom, hihat, drop, rawKick, rawSnare, rawClap, rawTom, rawHihat });
   publishAnalysisState(now, { bpm, kick, snare, clap, tom, hihat, vocal, drop, confidence: analysisConfidence, eventConfidence });
   if (bpmNumberNode) bpmNumberNode.textContent = bpm ? String(bpm) : '—';
   if (bpmLabelNode) bpmLabelNode.textContent = bpm ? `BPM · LOCKED ${Math.round(tempoConfidence * 100)}%` : 'BPM · waiting';
