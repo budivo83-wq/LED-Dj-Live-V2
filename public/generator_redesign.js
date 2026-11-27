@@ -43,6 +43,10 @@ if (generatorMain) {
     body.generator-preview-expanded .gen-preview-card .generator-preview-focus{background:#080c14;overflow:auto;overscroll-behavior:contain;align-content:start;inset:clamp(8px,2vw,24px)}
     body.generator-preview-expanded .gen-preview-card .generator-preview-head{position:sticky;top:0;z-index:1;background:#080c14;padding:8px 0;flex-wrap:wrap}
     body.generator-preview-expanded .gen-preview-card #generatorCanvas{height:clamp(120px,55vh,620px)}
+    .gen-command-actions button.active{background:rgba(121,242,195,.18);border-color:var(--gen-green);color:#fff}
+    .gen-command-actions button[data-action="live"].active{background:rgba(255,113,140,.2);border-color:#ff718c}
+    .gen-command-actions button:disabled{opacity:.45;cursor:default}
+    .gen-command-actions button:focus-visible{outline:2px solid var(--gen-green);outline-offset:3px}
     .generator-workbench [data-gen-group][hidden]{display:none!important}
     .gen-advanced{margin-top:14px}.gen-advanced .generator-view-section{margin:0 0 12px}.gen-advanced .generator-view-section:last-child{margin-bottom:0}.gen-advanced .generator-node-editor-panel{border:0;background:transparent;padding:0}
     @media(max-width:1120px){.gen-layout{grid-template-columns:230px minmax(420px,1fr)}.gen-inspector{grid-column:1/-1;grid-template-columns:1fr 1fr}.gen-inspector .gen-card:last-child{grid-column:1/-1}}
@@ -111,6 +115,25 @@ if (generatorMain) {
   };
   command.querySelectorAll('[data-gen-tab]').forEach((button) => button.addEventListener('click', () => setTab(button.dataset.genTab)));
   const quickActions = { preview: 'generatorPreview', live: 'generatorLive', release: 'generatorRelease', blackout: 'generatorBlackoutFrame' };
+  const syncQuickActions = () => {
+    command.querySelectorAll('[data-action]').forEach((button) => {
+      const source = document.getElementById(quickActions[button.dataset.action]);
+      if (!source) return;
+      button.textContent = source.textContent;
+      button.title = source.title;
+      button.disabled = source.disabled;
+      button.classList.toggle('active', source.classList.contains('active'));
+      const pressed = source.getAttribute('aria-pressed');
+      if (pressed === null) button.removeAttribute('aria-pressed');
+      else button.setAttribute('aria-pressed', pressed);
+    });
+  };
+  const quickActionObserver = new MutationObserver(syncQuickActions);
+  Object.values(quickActions).forEach((id) => {
+    const source = document.getElementById(id);
+    if (source) quickActionObserver.observe(source, { attributes: true, attributeFilter: ['class', 'title', 'disabled', 'aria-pressed'], childList: true, characterData: true, subtree: true });
+  });
+  syncQuickActions();
   command.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => document.getElementById(quickActions[button.dataset.action])?.click()));
   let initialTab = 'live'; try { initialTab = localStorage.getItem('leddj.generator.workspace.v2') || 'live'; } catch {} setTab(initialTab);
 

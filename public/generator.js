@@ -1910,10 +1910,27 @@ function renderStaticUiHeader() {
 }
 
 function renderStaticUiModeButtons() {
-  $('generatorOff')?.classList.toggle('active', mode === 'off');
-  $('generatorPreview')?.classList.toggle('active', mode === 'preview');
-  $('generatorLive')?.classList.toggle('active', mode === 'live');
-  $('generatorLive') && ($('generatorLive').textContent = mode === 'live' ? 'LIVE ON' : 'LIVE MASTER');
+  const controls = [
+    ['generatorOff', 'off', 'OFF', 'Uvolní výstup generátoru a zastaví náhled.'],
+    ['generatorPreview', 'preview', 'PREVIEW', 'Zobrazí náhled. Pokud běží LIVE, uvolní jeho výstup s nastaveným přechodem.'],
+    ['generatorLive', 'live', mode === 'live' ? 'VYPNOUT LIVE' : 'LIVE MASTER', mode === 'live'
+      ? 'Vypne generátor s nastaveným release přechodem.'
+      : 'Generátor převezme hlavní výstup s nastaveným takeover přechodem.'],
+  ];
+  for (const [id, selectedMode, label, title] of controls) {
+    const button = $(id);
+    if (!button) continue;
+    button.classList.toggle('active', mode === selectedMode);
+    button.setAttribute('aria-pressed', String(mode === selectedMode));
+    button.textContent = label;
+    button.title = title;
+  }
+  const release = $('generatorRelease');
+  if (release) release.title = 'Uvolní hlavní výstup a zastaví generátor s nastaveným release přechodem.';
+  const blackout = $('generatorBlackoutFrame');
+  if (blackout) blackout.title = mode === 'live'
+    ? 'Odešle jeden černý snímek do LIVE výstupu. Generátor běží dál.'
+    : 'Zobrazí jeden černý snímek pouze v náhledu.';
 }
 
 function renderStaticUi() {
