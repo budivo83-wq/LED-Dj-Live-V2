@@ -329,6 +329,12 @@ audioBridgeToggle.addEventListener('change', () => {
 });
 audioBridgeChannel?.addEventListener('message', (event) => {
   const command = event.data?.type === 'audio-analysis-command' ? event.data.command : '';
+  if (command === 'set-mapping-preset') {
+    if (!mappingPresetNode || !mappingPresets[event.data?.preset]) return;
+    mappingPresetNode.value = event.data.preset;
+    mappingPresetNode.dispatchEvent(new Event('change'));
+    return;
+  }
   if (!['enable', 'disable', 'toggle'].includes(command)) return;
   audioBridgeEnabled = command === 'toggle' ? !audioBridgeEnabled : command === 'enable';
   audioBridgeToggle.checked = audioBridgeEnabled;
@@ -1015,7 +1021,7 @@ function publishAudioBridge(now, mapped) {
   }
   if (now - lastAudioBridgeAt < 80) return;
   lastAudioBridgeAt = now;
-  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: true, at: Date.now(), values: mapped };
+  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: true, at: Date.now(), mappingPreset: mappingPresetNode?.value || 'beat', values: mapped };
   try { audioBridgeChannel?.postMessage(payload); } catch {}
   try { localStorage.setItem('leddj.audioAnalysis.bridge.v1', JSON.stringify(payload)); } catch {}
 }
