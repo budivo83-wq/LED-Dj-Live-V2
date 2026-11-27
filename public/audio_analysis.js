@@ -329,16 +329,22 @@ audioBridgeToggle.addEventListener('change', () => {
 });
 audioBridgeChannel?.addEventListener('message', (event) => {
   const command = event.data?.type === 'audio-analysis-command' ? event.data.command : '';
+  const acknowledge = (ok) => {
+    if (!event.data?.requestId) return;
+    audioBridgeChannel.postMessage({ type: 'audio-analysis-command-result', requestId: event.data.requestId, ok });
+  };
   if (command === 'set-mapping-preset') {
-    if (!mappingPresetNode || !mappingPresets[event.data?.preset]) return;
+    if (!mappingPresetNode || !Object.hasOwn(mappingPresets, event.data?.preset)) { acknowledge(false); return; }
     mappingPresetNode.value = event.data.preset;
     mappingPresetNode.dispatchEvent(new Event('change'));
+    acknowledge(true);
     return;
   }
   if (!['enable', 'disable', 'toggle'].includes(command)) return;
   audioBridgeEnabled = command === 'toggle' ? !audioBridgeEnabled : command === 'enable';
   audioBridgeToggle.checked = audioBridgeEnabled;
-  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {});
+  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {}, true);
+  acknowledge(true);
 });
 const beatPanel = document.querySelector('#beatState')?.closest('.panel');
 const frequencyPanel = document.querySelector('#spectrum')?.closest('.panel');
@@ -1028,14 +1034,14 @@ function publishAnalysisState(now, values) {
 
 const mappedSmoothingState = {};
 let lastAudioBridgeAt = 0;
-function publishAudioBridge(now, mapped) {
+function publishAudioBridge(now, mapped, force = false) {
   if (!audioBridgeEnabled) {
     const disabledPayload = { type: 'audio-analysis-bridge', version: 1, enabled: false, at: Date.now(), values: {} };
     try { audioBridgeChannel?.postMessage(disabledPayload); } catch {}
     try { localStorage.setItem('leddj.audioAnalysis.bridge.v1', JSON.stringify(disabledPayload)); } catch {}
     return;
   }
-  if (now - lastAudioBridgeAt < 80) return;
+  if (!force && now - lastAudioBridgeAt < 80) return;
   lastAudioBridgeAt = now;
   const payload = { type: 'audio-analysis-bridge', version: 1, enabled: true, at: Date.now(), mappingPreset: mappingPresetNode?.value || 'beat', values: mapped };
   try { audioBridgeChannel?.postMessage(payload); } catch {}

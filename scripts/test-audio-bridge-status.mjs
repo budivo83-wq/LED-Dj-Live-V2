@@ -25,6 +25,7 @@ let receive, tick, storage;
 const preset = {};
 const context = vm.createContext({
   latestAudioPayload: null, renderedAudioStatus: null,
+  audioToggle: { setAttribute() {} }, audioCommands: { receive() {}, tick() {} },
   getAudioBridgeStatus: value => getAudioBridgeStatus(value, now),
   audioState: { classList: { toggle: (_, value) => { node('badge').live = value; } }, querySelector: () => node('badge') },
   audioBars: bars, command: { querySelector: () => node('summary') },

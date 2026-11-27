@@ -3,6 +3,7 @@
  * visibility and the small bridge status UI for the audio-analysis page.
  */
 import { getAudioBridgeStatus } from './runtime/audio_bridge_status.js';
+import { createAudioBridgeCommands } from './runtime/audio_bridge_commands.js';
 
 const generatorMain = document.querySelector('.generator-workbench');
 if (generatorMain) {
@@ -119,6 +120,21 @@ if (generatorMain) {
   const audioBars = [...document.querySelectorAll('#generatorAudioBars i')];
   let latestAudioPayload = null;
   let renderedAudioStatus = null;
+  const audioToggle = document.getElementById('generatorAudioToggle');
+  const audioFeedback = make('p', 'generator-muted');
+  audioFeedback.setAttribute('role', 'status');
+  body(audio).append(audioFeedback);
+  const audioCommands = createAudioBridgeCommands({
+    send: (payload) => {
+      if (!audioChannel) throw new Error('Audio channel unavailable');
+      audioChannel.postMessage(payload);
+    },
+    notify: ({ pending, message }) => {
+      audioToggle.disabled = pending;
+      mappingPresetSelect.disabled = pending;
+      audioFeedback.textContent = message;
+    },
+  });
   const installMacroSourceBadges = () => { macroGrid?.querySelectorAll('[data-macro-target]').forEach((input) => { const header = input.closest('.generator-macro')?.querySelector('header span'); if (!header || header.querySelector('[data-macro-source]')) return; const badge = document.createElement('small'); badge.className = 'gen-source-badge'; badge.dataset.macroSource = input.dataset.macroTarget; badge.textContent = 'MANUAL'; header.append(badge); }); };
   const updateMacroSources = installMacroSourceBadges;
   window.addEventListener('generator-macro-telemetry', (event) => {
@@ -137,6 +153,8 @@ if (generatorMain) {
     const status = getAudioBridgeStatus(latestAudioPayload);
     renderedAudioStatus = status;
     const fresh = status === 'LIVE';
+    audioToggle.textContent = latestAudioPayload?.enabled === true ? 'VYPNOUT AUDIO LINK' : 'ZAPNOUT AUDIO LINK';
+    audioToggle.setAttribute('aria-pressed', String(latestAudioPayload?.enabled === true));
     const values = fresh ? latestAudioPayload.values || {} : {};
     audioState?.classList.toggle('live', fresh);
     if (audioState) audioState.querySelector('b').textContent = status;
@@ -164,7 +182,10 @@ if (generatorMain) {
     }
     renderAudio();
   };
-  audioChannel?.addEventListener('message', (event) => setAudio(event.data));
+  audioChannel?.addEventListener('message', (event) => {
+    audioCommands.receive(event.data);
+    setAudio(event.data);
+  });
   window.addEventListener('storage', (event) => {
     if (event.key !== 'leddj.audioAnalysis.bridge.v1') return;
     if (!event.newValue) { latestAudioPayload = null; renderAudio(); return; }
@@ -174,6 +195,7 @@ if (generatorMain) {
   renderAudio();
   updateMacroSources();
   window.setInterval(() => {
+    audioCommands.tick();
     if (getAudioBridgeStatus(latestAudioPayload) !== renderedAudioStatus) renderAudio();
     updateMacroSources();
   }, 250);
@@ -187,8 +209,12 @@ if (generatorMain) {
     }
     try { audioWindow?.postMessage({ type: 'audio-analysis-show' }, '*'); audioWindow?.focus?.(); } catch {}
   });
-  document.getElementById('generatorAudioToggle')?.addEventListener('click', () => { audioChannel?.postMessage({ type: 'audio-analysis-command', command: 'enable' }); localStorage.setItem('leddj.audioAnalysis.bridge.request.v1', String(Date.now())); });
-  mappingPresetSelect?.addEventListener('change', (event) => { audioChannel?.postMessage({ type: 'audio-analysis-command', command: 'set-mapping-preset', preset: event.target.value }); });
+  audioToggle.addEventListener('click', () => {
+    audioCommands.request(latestAudioPayload?.enabled === true ? 'disable' : 'enable');
+  });
+  mappingPresetSelect?.addEventListener('change', (event) => {
+    audioCommands.request('set-mapping-preset', event.target.value);
+  });
 
   const summaryNodes = Object.fromEntries([...command.querySelectorAll('[data-gen-summary]')].map((node) => [node.dataset.genSummary, node])); const updateSummary = () => { summaryNodes.mode.textContent = document.getElementById('generatorModeBadge')?.textContent || 'OFF'; summaryNodes.patch.textContent = document.getElementById('generatorPatchName')?.textContent || '—'; summaryNodes.bridge.textContent = document.getElementById('generatorBridgeStatus')?.textContent || 'RELEASED'; }; updateSummary(); window.setInterval(updateSummary, 500);
 }
