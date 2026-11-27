@@ -60,6 +60,7 @@
     "test:audio-bridge-status": "node scripts/test-audio-bridge-status.mjs",
     "test:audio-bridge-commands": "node scripts/test-audio-bridge-commands.mjs",
     "test:audio-bridge-publisher": "node scripts/test-audio-bridge-publisher.mjs",
+    "test:generator-preview-dialog": "node scripts/test-generator-preview-dialog.mjs",
     "benchmark:generator-render": "node scripts/benchmark-generator-render.mjs",
     "benchmark:cpu-compose": "node scripts/benchmark-cpu-compose.mjs",
     "test:manual-palette-cache": "node scripts/test-manual-palette-cache.mjs",

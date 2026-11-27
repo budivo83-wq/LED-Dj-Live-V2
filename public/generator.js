@@ -2131,14 +2131,54 @@ function draw(now) {
 
 function setupGeneratorShellControls() {
   const previewExpandNode = $('generatorPreviewExpand');
+  const previewFocusNode = previewExpandNode?.closest('.generator-preview-focus');
+  let previewReturnFocus = null;
+  let previewInertSiblings = [];
   const setPreviewExpanded = (expanded) => {
+    if (!previewFocusNode || document.body.classList.contains('generator-preview-expanded') === expanded) return;
     document.body.classList.toggle('generator-preview-expanded', expanded);
     previewExpandNode?.setAttribute('aria-expanded', String(expanded));
     if (previewExpandNode) previewExpandNode.textContent = expanded ? 'CLOSE LARGE VIEW' : 'LARGE VIEW';
+    if (expanded) {
+      previewReturnFocus = document.activeElement;
+      previewFocusNode.setAttribute('role', 'dialog');
+      previewFocusNode.setAttribute('aria-modal', 'true');
+      previewFocusNode.setAttribute('aria-label', 'Zvětšený náhled generátoru');
+      previewExpandNode.focus();
+      // Disable background controls along the current DOM path (also after redesign).
+      for (let branch = previewFocusNode; branch.parentElement && branch !== document.body; branch = branch.parentElement) {
+        for (const sibling of branch.parentElement.children) {
+          if (sibling === branch) continue;
+          previewInertSiblings.push([sibling, sibling.inert]);
+          sibling.inert = true;
+        }
+      }
+    } else {
+      for (const [node, inert] of previewInertSiblings) node.inert = inert;
+      previewInertSiblings = [];
+      previewFocusNode.removeAttribute('role');
+      previewFocusNode.removeAttribute('aria-modal');
+      previewFocusNode.removeAttribute('aria-label');
+      if (previewReturnFocus?.isConnected) previewReturnFocus.focus();
+      previewReturnFocus = null;
+    }
   };
   previewExpandNode?.addEventListener('click', () => setPreviewExpanded(!document.body.classList.contains('generator-preview-expanded')));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && document.body.classList.contains('generator-preview-expanded')) setPreviewExpanded(false);
+    if (!document.body.classList.contains('generator-preview-expanded')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setPreviewExpanded(false);
+    } else if (event.key === 'Tab') {
+      const controls = [...previewFocusNode.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+        .filter((node) => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+      const first = controls[0] || previewExpandNode;
+      const last = controls.at(-1) || previewExpandNode;
+      if (!previewFocusNode.contains(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
   });
   $('generatorOff')?.addEventListener('click', () => setMode('off'));
   $('generatorPreview')?.addEventListener('click', () => setMode('preview'));
