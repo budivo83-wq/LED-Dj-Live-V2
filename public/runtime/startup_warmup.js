@@ -104,11 +104,13 @@ export async function runStartupWarmupFlow(deps) {
     // a picker becomes the first expensive import/render burst.
     startupStep?.(88, "Preparing picker thumbnails");
     await safeAwait("shell thumbnail cache", safePreloadThumbnailCache);
-    // The visible Shell owns the Shader canvas and its WebGL context. It must
-    // run the same full GPU/CPU prewarm as the main runtime; otherwise every
-    // shader change compiles in the Shell for the first time.
-    startupStep?.(92, "Preparing GPU shader previews");
-    await safeAwait("shell GPU shader preload", safePreloadEverythingForStartup);
+    // Do not compile the complete GPU bank matrix while the shell is still
+    // becoming interactive. WebGL compilation is synchronous on the browser
+    // main thread; awaiting the full preload here makes the progress bar move
+    // in bursts and leaves the window frozen between them. The first visible
+    // scene can render immediately, while the rest is warmed in the background.
+    startupStep?.(92, "Starting UI runtime");
+    deferWarmup(windowRef, "shell GPU shader preload", safePreloadEverythingForStartup, 1200);
     startupStep?.(95, "Starting UI runtime");
     return;
   }
@@ -135,12 +137,12 @@ export async function runStartupWarmupFlow(deps) {
     await safeAwait("thumbnail cache", safePreloadThumbnailCache);
   }
   if (!embeddedRuntime) {
-    // The full shader/module preload must finish before READY. Deferring this
-    // work made the first fade changes look smooth, then caused a later fade to
-    // synchronously compile a transition program on the render thread.
+    // Keep the loading overlay responsive. The complete shader/module preload
+    // is intentionally moved behind READY and runs from the idle/deferred path;
+    // blocking startup on WebGL compilation makes the app appear hung.
     if (!disableShaderPrewarm) {
       startupStep?.(92, "Preparing animation transitions");
-      await safeAwait("full startup preload", safePreloadEverythingForStartup);
+      deferWarmup(windowRef, "full startup preload", safePreloadEverythingForStartup, 1200);
     }
     deferCommonWarmups({
       windowRef,

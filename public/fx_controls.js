@@ -262,6 +262,21 @@ export function blendWithModeRuntimeInto(deps, a, b, mode, target) {
       target[1] = Math.max(a[1], b[1]);
       target[2] = Math.max(a[2], b[2]);
       return target;
+    case "darken":
+      target[0] = Math.min(a[0], b[0]);
+      target[1] = Math.min(a[1], b[1]);
+      target[2] = Math.min(a[2], b[2]);
+      return target;
+    case "difference":
+      target[0] = Math.abs(a[0] - b[0]);
+      target[1] = Math.abs(a[1] - b[1]);
+      target[2] = Math.abs(a[2] - b[2]);
+      return target;
+    case "subtract":
+      target[0] = Math.max(0, a[0] - b[0]);
+      target[1] = Math.max(0, a[1] - b[1]);
+      target[2] = Math.max(0, a[2] - b[2]);
+      return target;
     default: {
       const result = blendWithModeRuntime(deps, a, b, mode);
       target[0] = result[0];

@@ -62,8 +62,14 @@ export function createAppStartupFlow({
       const ratio = total ? done / total : 1;
       startupStep(88 + ratio * 4, `Compiling WebGL banks ${done}/${total}`);
     }, {
+      // The headless runner must become available quickly. Compiling the full
+      // bank matrix here blocks the runner/loading overlay on synchronous
+      // WebGL driver work (visible as long stalls around 24/41). The active
+      // scene is enough for the first frame; the remaining speculative banks
+      // are scheduled after READY by scheduleFullGpuPrewarm().
+      maxPairCount: 1,
       chunkSize: 1,
-      yieldMs: 0
+      yieldMs: 8
     });
   }
 
