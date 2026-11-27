@@ -1084,12 +1084,33 @@ function renderNodeFlow() {
   bindNodeFlowControls(nodes);
 }
 
+let lastMacroTelemetryAt = 0;
+function publishMacroTelemetry(now, livePatch, curveValues, beatValues, musicValues, morphActive) {
+  if (now - lastMacroTelemetryAt < 200 || document.hidden) return;
+  lastMacroTelemetryAt = now;
+  const audioFresh = audioAnalysisBridgeState.enabled && Date.now() - audioAnalysisBridgeState.at <= 750;
+  const audioTargets = { energy: 'Generator energy', speed: 'Layer motion' };
+  const items = GENERATOR_MACRO_DEFAULTS.map(({ target }) => {
+    const lane = curves.lanes.find((item) => item.id === target);
+    const sources = [lane?.mode === 'manual' ? 'BASE' : String(lane?.mode || 'BASE').toUpperCase()];
+    if (beatValues[target] !== curveValues[target]) sources.push('BEAT');
+    if (musicValues[target] !== beatValues[target]) sources.push('MUSIC');
+    if (audioFresh && audioTargets[target] && audioAnalysisBridgeState.values[audioTargets[target]] != null) {
+      sources.splice(0, sources.length, 'AUDIO');
+    }
+    if (morphActive) sources.push('MORPH');
+    return { target, value: livePatch[target], source: sources.join(' + '), running: mode !== 'off' && !activeFieldTest };
+  });
+  window.dispatchEvent(new CustomEvent('generator-macro-telemetry', { detail: items }));
+}
+
 function macroTemplate(macro) {
   const current = clamp01(patch.macros?.[macro.index] ?? patch[macro.target], macro.value);
   return `
     <label class="generator-macro">
       <header><span>M${macro.index + 1} ${macro.label}</span><strong id="generatorMacroValue_${macro.index}">${Math.round(current * 100)}%</strong></header>
       <input type="range" min="0" max="1" step="0.01" value="${current}" data-macro-index="${macro.index}" data-macro-target="${macro.target}" />
+      <small data-macro-live="${macro.target}">Výsledek: —</small>
     </label>
   `;
 }
@@ -1975,6 +1996,7 @@ function draw(now) {
     graph
   };
   livePatch = applyAudioAnalysisPreview(livePatch, now);
+  const macroMorphActive = sceneMorphRuntime.active;
   let liveGraphPlan = getRenderGraphPlan();
   if (sceneMorphRuntime.active) {
     const morphResult = applyGeneratorSceneMorph(sceneMorphRuntime, { patch: livePatch, graph: renderGraph, curves }, {
@@ -2014,6 +2036,7 @@ function draw(now) {
       lastJourneySnapshotAt = now;
     }
   }
+  publishMacroTelemetry(now, livePatch, curveValues, beatIntel.values, musicRuntime.values, macroMorphActive);
   const composeMs = Math.max(0, performance.now() - composeStarted);
   if (renderGraph !== graph) liveGraphPlan = graphToRenderPlan(renderGraph);
   if (mode === 'preview' || mode === 'live') {
