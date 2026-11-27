@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="performance.css" />
   <link rel="stylesheet" href="performance_topbar.css" />
   <link rel="stylesheet" href="performance_mix.css" />
-  <link rel="stylesheet" href="generator.css?v=20261127-generator-control-room" />
+  <link rel="stylesheet" href="generator.css?v=20261127-generator-workspace-v2" />
 </head>
 <body class="ui-pro performance-page generator-page">
   <div class="app-shell">
@@ -47,24 +47,24 @@
       <button id="menuFullscreenBtn" type="button">FULLSCREEN OFF</button>
     </section>
 
-    <main class="generator-workbench">
+    <main class="generator-workbench generator-layout-v2">
       <aside class="generator-panel generator-control-panel">
-        <h2>Generator</h2>
-        <p class="generator-muted">Vytvářej světelnou scénu ručně, nebo nech její parametry reagovat na hudbu.</p>
+        <header class="generator-control-heading"><div><span class="generator-eyebrow">TVŮRCE SCÉN</span><h2>Generator</h2></div><span class="generator-resolution">300 × 8 RGB</span></header>
+        <p class="generator-muted">Postav scénu ručně, nebo ji nech reagovat na zvukový vstup.</p>
         <div class="generator-actions">
           <button id="generatorOff" class="active" type="button">OFF</button>
           <button id="generatorPreview" type="button">PREVIEW</button>
           <button id="generatorLive" class="danger" type="button">LIVE MASTER</button>
         </div>
         <div class="generator-actions">
-          <button id="generatorRandomSmall" type="button">SMALL MUTATION</button>
-          <button id="generatorReset" type="button">RESET PATCH</button>
-          <button id="generatorSave" type="button">SAVE STATE</button>
-          <button id="generatorRelease" type="button">RELEASE</button>
+          <button id="generatorRandomSmall" type="button">MALÁ ZMĚNA</button>
+          <button id="generatorReset" type="button">RESET SCÉNY</button>
+          <button id="generatorSave" type="button">ULOŽIT STAV</button>
+          <button id="generatorRelease" type="button">UVOLNIT</button>
         </div>
 
         <section class="generator-source-card" aria-label="Generator control source">
-          <header><div><h3>Zdroj řízení</h3><p class="generator-muted">Vyber, odkud se budou měnit parametry scény.</p></div><strong id="generatorControlSourceBadge">MANUÁLNĚ</strong></header>
+          <header><div><h3>Zdroj řízení</h3><p class="generator-muted">Vyber, odkud se budou měnit parametry scény.</p></div></header>
           <div class="generator-source-tabs" role="group" aria-label="Control source">
             <button id="generatorSourceManual" type="button" class="active" aria-pressed="true">MANUÁLNÍ</button>
             <button id="generatorSourceSound" type="button" aria-pressed="false">PODLE ZVUKU</button>
@@ -80,31 +80,35 @@
         </section>
 
 
-        <h3>Preset bank</h3>
-        <div class="generator-preset-bank">
-          <input id="generatorPresetName" type="text" value="Psy Tunnel Starter" aria-label="Patch name" />
-          <select id="generatorPresetSelect" aria-label="Generator preset"></select>
-          <div class="generator-actions compact">
-            <button id="generatorLoadPreset" type="button">LOAD</button>
-            <button id="generatorSavePresetAs" type="button">SAVE AS</button>
-            <button id="generatorDeletePreset" type="button">DELETE CUSTOM</button>
+        <section class="generator-preset-card">
+          <header><div><span class="generator-eyebrow">KNIHOVNA SCÉN</span><h3>Presety</h3></div></header>
+          <div class="generator-preset-bank">
+            <input id="generatorPresetName" type="text" value="Psy Tunnel Starter" aria-label="Název patch" />
+            <select id="generatorPresetSelect" aria-label="Preset generátoru"></select>
+            <div class="generator-actions compact">
+              <button id="generatorLoadPreset" type="button">NAČÍST</button>
+              <button id="generatorSavePresetAs" type="button">ULOŽIT JAKO</button>
+              <button id="generatorDeletePreset" type="button">SMAZAT VLASTNÍ</button>
+            </div>
           </div>
-        </div>
-
-        <h3>Modules</h3>
-        <div id="generatorModuleList" class="generator-module-list"></div>
+        </section>
+        <details class="generator-layer-drawer">
+          <summary>Vrstvy a moduly scény</summary>
+          <p class="generator-muted">Zapínej jednotlivé vrstvy obrazu a jejich modifikátory.</p>
+          <div id="generatorModuleList" class="generator-module-list"></div>
+        </details>
       </aside>
 
       <section class="generator-panel generator-preview-card">
         <div class="generator-preview-focus">
           <header class="generator-preview-head">
-        <h2>Náhled scény</h2>
-            <button id="generatorPreviewExpand" class="generator-preview-expand" type="button" aria-expanded="false" aria-controls="generatorCanvas">LARGE VIEW</button>
+            <div><span class="generator-eyebrow">ŽIVÝ VÝSTUP</span><h2>Náhled scény</h2></div>
+            <button id="generatorPreviewExpand" class="generator-preview-expand" type="button" aria-expanded="false" aria-controls="generatorCanvas">ZVĚTŠIT NÁHLED</button>
           </header>
           <div class="generator-preview-frame">
             <canvas id="generatorCanvas" width="300" height="8"></canvas>
           </div>
-          <div class="generator-preview-hint">Sticky preview · scrollovat můžeš dál, náhled zůstává nahoře.</div>
+          <div class="generator-preview-hint">Náhled odpovídá výstupnímu formátu LED pásku.</div>
           <div class="generator-status-grid">
             <div><span>Writer</span><strong id="generatorWriter">preview only</strong></div>
             <div><span>Patch</span><strong id="generatorPatchName">Psy Tunnel Starter</strong></div>
@@ -117,6 +121,8 @@
         </div>
 
 
+        <details class="generator-advanced-suite">
+          <summary>Pokročilé funkce, ovládání a diagnostika</summary>
         <section class="generator-operator-panel" aria-label="Generator live operator controls">
           <header>
             <div>
@@ -528,11 +534,12 @@
           </div>
           <div id="generatorNodeFlow" class="generator-node-flow"></div>
         </section>
+        </details>
       </section>
 
       <aside class="generator-panel generator-parameter-panel">
-        <h2>Parametry scény</h2>
-        <p class="generator-muted">Makra můžeš ovládat ručně nebo je nechat reagovat na zvuk.</p>
+        <header class="generator-parameter-heading"><div><span class="generator-eyebrow">RYCHLÉ OVLÁDÁNÍ</span><h2>Parametry scény</h2></div><span id="generatorControlSourceBadge" class="generator-source-badge">MANUÁLNĚ</span></header>
+        <p class="generator-muted">Ovladače mění energii, pohyb, barvu a další vlastnosti scény.</p>
         <div id="generatorMacroGrid" class="generator-macro-grid"></div>
         <details class="generator-advanced">
           <summary>Pokročilé nastavení a diagnostika</summary>
@@ -546,6 +553,6 @@
   <script src="runtime/runtime_loop_registry_37ce.js?v=38d"></script>
   <script src="runtime/output_route_registry_37bb.js?v=37bb"></script>
   <script src="runtime/output_writer_interlock_37by.js?v=37by"></script>
-  <script type="module" src="generator.js?v=20261127-generator-control-room"></script>
+  <script type="module" src="generator.js?v=20261127-generator-workspace-v2"></script>
 </body>
 </html>
