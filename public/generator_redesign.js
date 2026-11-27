@@ -21,7 +21,6 @@ if (generatorMain) {
   const macroGrid = take('#generatorMacroGrid', rightAside);
   const controlStack = take('#generatorControls', rightAside);
   const log = take('#generatorLog', rightAside);
-  const nodeEditor = take('.generator-node-editor-panel');
 
   const style = document.createElement('style');
   style.textContent = `
@@ -38,7 +37,8 @@ if (generatorMain) {
     .gen-preset{display:grid;gap:7px}.gen-preset input,.gen-preset select,.gen-card select,.gen-card input[type=number]{width:100%;min-height:32px;box-sizing:border-box;border:1px solid var(--gen-line);border-radius:9px;background:#080d15;color:#eef2ff;padding:0 8px}.gen-preset .generator-actions{display:grid;grid-template-columns:1fr 1fr 1fr}.gen-module-list{max-height:280px;overflow:auto}.gen-card .generator-module{grid-template-columns:auto 1fr;padding:8px;border-radius:10px;background:var(--gen-soft)}.gen-card .generator-module strong{font-size:11px}.gen-card .generator-module small{font-size:10px}
     .gen-audio{border-color:rgba(122,182,255,.35);background:linear-gradient(135deg,rgba(122,182,255,.09),rgba(121,242,195,.045));transition:border-color .18s,box-shadow .18s}.gen-audio.is-focused{border-color:var(--gen-blue);box-shadow:0 0 0 2px rgba(122,182,255,.18),0 16px 42px rgba(0,0,0,.26)}.gen-audio-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.gen-audio-state{display:flex;align-items:center;gap:7px;color:var(--gen-yellow);font-size:10px;font-weight:800;letter-spacing:.09em}.gen-audio-state i{width:8px;height:8px;border-radius:50%;background:var(--gen-yellow);box-shadow:0 0 14px var(--gen-yellow)}.gen-audio-state.live{color:var(--gen-green)}.gen-audio-state.live i{background:var(--gen-green);box-shadow:0 0 14px var(--gen-green)}.gen-audio-bars{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;height:44px;align-items:end;margin:10px 0}.gen-audio-bars i{display:block;height:18%;border-radius:3px 3px 1px 1px;background:linear-gradient(to top,var(--gen-blue),var(--gen-green));opacity:.75;transition:height .12s ease}.gen-audio-actions{display:flex;gap:6px;flex-wrap:wrap}.gen-audio-actions button{min-height:30px;padding:0 9px;border:1px solid rgba(122,182,255,.34);border-radius:8px;background:rgba(122,182,255,.08);color:#dceaff;font-size:10px;cursor:pointer}.gen-audio-map{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.gen-audio-map span{padding:7px 8px;border:1px solid var(--gen-line);border-radius:8px;color:rgba(238,242,255,.56);font-size:10px}.gen-audio-map strong{display:block;color:#fff;margin-top:2px}.gen-audio-route{display:grid;grid-template-columns:1fr 1.5fr;gap:7px;align-items:center;margin-top:10px;color:rgba(238,242,255,.56);font-size:10px;text-transform:uppercase;letter-spacing:.08em}.gen-audio-route select{min-height:30px;width:100%;border:1px solid rgba(122,182,255,.28);border-radius:8px;background:#080d15;color:#eef2ff;padding:0 8px;font-size:11px;text-transform:none;letter-spacing:0}
     .gen-card .generator-macro-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.gen-card .generator-macro{padding:8px;border-radius:11px}.gen-card .generator-macro header{align-items:center}.gen-card .generator-macro header>span{min-width:0}.gen-source-badge{display:inline-flex;align-items:center;min-height:16px;padding:0 5px;margin-left:5px;border:1px solid var(--gen-line);border-radius:999px;color:rgba(238,242,255,.52);font-size:8px;font-weight:800;letter-spacing:.08em;vertical-align:middle}.gen-source-badge.audio{color:var(--gen-blue);border-color:rgba(122,182,255,.44);background:rgba(122,182,255,.08)}.gen-source-badge.beat{color:var(--gen-yellow);border-color:rgba(255,211,110,.42);background:rgba(255,211,110,.07)}.gen-source-badge.music{color:var(--gen-green);border-color:rgba(121,242,195,.42);background:rgba(121,242,195,.07)}.gen-source-badge.midi{color:#d6b7ff;border-color:rgba(214,183,255,.44);background:rgba(214,183,255,.07)}.gen-card .generator-control-stack{gap:8px}.gen-card .generator-slider{gap:4px}.gen-card .generator-slider header{font-size:10px}.gen-card .generator-log{max-height:120px;min-height:70px;font-size:10px;border-radius:9px}
-    .gen-advanced{margin-top:14px}.gen-advanced.is-hidden{display:none}.gen-advanced .generator-view-section{margin:0 0 12px}.gen-advanced .generator-view-section:last-child{margin-bottom:0}.gen-advanced .generator-node-editor-panel{border:0;background:transparent;padding:0}
+    .generator-workbench [data-gen-group][hidden]{display:none!important}
+    .gen-advanced{margin-top:14px}.gen-advanced .generator-view-section{margin:0 0 12px}.gen-advanced .generator-view-section:last-child{margin-bottom:0}.gen-advanced .generator-node-editor-panel{border:0;background:transparent;padding:0}
     @media(max-width:1120px){.gen-layout{grid-template-columns:230px minmax(420px,1fr)}.gen-inspector{grid-column:1/-1;grid-template-columns:1fr 1fr}.gen-inspector .gen-card:last-child{grid-column:1/-1}}
     @media(max-width:760px){.generator-page .generator-workbench{padding:10px}.generator-v2-command{grid-template-columns:1fr}.gen-tabs{justify-content:flex-start}.gen-layout{grid-template-columns:1fr}.gen-inspector{grid-column:auto;grid-template-columns:1fr}.gen-preview-card .generator-status-grid{grid-template-columns:repeat(2,1fr)}}
   `;
@@ -57,20 +57,52 @@ if (generatorMain) {
   const modeWrap = make('div', 'gen-mode'); if (sourceModeActions) modeWrap.append(...sourceModeActions.querySelectorAll('button')); body(modeCard).append(modeWrap);
   const safe = make('div', 'generator-actions'); if (sourceQuickActions) safe.append(...sourceQuickActions.querySelectorAll('button')); body(modeCard).append(safe); left.append(modeCard);
 
-  const patchCard = card('Patch library', '02 · Build a look'); const patchBody = body(patchCard); const patchWrap = make('div', 'gen-preset'); if (presetBank) patchWrap.append(...presetBank.childNodes); patchBody.append(patchWrap); patchBody.insertAdjacentHTML('beforeend', '<h3>Modules</h3>'); if (moduleList) patchBody.append(moduleList); left.append(patchCard);
+  const patchCard = card('Patch library', '02 · Build a look'); const patchBody = body(patchCard); const patchWrap = make('div', 'gen-preset'); if (presetBank) patchWrap.append(...presetBank.childNodes); patchBody.append(patchWrap); left.append(patchCard);
+  const modules = card('Moduly', 'BUILD · Obrazový řetězec');
+  modules.dataset.genGroup = 'build';
+  if (moduleList) body(modules).append(moduleList);
+  left.append(modules);
   const preview = card('Preview / master frame', '03 · Visual feedback'); preview.classList.add('gen-preview-card'); if (previewFocus) body(preview).append(previewFocus); center.append(preview);
 
   const audio = card('Sound link', '04 · Audio reactive'); audio.classList.add('gen-audio'); body(audio).innerHTML = `<div class="gen-audio-head"><div><strong>Audio analysis → Generator</strong><p class="generator-muted">Signál z Audio Analysis moduluje energii, pohyb, jas a beat pulse.</p></div><span class="gen-audio-state" id="generatorAudioState"><i></i><b>OFFLINE</b></span></div><div class="gen-audio-bars" id="generatorAudioBars">${'<i></i>'.repeat(6)}</div><div class="gen-audio-map"><span>Energy<strong id="generatorAudioEnergy">0%</strong></span><span>Motion<strong id="generatorAudioMotion">0%</strong></span><span>Beat<strong id="generatorAudioBeat">0%</strong></span><span>Drop<strong id="generatorAudioDrop">0%</strong></span></div><div class="gen-audio-route"><span>Mapping preset</span><select id="generatorAudioMappingPreset" aria-label="Audio mapping preset"><option value="beat">Beat reactive</option><option value="ambient">Ambient</option><option value="wall">LED wall basic</option><option value="minimal">Minimal</option></select></div><div class="gen-audio-actions"><button type="button" id="generatorAudioOpen">OPEN AUDIO ANALYSIS</button><button type="button" id="generatorAudioToggle">REQUEST AUDIO LINK</button></div>`; center.append(audio);
 
-  const shape = card('Shape & energy', '05 · Fast controls'); if (macroGrid) body(shape).append(macroGrid); if (controlStack) body(shape).append(controlStack); right.append(shape);
+  const shape = card('Shape & energy', '05 · Fast controls'); if (macroGrid) body(shape).append(macroGrid); right.append(shape);
+  const curves = card('Křivky parametrů', 'BUILD · Automatizace');
+  curves.dataset.genGroup = 'build';
+  body(curves).innerHTML = '<p class="generator-muted">Nastavte průběh a zdroj modulace. Rychlé ruční hodnoty měníte makry nad tímto panelem.</p>';
+  if (controlStack) body(curves).append(controlStack);
+  right.append(curves);
   const diag = card('Activity log', '06 · Feedback'); if (log) body(diag).append(log); right.append(diag);
+  diag.dataset.genGroup = 'system';
 
   const advancedWrap = make('section', 'gen-advanced');
   const tabGroups = { live: ['generator-operator-panel','generator-music-mode-panel','generator-scene-morph-panel','generator-journey-panel'], build: ['generator-node-editor-panel'], audio: ['generator-beat-intel-panel'], system: ['generator-midi-panel','generator-output-truth-panel','generator-field-test-panel','generator-live-test-panel','generator-stability-panel'] };
   advanced.forEach((section) => { section.classList.add('generator-view-section'); const group = Object.entries(tabGroups).find(([, names]) => names.some((name) => section.classList.contains(name)))?.[0] || 'system'; section.dataset.genGroup = group; advancedWrap.append(section); });
   center.append(advancedWrap); layout.append(left, center, right); generatorMain.append(layout);
 
-  const setTab = (tab) => { const nextTab = ['live','build','audio','system'].includes(tab) ? tab : 'live'; generatorMain.dataset.genTab = nextTab; command.querySelectorAll('[data-gen-tab]').forEach((button) => button.classList.toggle('active', button.dataset.genTab === nextTab)); advancedWrap.classList.toggle('is-hidden', nextTab === 'live'); advancedWrap.querySelectorAll('.generator-view-section').forEach((section) => { section.hidden = section.dataset.genGroup !== nextTab; }); audio.classList.toggle('is-focused', nextTab === 'audio'); try { localStorage.setItem('leddj.generator.workspace.v2', nextTab); } catch {} if (nextTab === 'audio') window.requestAnimationFrame(() => audio.scrollIntoView({ behavior: 'smooth', block: 'nearest' })); };
+  const workspaceDescriptions = {
+    live: 'LIVE · Rychlé ovládání, hudební režimy, přechody scén a Journey.',
+    build: 'BUILD · Tvorba obrazu: moduly, uzlový graf a křivky parametrů.',
+    audio: 'AUDIO · Propojení zvuku, mapování a detekce beatu.',
+    system: 'SYSTEM · MIDI, diagnostika výstupu, stabilita a testy.',
+  };
+  const workspaceHint = make('p', 'generator-muted');
+  workspaceHint.setAttribute('aria-live', 'polite');
+  command.append(workspaceHint);
+  const groupedPanels = [...generatorMain.querySelectorAll('[data-gen-group]')];
+  const setTab = (tab) => {
+    const nextTab = Object.hasOwn(workspaceDescriptions, tab) ? tab : 'live';
+    generatorMain.dataset.genTab = nextTab;
+    command.querySelectorAll('[data-gen-tab]').forEach((button) => {
+      const selected = button.dataset.genTab === nextTab;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    groupedPanels.forEach((section) => { section.hidden = section.dataset.genGroup !== nextTab; });
+    workspaceHint.textContent = workspaceDescriptions[nextTab];
+    audio.classList.toggle('is-focused', nextTab === 'audio');
+    try { localStorage.setItem('leddj.generator.workspace.v2', nextTab); } catch {}
+  };
   command.querySelectorAll('[data-gen-tab]').forEach((button) => button.addEventListener('click', () => setTab(button.dataset.genTab)));
   const quickActions = { preview: 'generatorPreview', live: 'generatorLive', release: 'generatorRelease', blackout: 'generatorBlackoutFrame' };
   command.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => document.getElementById(quickActions[button.dataset.action])?.click()));
