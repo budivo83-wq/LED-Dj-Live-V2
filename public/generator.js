@@ -1,5 +1,6 @@
 ﻿import { applyFullscreenPreference, syncFullscreenButtonLabel, toggleFullscreen } from './fullscreen.js';
 import { renderGeneratorFrame, paintGeneratorFrameToCanvas, normalizeGeneratorPatch, GENERATOR_DEFAULT_PATCH } from './runtime/generator_engine.js';
+import { isAudioBridgeFresh } from './runtime/audio_bridge_status.js';
 import {
   createDefaultGeneratorGraph,
   graphToModuleFlags,
@@ -187,8 +188,8 @@ const audioAnalysisBridgeChannel = typeof BroadcastChannel === 'function' ? new 
 function acceptAudioAnalysisBridge(payload) {
   if (!payload || payload.type !== 'audio-analysis-bridge') return;
   audioAnalysisBridgeState = payload.enabled === true
-    ? { enabled: true, values: payload.values && typeof payload.values === 'object' ? payload.values : {}, at: Number(payload.at || Date.now()) }
-    : { enabled: false, values: {}, at: Number(payload.at || Date.now()) };
+    ? { enabled: true, values: payload.values && typeof payload.values === 'object' ? payload.values : {}, at: Number(payload.at) }
+    : { enabled: false, values: {}, at: Number(payload.at) };
 }
 audioAnalysisBridgeChannel?.addEventListener('message', (event) => acceptAudioAnalysisBridge(event.data));
 window.addEventListener('storage', (event) => {
@@ -196,7 +197,7 @@ window.addEventListener('storage', (event) => {
   try { acceptAudioAnalysisBridge(JSON.parse(event.newValue)); } catch {}
 });
 function applyAudioAnalysisPreview(livePatch, now) {
-  if (!audioAnalysisBridgeState.enabled || Date.now() - audioAnalysisBridgeState.at > 750) return livePatch;
+  if (!isAudioBridgeFresh(audioAnalysisBridgeState)) return livePatch;
   const values = audioAnalysisBridgeState.values || {};
   const mapped = { ...livePatch };
   const safe = (name, fallback = 0) => Math.max(0, Math.min(1, Number(values[name] ?? fallback) || 0));
@@ -1088,7 +1089,7 @@ let lastMacroTelemetryAt = 0;
 function publishMacroTelemetry(now, livePatch, curveValues, beatValues, musicValues, morphActive) {
   if (now - lastMacroTelemetryAt < 200 || document.hidden) return;
   lastMacroTelemetryAt = now;
-  const audioFresh = audioAnalysisBridgeState.enabled && Date.now() - audioAnalysisBridgeState.at <= 750;
+  const audioFresh = isAudioBridgeFresh(audioAnalysisBridgeState);
   const audioTargets = { energy: 'Generator energy', speed: 'Layer motion' };
   const items = GENERATOR_MACRO_DEFAULTS.map(({ target }) => {
     const lane = curves.lanes.find((item) => item.id === target);

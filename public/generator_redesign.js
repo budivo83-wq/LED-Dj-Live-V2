@@ -2,6 +2,8 @@
  * The render/runtime contract stays in generator.js. This file owns only layout,
  * visibility and the small bridge status UI for the audio-analysis page.
  */
+import { getAudioBridgeStatus } from './runtime/audio_bridge_status.js';
+
 const generatorMain = document.querySelector('.generator-workbench');
 if (generatorMain) {
   const firstAside = generatorMain.querySelector(':scope > aside');
@@ -112,8 +114,11 @@ if (generatorMain) {
   const customMappingOption = new Option('Vlastní mapování', 'custom');
   customMappingOption.disabled = true;
   mappingPresetSelect?.append(customMappingOption);
-  const audioChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null; const audioState = document.getElementById('generatorAudioState'); const audioBars = [...document.querySelectorAll('#generatorAudioBars i')]; let audioSourceFresh = false; let audioSourceValues = {};
-  const macroSourceTargets = { energy: 'Energy', density: 'Density', speed: 'Speed', colorShift: 'Color', feedback: 'Feedback', warp: 'Warp', pulse: 'Pulse', shimmer: 'Shimmer' };
+  const audioChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null;
+  const audioState = document.getElementById('generatorAudioState');
+  const audioBars = [...document.querySelectorAll('#generatorAudioBars i')];
+  let latestAudioPayload = null;
+  let renderedAudioStatus = null;
   const installMacroSourceBadges = () => { macroGrid?.querySelectorAll('[data-macro-target]').forEach((input) => { const header = input.closest('.generator-macro')?.querySelector('header span'); if (!header || header.querySelector('[data-macro-source]')) return; const badge = document.createElement('small'); badge.className = 'gen-source-badge'; badge.dataset.macroSource = input.dataset.macroTarget; badge.textContent = 'MANUAL'; header.append(badge); }); };
   const updateMacroSources = installMacroSourceBadges;
   window.addEventListener('generator-macro-telemetry', (event) => {
@@ -128,8 +133,50 @@ if (generatorMain) {
       if (result && result.textContent !== text) result.textContent = text;
     }
   });
-const setAudio = (payload) => { if (!payload || payload.type !== 'audio-analysis-bridge') return; const values = payload.values || {}; const fresh = payload.enabled === true && Date.now() - Number(payload.at || Date.now()) < 1200; audioSourceFresh = fresh; audioSourceValues = values; audioState?.classList.toggle('live', fresh); if (audioState) audioState.querySelector('b').textContent = fresh ? 'LIVE' : 'WAITING'; const read = (key) => Math.round(Math.max(0, Math.min(1, Number(values[key] || 0))) * 100); const energy = read('Generator energy'), motion = read('Layer motion'), beat = read('Beat pulse'), drop = read('Scene transition'); document.getElementById('generatorAudioEnergy').textContent = `${energy}%`; document.getElementById('generatorAudioMotion').textContent = `${motion}%`; document.getElementById('generatorAudioBeat').textContent = `${beat}%`; document.getElementById('generatorAudioDrop').textContent = `${drop}%`; [energy, motion, beat, drop, Math.max(energy, beat), Math.max(motion, drop)].forEach((value, index) => { if (audioBars[index]) audioBars[index].style.height = `${Math.max(8, value)}%`; }); const preset = document.getElementById('generatorAudioMappingPreset'); if (preset && ['beat','ambient','wall','minimal','custom'].includes(payload.mappingPreset)) preset.value = payload.mappingPreset; const summary = command.querySelector('[data-gen-summary="audio"]'); if (summary) summary.textContent = fresh ? 'LIVE' : 'WAITING'; updateMacroSources(); };
-  audioChannel?.addEventListener('message', (event) => setAudio(event.data)); try { setAudio(JSON.parse(localStorage.getItem('leddj.audioAnalysis.bridge.v1') || 'null')); } catch {} updateMacroSources(); window.setInterval(updateMacroSources, 500);
+  const renderAudio = () => {
+    const status = getAudioBridgeStatus(latestAudioPayload);
+    renderedAudioStatus = status;
+    const fresh = status === 'LIVE';
+    const values = fresh ? latestAudioPayload.values || {} : {};
+    audioState?.classList.toggle('live', fresh);
+    if (audioState) audioState.querySelector('b').textContent = status;
+    const read = (key) => {
+      const value = Number(values[key]);
+      return Number.isFinite(value) ? Math.round(Math.max(0, Math.min(1, value)) * 100) : 0;
+    };
+    const energy = read('Generator energy'), motion = read('Layer motion');
+    const beat = read('Beat pulse'), drop = read('Scene transition');
+    document.getElementById('generatorAudioEnergy').textContent = `${energy}%`;
+    document.getElementById('generatorAudioMotion').textContent = `${motion}%`;
+    document.getElementById('generatorAudioBeat').textContent = `${beat}%`;
+    document.getElementById('generatorAudioDrop').textContent = `${drop}%`;
+    [energy, motion, beat, drop, Math.max(energy, beat), Math.max(motion, drop)].forEach((value, index) => {
+      if (audioBars[index]) audioBars[index].style.height = `${value}%`;
+    });
+    const summary = command.querySelector('[data-gen-summary="audio"]');
+    if (summary) summary.textContent = status;
+  };
+  const setAudio = (payload) => {
+    if (!payload || payload.type !== 'audio-analysis-bridge') return;
+    latestAudioPayload = payload;
+    if (['beat','ambient','wall','minimal','custom'].includes(payload.mappingPreset)) {
+      mappingPresetSelect.value = payload.mappingPreset;
+    }
+    renderAudio();
+  };
+  audioChannel?.addEventListener('message', (event) => setAudio(event.data));
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'leddj.audioAnalysis.bridge.v1') return;
+    if (!event.newValue) { latestAudioPayload = null; renderAudio(); return; }
+    try { setAudio(JSON.parse(event.newValue)); } catch {}
+  });
+  try { setAudio(JSON.parse(localStorage.getItem('leddj.audioAnalysis.bridge.v1') || 'null')); } catch {}
+  renderAudio();
+  updateMacroSources();
+  window.setInterval(() => {
+    if (getAudioBridgeStatus(latestAudioPayload) !== renderedAudioStatus) renderAudio();
+    updateMacroSources();
+  }, 250);
   document.getElementById('generatorAudioOpen')?.addEventListener('click', () => {
     let audioWindow = null;
     try { audioWindow = window.open('', 'leddj-audio-analysis'); } catch {}
