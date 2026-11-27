@@ -115,6 +115,12 @@ if (generatorMain) {
   const customMappingOption = new Option('Vlastní mapování', 'custom');
   customMappingOption.disabled = true;
   mappingPresetSelect?.append(customMappingOption);
+  const unknownMappingOption = new Option('Čekám na nastavení analýzy', 'unknown');
+  unknownMappingOption.disabled = true;
+  mappingPresetSelect?.append(unknownMappingOption);
+  mappingPresetSelect.value = 'unknown';
+  let confirmedMappingPreset = 'unknown';
+  let audioCommandPending = false;
   const audioChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null;
   const audioState = document.getElementById('generatorAudioState');
   const audioBars = [...document.querySelectorAll('#generatorAudioBars i')];
@@ -129,9 +135,15 @@ if (generatorMain) {
       if (!audioChannel) throw new Error('Audio channel unavailable');
       audioChannel.postMessage(payload);
     },
-    notify: ({ pending, message }) => {
+    notify: ({ pending, message, command, preset, ok }) => {
+      audioCommandPending = pending;
+      if (!pending) {
+        if (ok && command === 'set-mapping-preset') confirmedMappingPreset = preset;
+        mappingPresetSelect.value = confirmedMappingPreset;
+      }
       audioToggle.disabled = pending;
       mappingPresetSelect.disabled = pending;
+      mappingPresetSelect.setAttribute('aria-busy', String(pending));
       audioFeedback.textContent = message;
     },
   });
@@ -178,7 +190,8 @@ if (generatorMain) {
     if (!payload || payload.type !== 'audio-analysis-bridge') return;
     latestAudioPayload = payload;
     if (['beat','ambient','wall','minimal','custom'].includes(payload.mappingPreset)) {
-      mappingPresetSelect.value = payload.mappingPreset;
+      confirmedMappingPreset = payload.mappingPreset;
+      if (!audioCommandPending) mappingPresetSelect.value = confirmedMappingPreset;
     }
     renderAudio();
   };
@@ -188,7 +201,13 @@ if (generatorMain) {
   });
   window.addEventListener('storage', (event) => {
     if (event.key !== 'leddj.audioAnalysis.bridge.v1') return;
-    if (!event.newValue) { latestAudioPayload = null; renderAudio(); return; }
+    if (!event.newValue) {
+      latestAudioPayload = null;
+      confirmedMappingPreset = 'unknown';
+      if (!audioCommandPending) mappingPresetSelect.value = confirmedMappingPreset;
+      renderAudio();
+      return;
+    }
     try { setAudio(JSON.parse(event.newValue)); } catch {}
   });
   try { setAudio(JSON.parse(localStorage.getItem('leddj.audioAnalysis.bridge.v1') || 'null')); } catch {}

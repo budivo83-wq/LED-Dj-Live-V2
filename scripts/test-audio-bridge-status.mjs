@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { getAudioBridgeStatus, isAudioBridgeFresh } from '../public/runtime/audio_bridge_status.js';
+import { createAudioBridgeCommands } from '../public/runtime/audio_bridge_commands.js';
 
 let now = 10000;
 const payload = { type: 'audio-analysis-bridge', enabled: true, at: now, values: { 'Generator energy': 0.8 }, mappingPreset: 'ambient' };
@@ -22,9 +23,11 @@ const nodes = new Map();
 const node = id => { if (!nodes.has(id)) nodes.set(id, {}); return nodes.get(id); };
 const bars = Array.from({ length: 6 }, () => ({ style: {} }));
 let receive, tick, storage;
-const preset = {};
+const preset = { setAttribute() {} };
 const context = vm.createContext({
   latestAudioPayload: null, renderedAudioStatus: null,
+  confirmedMappingPreset: 'unknown', audioCommandPending: false,
+  audioFeedback: {},
   audioToggle: { setAttribute() {} }, audioCommands: { receive() {}, tick() {} },
   getAudioBridgeStatus: value => getAudioBridgeStatus(value, now),
   audioState: { classList: { toggle: (_, value) => { node('badge').live = value; } }, querySelector: () => node('badge') },
@@ -56,4 +59,31 @@ storage({ key: 'leddj.audioAnalysis.bridge.v1', newValue: JSON.stringify({ ...pa
 assert.equal(node('badge').textContent, 'LIVE');
 storage({ key: 'leddj.audioAnalysis.bridge.v1', newValue: null });
 assert.equal(node('badge').textContent, 'OFFLINE');
-console.log('Audio bridge status: PASS (timeout, recovery, disabled, storage, invalid timestamps).');
+assert.equal(preset.value, 'unknown');
+
+// Combine the real command controller with the UI notification callback.
+const notifyStart = source.indexOf('    notify: ({ pending, message, command, preset, ok }) => {');
+const notifyEnd = source.indexOf('\n  });', notifyStart);
+assert.ok(notifyStart >= 0 && notifyEnd > notifyStart);
+const notify = vm.runInContext(`({${source.slice(notifyStart, notifyEnd)}}).notify`, context);
+let request;
+context.audioCommands = createAudioBridgeCommands({ send: value => { request = value; }, notify, now: () => now, makeId: () => String(now) });
+receive({ data: { ...payload, at: now } });
+preset.value = 'wall';
+context.audioCommands.request('set-mapping-preset', 'wall');
+receive({ data: { ...payload, at: now } });
+assert.equal(preset.value, 'wall', 'Telemetry must not overwrite an in-flight selection');
+assert.equal(preset.disabled, true);
+now += 2500;
+tick();
+assert.equal(preset.value, 'ambient', 'Timeout must restore the confirmed preset');
+assert.equal(preset.disabled, false);
+preset.value = 'minimal';
+context.audioCommands.request('set-mapping-preset', 'minimal');
+receive({ data: { type: 'audio-analysis-command-result', requestId: request.requestId, ok: true } });
+assert.equal(preset.value, 'minimal', 'Successful acknowledgement must commit requested preset');
+preset.value = 'wall';
+context.audioCommands.request('set-mapping-preset', 'wall');
+receive({ data: { type: 'audio-analysis-command-result', requestId: request.requestId, ok: false } });
+assert.equal(preset.value, 'minimal', 'Rejected preset must restore the last confirmed selection');
+console.log('Audio bridge status: PASS (timeout, recovery, storage, pending preset, rollback, confirmation).');
