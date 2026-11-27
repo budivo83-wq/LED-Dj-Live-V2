@@ -310,6 +310,15 @@ let patch = normalizeGeneratorPatch({
 patch = normalizeGeneratorPatch({ ...patch, macros: patchValuesToMacros(patch) });
 let mode = ['off', 'preview', 'live'].includes(stored.mode) ? stored.mode : 'off';
 let raf = 0;
+const GENERATOR_SOURCE_KEY = 'budilight.generator.controlSource.v1';
+let generatorControlSource = localStorage.getItem(GENERATOR_SOURCE_KEY) === 'sound' ? 'sound' : 'manual';
+let soundContext = null;
+let soundStream = null;
+let soundAnalyser = null;
+let soundFrame = 0;
+let soundPreviousLow = 0;
+let soundFeatures = { energy: 0, low: 0, mid: 0, high: 0, transient: 0 };
+let soundSmoothed = { energy: 0, low: 0, mid: 0, high: 0, transient: 0 };
 let frames = 0;
 let lastFpsAt = performance.now();
 let lastFps = 0;
@@ -1902,12 +1911,150 @@ function resetPatch() {
   log('Patch reset.');
 }
 
+function updateGeneratorSourceUi() {
+  const sound = generatorControlSource === 'sound';
+  $('generatorSourceManual')?.classList.toggle('active', !sound);
+  $('generatorSourceSound')?.classList.toggle('active', sound);
+  $('generatorSourceManual')?.setAttribute('aria-pressed', String(!sound));
+  $('generatorSourceSound')?.setAttribute('aria-pressed', String(sound));
+  const badge = $('generatorControlSourceBadge');
+  if (badge) badge.textContent = sound ? 'PODLE ZVUKU' : 'MANUÁLNĚ';
+  const controls = $('generatorSoundControls');
+  if (controls) controls.hidden = !sound;
+  macroGridNode?.querySelectorAll('[data-macro-index]').forEach((input) => { input.disabled = sound; });
+}
+
+function setGeneratorControlSource(source) {
+  generatorControlSource = source === 'sound' ? 'sound' : 'manual';
+  localStorage.setItem(GENERATOR_SOURCE_KEY, generatorControlSource);
+  updateGeneratorSourceUi();
+}
+
+function getSoundMacroOverrides() {
+  const sensitivity = Number($('generatorSoundSensitivity')?.value || 1);
+  const scale = (value) => Math.max(0, Math.min(1, value * sensitivity));
+  return {
+    energy: 0.18 + scale(soundSmoothed.low) * 0.76,
+    density: 0.18 + scale(soundSmoothed.mid) * 0.72,
+    speed: 0.20 + scale(soundSmoothed.transient) * 0.68,
+    colorShift: 0.12 + scale(soundSmoothed.high) * 0.76,
+    feedback: 0.12 + scale(soundSmoothed.mid) * 0.62,
+    warp: 0.15 + scale(soundSmoothed.low * 0.55 + soundSmoothed.mid * 0.45) * 0.7,
+    pulse: 0.12 + scale(soundSmoothed.transient) * 0.82,
+    shimmer: 0.10 + scale(soundSmoothed.high) * 0.72
+  };
+}
+
+function updateSoundMacroValues() {
+  const target = getSoundMacroOverrides();
+  const macros = [];
+  for (const macro of GENERATOR_MACRO_DEFAULTS) {
+    const value = Math.max(0, Math.min(1, target[macro.target] ?? macro.value));
+    patch[macro.target] = value;
+    macros[macro.index] = value;
+    const input = macroGridNode?.querySelector?.(`[data-macro-index="${macro.index}"]`);
+    if (input) input.value = String(value);
+    const valueNode = $(`generatorMacroValue_${macro.index}`);
+    if (valueNode) valueNode.textContent = `${Math.round(value * 100)}%`;
+    const curve = curves.lanes.find((lane) => lane.id === macro.target);
+    if (curve) curve.value = value;
+    const curveInput = controlsNode?.querySelector?.(`[data-curve-value="${macro.target}"]`);
+    if (curveInput) curveInput.value = String(value);
+    const curveLabel = $(`generatorValue_${macro.target}`);
+    if (curveLabel) curveLabel.textContent = `${Math.round(value * 100)}%`;
+  }
+  patch.macros = macros;
+  const meter = $('generatorSoundLevelBar');
+  if (meter) meter.style.width = `${Math.round(Math.max(0, Math.min(1, soundSmoothed.energy)) * 100)}%`;
+  const level = $('generatorSoundLevel');
+  if (level) level.textContent = `${Math.round(Math.max(0, Math.min(1, soundSmoothed.energy)) * 100)}%`;
+}
+
+async function stopGeneratorSoundAnalysis() {
+  if (soundFrame) cancelAnimationFrame(soundFrame);
+  soundFrame = 0;
+  soundStream?.getTracks?.().forEach((track) => track.stop());
+  soundStream = null;
+  if (soundContext && soundContext.state !== 'closed') await soundContext.close();
+  soundContext = null;
+  soundAnalyser = null;
+  $('generatorSoundStart')?.removeAttribute('disabled');
+  $('generatorSoundStop')?.setAttribute('disabled', '');
+  const status = $('generatorSoundStatus');
+  if (status) status.textContent = 'Analýza je vypnutá.';
+}
+
+async function startGeneratorSoundAnalysis() {
+  const status = $('generatorSoundStatus');
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Prohlížeč nepodporuje zvukový vstup. Otevři aplikaci přes localhost nebo HTTPS.');
+    await stopGeneratorSoundAnalysis();
+    const deviceId = $('generatorSoundDevice')?.value || 'default';
+    soundStream = await navigator.mediaDevices.getUserMedia({ audio: {
+      ...(deviceId !== 'default' ? { deviceId: { exact: deviceId } } : {}),
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false
+    } });
+    soundContext = new AudioContext({ latencyHint: 'interactive' });
+    await soundContext.resume();
+    soundAnalyser = soundContext.createAnalyser();
+    soundAnalyser.fftSize = 1024;
+    soundAnalyser.smoothingTimeConstant = 0.68;
+    soundContext.createMediaStreamSource(soundStream).connect(soundAnalyser);
+    const waveform = new Float32Array(soundAnalyser.fftSize);
+    const spectrum = new Uint8Array(soundAnalyser.frequencyBinCount);
+    const sample = () => {
+      if (!soundAnalyser) return;
+      soundAnalyser.getFloatTimeDomainData(waveform);
+      soundAnalyser.getByteFrequencyData(spectrum);
+      let squares = 0;
+      for (const value of waveform) squares += value * value;
+      const band = (from, to) => {
+        let sum = 0;
+        let count = 0;
+        for (let i = Math.floor(from * spectrum.length); i < Math.max(Math.floor(from * spectrum.length) + 1, Math.floor(to * spectrum.length)); i += 1) { sum += spectrum[i] / 255; count += 1; }
+        return Math.min(1, (sum / Math.max(1, count)) * 2.6);
+      };
+      const low = band(0.01, 0.12);
+      const mid = band(0.12, 0.48);
+      const high = band(0.48, 0.95);
+      const energy = Math.min(1, Math.sqrt(squares / waveform.length) * 4.2);
+      const transient = Math.max(0, Math.min(1, low - soundPreviousLow)) * 3.4;
+      soundPreviousLow = low;
+      soundFeatures = { energy, low, mid, high, transient };
+      for (const key of Object.keys(soundFeatures)) soundSmoothed[key] += (soundFeatures[key] - soundSmoothed[key]) * (key === 'transient' ? 0.42 : 0.16);
+      if (generatorControlSource === 'sound') updateSoundMacroValues();
+      soundFrame = requestAnimationFrame(sample);
+    };
+    soundFrame = requestAnimationFrame(sample);
+    $('generatorSoundStart')?.setAttribute('disabled', '');
+    $('generatorSoundStop')?.removeAttribute('disabled');
+    if (status) status.textContent = 'Zvuk se analyzuje. Makra nyní reagují na vstup.';
+    await refreshGeneratorSoundDevices();
+  } catch (error) {
+    await stopGeneratorSoundAnalysis();
+    if (status) status.textContent = error?.name === 'NotAllowedError' ? 'Přístup k mikrofonu byl zamítnut. Povol jej v nastavení prohlížeče.' : (error?.message || 'Zvukový vstup se nepodařilo spustit.');
+  }
+}
+
+async function refreshGeneratorSoundDevices() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const select = $('generatorSoundDevice');
+    if (!select) return;
+    const previous = select.value;
+    const inputs = devices.filter((device) => device.kind === 'audioinput');
+    select.innerHTML = '<option value="default">Výchozí mikrofon / vstup</option>' + inputs.map((device, i) => `<option value="${device.deviceId}">${device.label || `Zvukový vstup ${i + 1}`}</option>`).join('');
+    if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+  } catch {}
+}
+
 function draw(now) {
   if (now - lastSettingsFpsPollAt > 1000) {
     refreshLiveFpsFromSettings('draw-poll');
     lastSettingsFpsPollAt = now;
   }
   const time = now / 1000;
+  if (generatorControlSource === 'sound' && soundAnalyser) updateSoundMacroValues();
   const composeStarted = performance.now();
   const baseBpm = Number(patch.bpm || 145) || 145;
   const beat = time * baseBpm / 60;
@@ -1922,6 +2069,7 @@ function draw(now) {
   }
   const musicRuntime = applyGeneratorMusicModeRuntimeValues(activeMusicModeId, beatIntel.values, { enabled: musicModeRuntimeEnabled, bpm: baseBpm, beat, time, beatIntelligence: beatIntel.meta, runtimeBuffer: musicModeRuntimeBuffer });
   lastMusicModeMeta = musicRuntime.meta || lastMusicModeMeta;
+  const soundMacroOverrides = generatorControlSource === 'sound' && soundAnalyser ? getSoundMacroOverrides() : null;
   let renderGraph = graph;
   // `patch` and `musicRuntime.values` are already normalized at their control
   // boundaries. Re-running full patch normalization here would allocate a new
@@ -1929,6 +2077,7 @@ function draw(now) {
   let livePatch = {
     ...patch,
     ...musicRuntime.values,
+    ...(soundMacroOverrides || {}),
     musicMode: activeMusicModeId,
     beatContext: beatIntel.meta,
     modules: getGraphModuleFlags(),
@@ -2114,6 +2263,12 @@ function setupGeneratorMonitorControls() {
 }
 
 function setupGeneratorFormControls() {
+  $('generatorSourceManual')?.addEventListener('click', () => setGeneratorControlSource('manual'));
+  $('generatorSourceSound')?.addEventListener('click', () => setGeneratorControlSource('sound'));
+  $('generatorSoundStart')?.addEventListener('click', startGeneratorSoundAnalysis);
+  $('generatorSoundStop')?.addEventListener('click', stopGeneratorSoundAnalysis);
+  $('generatorSoundDevice')?.addEventListener('change', () => { if (soundAnalyser) startGeneratorSoundAnalysis(); });
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshGeneratorSoundDevices);
   transitionTakeoverNode?.addEventListener('change', () => updateTransitionConfig({ takeoverMs: Number(transitionTakeoverNode.value || 0) }));
   transitionReleaseNode?.addEventListener('change', () => updateTransitionConfig({ releaseMs: Number(transitionReleaseNode.value || 0) }));
   transitionCurveNode?.addEventListener('change', () => updateTransitionConfig({ curve: transitionCurveNode.value || 'smooth' }));
@@ -2216,6 +2371,8 @@ function boot() {
   renderModules();
   renderNodeFlow();
   renderMacros();
+  setGeneratorControlSource(generatorControlSource);
+  refreshGeneratorSoundDevices();
   renderControls();
   renderStaticUi();
   bind();
@@ -2233,6 +2390,7 @@ function boot() {
 }
 
 window.addEventListener('beforeunload', () => {
+  stopGeneratorSoundAnalysis();
   try { liveBridge.stop('page-unload'); } catch {}
   cancelAnimationFrame(raf);
 });

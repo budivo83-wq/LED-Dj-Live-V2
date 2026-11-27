@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="performance.css" />
   <link rel="stylesheet" href="performance_topbar.css" />
   <link rel="stylesheet" href="performance_mix.css" />
-  <link rel="stylesheet" href="generator.css" />
+  <link rel="stylesheet" href="generator.css?v=20261127-generator-control-room" />
 </head>
 <body class="ui-pro performance-page generator-page">
   <div class="app-shell">
@@ -48,9 +48,9 @@
     </section>
 
     <main class="generator-workbench">
-      <aside class="generator-panel">
-        <h2>01 Generator Control</h2>
-        <p class="generator-muted">STEP38V režim: generátor má live takeover, Settings FPS, stabilitu, crossfade, hudební režimy, Beat Intelligence, Scene Morph, Journey Timeline, MIDI/APC control, Node Graph UI v2 a nové shader/field moduly. OFF uvolní generátor, PREVIEW kreslí jen náhled, LIVE MASTER publikuje vlastní 300×8 RGB frame do framebusu a server MASTER mirroru.</p>
+      <aside class="generator-panel generator-control-panel">
+        <h2>Generator</h2>
+        <p class="generator-muted">Vytvářej světelnou scénu ručně, nebo nech její parametry reagovat na hudbu.</p>
         <div class="generator-actions">
           <button id="generatorOff" class="active" type="button">OFF</button>
           <button id="generatorPreview" type="button">PREVIEW</button>
@@ -62,6 +62,22 @@
           <button id="generatorSave" type="button">SAVE STATE</button>
           <button id="generatorRelease" type="button">RELEASE</button>
         </div>
+
+        <section class="generator-source-card" aria-label="Generator control source">
+          <header><div><h3>Zdroj řízení</h3><p class="generator-muted">Vyber, odkud se budou měnit parametry scény.</p></div><strong id="generatorControlSourceBadge">MANUÁLNĚ</strong></header>
+          <div class="generator-source-tabs" role="group" aria-label="Control source">
+            <button id="generatorSourceManual" type="button" class="active" aria-pressed="true">MANUÁLNÍ</button>
+            <button id="generatorSourceSound" type="button" aria-pressed="false">PODLE ZVUKU</button>
+          </div>
+          <div id="generatorSoundControls" class="generator-sound-controls" hidden>
+            <div class="generator-sound-actions"><button id="generatorSoundStart" type="button" class="primary">SPUSTIT ANALÝZU</button><button id="generatorSoundStop" type="button" disabled>VYPNOUT</button></div>
+            <label class="generator-sound-device">Zvukový vstup<select id="generatorSoundDevice"><option value="default">Výchozí mikrofon / vstup</option></select></label>
+            <div class="generator-sound-meter"><div><span>Úroveň zvuku</span><strong id="generatorSoundLevel">--</strong></div><div class="generator-sound-track"><i id="generatorSoundLevelBar"></i></div></div>
+            <label class="generator-sound-sensitivity">Citlivost<input id="generatorSoundSensitivity" type="range" min="0.25" max="2.5" step="0.05" value="1"><small>Určuje, jak výrazně zvuk hýbe scénou.</small></label>
+            <p id="generatorSoundStatus" class="generator-muted" role="status">Analýza je vypnutá. Pro vstup z mikrofonu povol přístup k mikrofonu.</p>
+            <div class="generator-audio-map"><span>Basy → Energie</span><span>Středy → Pohyb</span><span>Výšky → Barva / třpyt</span><span>Údery → Pulz</span></div>
+          </div>
+        </section>
 
 
         <h3>Preset bank</h3>
@@ -82,7 +98,7 @@
       <section class="generator-panel generator-preview-card">
         <div class="generator-preview-focus">
           <header class="generator-preview-head">
-            <h2>02 Preview / Master Frame</h2>
+        <h2>Náhled scény</h2>
             <button id="generatorPreviewExpand" class="generator-preview-expand" type="button" aria-expanded="false" aria-controls="generatorCanvas">LARGE VIEW</button>
           </header>
           <div class="generator-preview-frame">
@@ -514,15 +530,15 @@
         </section>
       </section>
 
-      <aside class="generator-panel">
-        <h2>03 Macros / Curves</h2>
-        <p class="generator-muted">Makra jsou rychlé ruční ovladače. Curves řídí vývoj parametrů, zatímco Node graph skládá samotný obrazový řetězec.</p>
-        <h3>Macros</h3>
+      <aside class="generator-panel generator-parameter-panel">
+        <h2>Parametry scény</h2>
+        <p class="generator-muted">Makra můžeš ovládat ručně nebo je nechat reagovat na zvuk.</p>
         <div id="generatorMacroGrid" class="generator-macro-grid"></div>
-        <h3>Curves</h3>
-        <div id="generatorControls" class="generator-control-stack"></div>
-        <h3>Diagnostics</h3>
-        <pre id="generatorLog" class="generator-log">BOOT</pre>
+        <details class="generator-advanced">
+          <summary>Pokročilé nastavení a diagnostika</summary>
+          <h3>Modulační křivky</h3><div id="generatorControls" class="generator-control-stack"></div>
+          <h3>Diagnostika</h3><pre id="generatorLog" class="generator-log">BOOT</pre>
+        </details>
       </aside>
     </main>
   </div>
@@ -530,6 +546,6 @@
   <script src="runtime/runtime_loop_registry_37ce.js?v=38d"></script>
   <script src="runtime/output_route_registry_37bb.js?v=37bb"></script>
   <script src="runtime/output_writer_interlock_37by.js?v=37by"></script>
-  <script type="module" src="generator.js?v=38v-beat-intelligence"></script>
+  <script type="module" src="generator.js?v=20261127-generator-control-room"></script>
 </body>
 </html>
