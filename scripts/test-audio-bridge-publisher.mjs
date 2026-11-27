@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const source = fs.readFileSync(new URL('../public/audio_analysis.js', import.meta.url), 'utf8');
+const start = source.indexOf('let lastAudioBridgeAt =');
+const end = source.indexOf('function applyMappings(', start);
+assert.ok(start >= 0 && end > start);
+function createPublisher(enabled = false) {
+  const messages = [], writes = [];
+  const context = vm.createContext({
+    audioBridgeEnabled: enabled,
+    mappingPresetNode: { value: 'beat' },
+    audioBridgeChannel: { postMessage: payload => messages.push(payload) },
+    localStorage: { setItem: (_key, value) => writes.push(JSON.parse(value)) },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  return { context, messages, writes, publish: context.publishAudioBridge };
+}
+const mapped = { 'Generator energy': 0.8 };
+const idle = createPublisher();
+for (let time = 0; time < 10000; time += 10) idle.publish(time, mapped);
+assert.equal(idle.messages.length, 10, 'Idle bridge must send one status per second');
+assert.equal(idle.writes.length, 10);
+assert.deepEqual(Object.keys(idle.messages[0].values), []);
+assert.equal(idle.messages[0].mappingPreset, 'beat');
+idle.context.audioBridgeEnabled = true;
+idle.publish(10001, mapped);
+assert.equal(idle.messages.at(-1).enabled, true);
+assert.equal(idle.messages.at(-1).values['Generator energy'], 0.8);
+idle.context.audioBridgeEnabled = false;
+idle.publish(10002, mapped);
+assert.equal(idle.messages.at(-1).enabled, false, 'Disable must bypass throttling');
+idle.context.mappingPresetNode.value = 'ambient';
+idle.publish(10003, mapped);
+assert.equal(idle.messages.at(-1).mappingPreset, 'ambient', 'Preset changes must reach disabled generator UI');
+const count = idle.messages.length;
+idle.publish(10004, mapped, true);
+assert.equal(idle.messages.length, count + 1, 'Explicit commands must publish immediately');
+
+const active = createPublisher(true);
+for (let time = 0; time < 10000; time += 10) active.publish(time, mapped);
+assert.equal(active.messages.length, 125, 'Retain active bridge cadence of 80 ms');
+assert.equal(active.writes.length, 125);
+active.context.localStorage.setItem = () => { throw new Error('Storage unavailable'); };
+assert.doesNotThrow(() => active.publish(10001, mapped, true));
+assert.equal(active.messages.length, 126);
+active.context.audioBridgeChannel.postMessage = () => { throw new Error('Channel unavailable'); };
+active.context.localStorage.setItem = (_key, value) => active.writes.push(JSON.parse(value));
+assert.doesNotThrow(() => active.publish(10002, mapped, true));
+assert.equal(active.writes.length, 126);
+console.log('Audio bridge publisher: PASS (idle 1000→10 writes / 10 s at 100 Hz; active cadence, immediate state changes, transport fallback).');

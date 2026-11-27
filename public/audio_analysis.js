@@ -325,7 +325,7 @@ audioBridgeMaxOutputNode.addEventListener('input', () => {
 bridgePanel.querySelector('#audioBridgeTest').addEventListener('click', () => { testPulseUntil = performance.now() + 180; });
 audioBridgeToggle.addEventListener('change', () => {
   audioBridgeEnabled = audioBridgeToggle.checked;
-  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {});
+  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {}, true);
 });
 audioBridgeChannel?.addEventListener('message', (event) => {
   const command = event.data?.type === 'audio-analysis-command' ? event.data.command : '';
@@ -1033,17 +1033,19 @@ function publishAnalysisState(now, values) {
 }
 
 const mappedSmoothingState = {};
-let lastAudioBridgeAt = 0;
+let lastAudioBridgeAt = -Infinity;
+let lastAudioBridgeEnabled = null;
+let lastAudioBridgePreset = null;
 function publishAudioBridge(now, mapped, force = false) {
-  if (!audioBridgeEnabled) {
-    const disabledPayload = { type: 'audio-analysis-bridge', version: 1, enabled: false, at: Date.now(), values: {} };
-    try { audioBridgeChannel?.postMessage(disabledPayload); } catch {}
-    try { localStorage.setItem('leddj.audioAnalysis.bridge.v1', JSON.stringify(disabledPayload)); } catch {}
-    return;
-  }
-  if (!force && now - lastAudioBridgeAt < 80) return;
+  const mappingPreset = mappingPresetNode?.value || 'beat';
+  const stateChanged = audioBridgeEnabled !== lastAudioBridgeEnabled || mappingPreset !== lastAudioBridgePreset;
+  // Keep active modulation responsive; idle links only need a slow status heartbeat.
+  const interval = audioBridgeEnabled ? 80 : 1000;
+  if (!force && !stateChanged && now - lastAudioBridgeAt < interval) return;
   lastAudioBridgeAt = now;
-  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: true, at: Date.now(), mappingPreset: mappingPresetNode?.value || 'beat', values: mapped };
+  lastAudioBridgeEnabled = audioBridgeEnabled;
+  lastAudioBridgePreset = mappingPreset;
+  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: audioBridgeEnabled, at: Date.now(), mappingPreset, values: audioBridgeEnabled ? mapped : {} };
   try { audioBridgeChannel?.postMessage(payload); } catch {}
   try { localStorage.setItem('leddj.audioAnalysis.bridge.v1', JSON.stringify(payload)); } catch {}
 }
