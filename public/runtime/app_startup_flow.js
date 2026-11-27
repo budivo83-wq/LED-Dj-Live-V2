@@ -62,6 +62,10 @@ export function createAppStartupFlow({
       const ratio = total ? done / total : 1;
       startupStep(88 + ratio * 4, `Compiling WebGL banks ${done}/${total}`);
     }, {
+      // Never hold the startup gate on the complete bank matrix. One
+      // representative program proves that this context can compile; the
+      // remaining combinations are warmed only after READY when possible.
+      maxPairCount: 1,
       chunkSize: 1,
       yieldMs: 0
     });

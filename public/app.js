@@ -36,7 +36,7 @@ function clearManagedTimer37CF(id) {
 }
 const DISABLE_SHADER_PREWARM = RUNTIME_PROFILE.disableShaderPrewarm === true || RUNTIME_ONLY;
 import { startFpsMeter } from "./topbar.js";
-import { createLedRenderer, createShaderSceneRenderer, getGpuShaderStats, gpuSceneBankId, renderShaderLayerCanvas, warmupLayerPreviewShaders } from "./gpu_renderer.js?v=20261120-animation-health";
+import { createLedRenderer, createShaderSceneRenderer, getGpuShaderStats, gpuSceneBankId, renderShaderLayerCanvas, warmupLayerPreviewShaders } from "./gpu_renderer.js?v=20261125-banked-scene-prewarm";
 import { createFixedClock } from "./core/fixed_clock.js";
 import {
   BLEND_GROUPS,
@@ -1059,6 +1059,7 @@ async function init() {
     shellViewOnly: SHELL_VIEW_ONLY,
     shouldRefreshPreviewFrame: () => SHELL_VIEW_ONLY,
     renderPixelColor,
+    renderPixelColorInPlace: (layerKey, x, y, mix, target) => frameComposer?.renderPixelColorInPlace?.(layerKey, x, y, mix, target) || target,
     renderGpuFrame,
     enqueueOutputFrame: (frame) => outputPipeline?.enqueue(frame),
     reportOutputFrame,
@@ -1873,6 +1874,10 @@ function applyOutputCorrection(color) {
 
 function renderPixelColor(layerKey, x, y, mix) {
   return appDelegates.renderPixelColor(layerKey, x, y, mix);
+}
+
+function renderPixelColorInPlace(layerKey, x, y, mix, target) {
+  return appDelegates.renderPixelColorInPlace(layerKey, x, y, mix, target);
 }
 
 function applySingleFx(color, fx, x, y, phaseOffset) {

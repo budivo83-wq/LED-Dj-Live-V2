@@ -6,6 +6,7 @@ export const SHELL_VIEWS = Object.freeze([
   "generator.html",
   "mapping.html",
   "settings.html",
+  "audio-analysis.html",
   "shorts.html",
   "shadertoy.html",
   "live-input.html"

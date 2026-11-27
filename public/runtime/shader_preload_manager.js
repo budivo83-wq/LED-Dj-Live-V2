@@ -72,6 +72,10 @@ export function createShaderPreloadManager(deps) {
       setStartupTiming({ phase: "gpu-banks", progress: ratio, item: done, total, waitMs: 0 });
       startupStep?.(86 + ratio * 2, `Compiling render banks ${done}/${total}`);
     }, {
+      // A full bank matrix can synchronously monopolize the browser/driver
+      // before READY. Compile one representative scene here; later warmups
+      // must not turn loading into an unbounded 41-program gate.
+      maxPairCount: 1,
       chunkSize: 1,
       yieldMs: 0
     });

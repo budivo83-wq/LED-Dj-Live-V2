@@ -44,6 +44,7 @@ export function createRenderPipeline(deps) {
     isOutputEnabled,
     shouldRefreshPreviewFrame,
     renderPixelColor,
+    renderPixelColorInPlace,
     renderGpuFrame,
     enqueueOutputFrame,
     reportOutputFrame,
@@ -1000,6 +1001,8 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const fx2Color = [0, 0, 0];
     const masterFx1Color = [0, 0, 0];
     const masterFx2Color = [0, 0, 0];
+    const layer1Color = [0, 0, 0];
+    const layer2Color = [0, 0, 0];
     const correctedColor = [0, 0, 0];
     // STEP22GC: always compose the master frame while the global engine is ON.
     // The previous condition used isOutputEnabled(), which became tied to the
@@ -1012,8 +1015,12 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       for (let y = 0; y < H; y += 1) {
         const rowOffset = y * W * 3;
         for (let x = 0; x < W; x += 1) {
-          const c1Base = renderPixelColor("l1", x, y, c1Mix);
-          const c2Base = renderPixelColor("l2", x, y, c2Mix);
+          const c1Base = renderPixelColorInPlace
+            ? renderPixelColorInPlace("l1", x, y, c1Mix, layer1Color)
+            : renderPixelColor("l1", x, y, c1Mix);
+          const c2Base = renderPixelColorInPlace
+            ? renderPixelColorInPlace("l2", x, y, c2Mix, layer2Color)
+            : renderPixelColor("l2", x, y, c2Mix);
           const c1 = fx1Active && applySingleFxInPlace
             ? applySingleFxInPlace(c1Base, fx1, x, y, 0, fx1Color)
             : (fx1Active ? applySingleFx(c1Base, fx1, x, y, 0) : c1Base);
