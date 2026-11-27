@@ -304,7 +304,7 @@ profileSelect?.parentElement?.append(replayButton, replayInput);
 const mappingPanel = document.createElement('section');
 mappingPanel.className = 'panel';
 mappingPanel.style.marginTop = '12px';
-mappingPanel.innerHTML = '<h2>Mapping editor <span>analysis → future LED targets</span></h2><div class="mapping-grid"></div><p class="muted">Mapping je zatím lokální. Do LED runtime se přenese až po potvrzení profilu.</p>';
+mappingPanel.innerHTML = '<h2>Mapping editor <span>analysis → Generator</span></h2><div class="mapping-grid"></div><p class="muted">Změny mapování platí ihned. Do generátoru se přenášejí při zapnutém Audio mapping preview. Save profile uloží nastavení pro příští spuštění.</p>';
 document.querySelector('.main')?.append(mappingPanel);
 const mappingGrid = mappingPanel.querySelector('.mapping-grid');
 let audioBridgeEnabled = false;
@@ -416,14 +416,28 @@ mappingPresetBar.style.cssText = 'display:flex;gap:7px;align-items:center;flex-w
 mappingPresetBar.innerHTML = '<label class="muted">Mapping preset <select id="mappingPreset"><option value="beat">Beat reactive</option><option value="ambient">Ambient</option><option value="wall">LED wall basic</option><option value="minimal">Minimal</option></select></label>';
 mappingGrid.append(mappingPresetBar);
 const mappingPresetNode = mappingPresetBar.querySelector('#mappingPreset');
+mappingPresetNode.append(new Option('Vlastní mapování', 'custom'));
+mappingPresetNode.querySelector('[value="custom"]').disabled = true;
 const mappingPresets = {
   beat: { energy: 'Generator energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'Beat pulse', kick: 'Flash intensity', drop: 'Scene transition' },
   ambient: { energy: 'Generator energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' },
   wall: { energy: 'Master intensity', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'Beat pulse', kick: 'Flash intensity', drop: 'Scene transition' },
   minimal: { energy: 'Generator energy', motion: 'None', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' }
 };
+function syncMappingControls() {
+  mappingPanel.querySelectorAll('[data-mapping-signal]').forEach((select) => {
+    audioProfile.mappings[select.dataset.mappingSignal] = select.value;
+  });
+  mappingPresetNode.value = Object.entries(mappingPresets).find(([, preset]) =>
+    Object.entries(audioProfile.mappings).every(([signal, target]) => preset[signal] === target)
+  )?.[0] || 'custom';
+}
+mappingPanel.addEventListener('change', (event) => {
+  if (event.target.matches('[data-mapping-signal]')) syncMappingControls();
+});
 mappingPresetNode.addEventListener('change', () => {
   const preset = mappingPresets[mappingPresetNode.value];
+  if (!preset) return;
   Object.entries(preset).forEach(([signal, target]) => {
     const select = mappingPanel.querySelector(`[data-mapping-signal="${signal}"]`);
     if (select) select.value = target;
@@ -434,6 +448,7 @@ mappingPresetNode.addEventListener('change', () => {
     controls.max.value = '1';
     controls.smoothing.value = signal === 'kick' || signal === 'pulse' ? '18' : '42';
   });
+  syncMappingControls();
 });
 let replayFile = null;
 let replayElement = null;
@@ -479,7 +494,7 @@ function readProfileFromControls() {
   audioProfile.strobeSafe = Boolean($('strobeSafe')?.checked);
   audioProfile.inputDeviceId = selectedDeviceId;
   audioProfile.eventThresholds = { ...eventThresholds };
-  mappingPanel.querySelectorAll('[data-mapping-signal]').forEach((select) => { audioProfile.mappings[select.dataset.mappingSignal] = select.value; });
+  syncMappingControls();
   audioProfile.mappingSettings = Object.fromEntries(Object.entries(mappingSettings).map(([signal, controls]) => [signal, { curve: controls.curve.value, min: Number(controls.min.value), max: Number(controls.max.value), smoothing: Number(controls.smoothing.value) }]));
   return JSON.parse(JSON.stringify(audioProfile));
 }
@@ -490,7 +505,8 @@ function applyProfile(profile) {
   [['gain', profile.gain], ['gate', profile.gate], ['sensitivity', profile.sensitivity], ['attack', profile.attack], ['release', profile.release]].forEach(([id, value]) => { if (value != null && $(id)) $(id).value = value; });
   if ($('strobeSafe') && profile.strobeSafe != null) $('strobeSafe').checked = Boolean(profile.strobeSafe);
   if (profile.inputDeviceId) { selectedDeviceId = profile.inputDeviceId; inputSelect.value = selectedDeviceId; }
-  Object.entries(profile.mappings || {}).forEach(([signal, target]) => { const select = mappingPanel.querySelector(`[data-mapping-signal="${signal}"]`); if (select) select.value = target; });
+  Object.entries(profile.mappings || {}).forEach(([signal, target]) => { const select = mappingPanel.querySelector(`[data-mapping-signal="${signal}"]`); if (select && mappingTargets.includes(target)) select.value = target; });
+  syncMappingControls();
   Object.entries(profile.mappingSettings || {}).forEach(([signal, settings]) => {
     const controls = mappingSettings[signal];
     if (!controls) return;

@@ -56,6 +56,7 @@
     "test:generator-step38t": "node scripts/test-generator-step38t.mjs",
     "test:generator-step38u": "node scripts/test-generator-step38u.mjs",
     "test:generator-step38v": "node scripts/test-generator-step38v.mjs",
+    "test:audio-mapping-controls": "node scripts/test-audio-mapping-controls.mjs",
     "benchmark:generator-render": "node scripts/benchmark-generator-render.mjs",
     "benchmark:cpu-compose": "node scripts/benchmark-cpu-compose.mjs",
     "test:manual-palette-cache": "node scripts/test-manual-palette-cache.mjs",
