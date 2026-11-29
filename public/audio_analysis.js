@@ -397,6 +397,8 @@ if (waveformPanel && frequencyPanel && beatPanel && eventDetectionPanel) {
 const bandUi = {};
 const bandDisplayValues = {};
 const bandNames = ['sub', 'low', 'lowMid', 'mid', 'highMid', 'high'];
+const bandFrameValues = { sub: 0, low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 };
+const bandFrameFloors = { sub: 0, low: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 };
 if (frequencyPanel) {
   const bandGrid = document.createElement('div');
   bandGrid.className = 'band-grid';
@@ -1536,10 +1538,19 @@ function paint(now) {
   previousBandEnergy.lowMid = smooth(previousBandEnergy.lowMid, lowMid, 0.32);
   previousBandEnergy.mid = smooth(previousBandEnergy.mid, mid, 0.32);
   previousBandEnergy.highMid = smooth(previousBandEnergy.highMid, highMid, 0.32);
-  updateBandUi(
-    { sub, low, lowMid, mid, highMid, high },
-    { sub: subEnergyFloor, low: subEnergyFloor, lowMid: lowMidEnergyFloor, mid: midEnergyFloor, highMid: highMidEnergyFloor, high: highMidEnergyFloor }
-  );
+  bandFrameValues.sub = sub;
+  bandFrameValues.low = low;
+  bandFrameValues.lowMid = lowMid;
+  bandFrameValues.mid = mid;
+  bandFrameValues.highMid = highMid;
+  bandFrameValues.high = high;
+  bandFrameFloors.sub = subEnergyFloor;
+  bandFrameFloors.low = subEnergyFloor;
+  bandFrameFloors.lowMid = lowMidEnergyFloor;
+  bandFrameFloors.mid = midEnergyFloor;
+  bandFrameFloors.highMid = highMidEnergyFloor;
+  bandFrameFloors.high = highMidEnergyFloor;
+  updateBandUi(bandFrameValues, bandFrameFloors);
   const subFlux = bandFlux(25, 140);
   const lowMidFlux = bandFlux(140, 500);
   const highMidFlux = bandFlux(1800, 7000);
