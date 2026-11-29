@@ -847,7 +847,7 @@ function updateEventTimeline(kick, snare, clap, tom, hihat, drop) {
     const marker = eventMarkers[index];
     const value = eventHistoryValues[index];
     marker.style.background = eventHistoryColors[index] || '#1b283b';
-    marker.style.opacity = value ? `${Math.max(.25, Math.min(1, .28 + value * .72))}` : '.35';
+    marker.style.opacity = index < eventHistoryValues.length ? `${Math.max(.25, Math.min(1, .28 + value * .72))}` : '.35';
   }
 }
 

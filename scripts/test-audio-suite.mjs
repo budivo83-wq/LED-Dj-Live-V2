@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 const checks = [
+  'scripts/test-audio-live-timeline.mjs',
   'scripts/test-audio-import-render.mjs',
   'scripts/test-audio-analysis-benchmark.mjs',
   'scripts/test-audio-analysis-regression.mjs',
