@@ -804,11 +804,11 @@ function updateStructure(now, energy, kick, motion, brightness) {
   }
 }
 
-function updateEventTimeline(eventValues) {
+function updateEventTimeline(kick, snare, clap, tom, hihat, drop) {
   let strongestValue = 0;
   let strongestColor = '#1b283b';
   for (let index = 0; index < eventKinds.length; index += 1) {
-    const value = Number(eventValues[eventKinds[index]] || 0);
+    const value = Number(index === 0 ? kick : index === 1 ? snare : index === 2 ? clap : index === 3 ? tom : index === 4 ? hihat : drop) || 0;
     if (value > strongestValue) {
       strongestValue = value;
       strongestColor = eventColors[index];
@@ -1671,7 +1671,7 @@ function paint(now) {
   signalState.vocal = vocal;
   signalState.drop = drop;
   updateStructure(now, signalState.energy, kick, signalState.motion, signalState.brightness);
-  updateEventTimeline({ kick, snare, tom, hihat, drop });
+  updateEventTimeline(kick, snare, clap, tom, hihat, drop);
   if (energy < 0.16) {
     if (!quietSince) quietSince = now;
     if (now - quietSince > 550) breakdownActive = true;
