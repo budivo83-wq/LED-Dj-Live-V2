@@ -30,6 +30,9 @@ const bandUiStart = source.indexOf('function updateBandUi(');
 const bandUiEnd = source.indexOf('function updateDiagnostics(', bandUiStart);
 assert.doesNotMatch(source.slice(bandUiStart, bandUiEnd), /\.forEach\(/, 'band UI must use allocation-free loops');
 assert.doesNotMatch(paint, /spectrumBars\.forEach\(/, 'spectrum paint must use an allocation-free loop');
+assert.match(source, /const structureBars = \[\.\.\.structureTimeline\.children\]/, 'structure timeline nodes must be cached');
+assert.match(source, /const eventMarkers = \[\.\.\.eventTimeline\.children\]/, 'event timeline nodes must be cached');
+assert.doesNotMatch(source.slice(source.indexOf('function updateEventTimeline('), source.indexOf('function renderImportedAnalysis(')), /\[\.\.\.eventTimeline\.children\]/, 'event timeline must avoid per-update child array allocation');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

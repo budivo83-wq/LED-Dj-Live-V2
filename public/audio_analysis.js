@@ -658,6 +658,7 @@ for (let i = 0; i < 32; i += 1) {
   bar.style.cssText = 'flex:1;min-height:3px;border-radius:3px;background:linear-gradient(#9d7cff,#36d9e8);opacity:.7';
   structureTimeline.append(bar);
 }
+const structureBars = [...structureTimeline.children];
 beat128Panel.append(structureTimeline);
 const structureEvent = document.createElement('div');
 structureEvent.className = 'muted';
@@ -711,6 +712,7 @@ for (let i = 0; i < 64; i += 1) {
   marker.style.cssText = 'flex:1;border-radius:2px;background:#1b283b;opacity:.8';
   eventTimeline.append(marker);
 }
+const eventMarkers = [...eventTimeline.children];
 beat128Panel.append(eventTimeline);
 const eventTimelineLabel = document.createElement('div');
 eventTimelineLabel.className = 'muted';
@@ -746,11 +748,12 @@ function renderBeat128(state = {}) {
   $('downbeatConfidence').textContent = `downbeat confidence ${Math.round(clamp01(state.confidence) * 100)}%`;
   phraseLockConfidence = clamp01(tempoConfidence * 0.58 + downbeatConfidence * 0.42);
   phraseSummary.textContent = state.beat ? `Phrase ${Math.floor((state.beat - 1) / 16) + 1}/${Math.max(1, Math.ceil(cycleLength / 16))} · ${state.beatInBar === 1 ? 'downbeat' : `beat ${state.beatInBar}`} · ${phraseLockConfirmed ? 'LOCKED' : 'SEARCHING'} ${Math.round(phraseLockConfidence * 100)}% · boundary ${Math.round(phraseBoundaryConfidence * 100)}%` : 'Phrase 1/4 · čekám na první beat';
-  [...beatMeter.children].forEach((bar, index) => {
+  for (let index = 0; index < beatMeter.children.length; index += 1) {
+    const bar = beatMeter.children[index];
     const active = state.beat && index === ((state.beat - 1) % beatMeter.children.length);
     bar.style.height = `${active ? 100 : (index % 4 === 0 ? 46 : 24)}%`;
     bar.style.opacity = active ? '1' : '0.42';
-  });
+  }
 }
 
 function updateStructure(now, energy, kick, motion, brightness) {
@@ -778,13 +781,14 @@ function updateStructure(now, energy, kick, motion, brightness) {
   const structureConfidence = clamp01(sectionCandidateCount / 6);
   structureSummary.textContent = `Structure · ${sectionState} · energy ${Math.round(recent * 100)}% · novelty ${Math.round(novelty * 100)}%${structureConfidence > 0 ? ` · next ${sectionCandidate} ${Math.round(structureConfidence * 100)}%` : ''}`;
   const buckets = 32;
-  [...structureTimeline.children].forEach((bar, index) => {
+  for (let index = 0; index < structureBars.length; index += 1) {
+    const bar = structureBars[index];
     const start = Math.floor(index / buckets * energyHistory.length);
     const end = Math.max(start + 1, Math.floor((index + 1) / buckets * energyHistory.length));
     const value = energyHistory.slice(start, end).reduce((sum, item) => sum + item, 0) / Math.max(1, end - start);
     bar.style.height = `${Math.max(8, Math.round(clamp01(value) * 100))}%`;
     bar.style.opacity = index === buckets - 1 ? '1' : '.72';
-  });
+  }
 }
 
 function updateEventTimeline(eventValues) {
@@ -799,31 +803,34 @@ function updateEventTimeline(eventValues) {
   const strongest = entries.reduce((best, item) => item[1] > best[1] ? item : best, ['none', 0, '#1b283b']);
   eventHistory.push(strongest);
   if (eventHistory.length > 64) eventHistory.shift();
-  [...eventTimeline.children].forEach((marker, index) => {
+  for (let index = 0; index < eventMarkers.length; index += 1) {
+    const marker = eventMarkers[index];
     const item = eventHistory[index];
     marker.style.background = item?.[2] || '#1b283b';
     marker.style.opacity = item ? `${Math.max(.25, Math.min(1, .28 + item[1] * .72))}` : '.35';
-  });
+  }
 }
 
 function renderImportedAnalysis(samples) {
   const recent = samples.slice(-64);
   const colors = { kick: '#ffad65', snare: '#9d7cff', clap: '#f3d36b', tom: '#e77cff', hihat: '#36d9e8', drop: '#ff5a78' };
-  [...eventTimeline.children].forEach((marker, index) => {
+  for (let index = 0; index < eventMarkers.length; index += 1) {
+    const marker = eventMarkers[index];
     const sample = recent[index];
     if (!sample) { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; return; }
     const strongest = Object.entries({ kick: sample.kick, snare: sample.snare, clap: sample.clap, tom: sample.tom, hihat: sample.hihat, drop: sample.drop }).reduce((best, item) => item[1] > best[1] ? item : best, ['none', 0]);
     marker.style.background = colors[strongest[0]] || '#1b283b';
     marker.style.opacity = `${Math.max(.25, Math.min(1, .28 + Number(strongest[1] || 0) * .72))}`;
-  });
-  [...structureTimeline.children].forEach((bar, index) => {
+  }
+  for (let index = 0; index < structureBars.length; index += 1) {
+    const bar = structureBars[index];
     const start = Math.floor(index / 32 * recent.length);
     const end = Math.max(start + 1, Math.floor((index + 1) / 32 * recent.length));
     const values = recent.slice(start, end).map((sample) => Number(sample.energy || 0));
     const average = values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
     bar.style.height = `${Math.max(8, Math.round(clamp01(average) * 100))}%`;
     bar.style.opacity = index === 31 ? '1' : '.72';
-  });
+  }
   const last = recent[recent.length - 1];
   structureEvent.textContent = `Imported timeline · ${last?.section || 'unknown'} · ${recent.length} samples`;
 }
@@ -1386,7 +1393,7 @@ async function stopAudioAnalysis() {
   energyHistory.length = 0;
   eventHistory.length = 0;
   Object.keys(bandDisplayValues).forEach((name) => { bandDisplayValues[name] = 0; });
-  [...eventTimeline.children].forEach((marker) => { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; });
+  eventMarkers.forEach((marker) => { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; });
   sectionState = 'WAITING';
   lastSectionChangeAt = 0;
   sectionCandidate = 'WAITING';
