@@ -610,7 +610,10 @@ let lowMidEnergyFloor = 0.012;
 let midEnergyFloor = 0.012;
 let highMidEnergyFloor = 0.012;
 const energyHistory = [];
-const eventHistory = [];
+const eventHistoryValues = [];
+const eventHistoryColors = [];
+const eventKinds = ['kick', 'snare', 'clap', 'tom', 'hihat', 'drop'];
+const eventColors = ['#ffad65', '#9d7cff', '#f3d36b', '#e77cff', '#36d9e8', '#ff5a78'];
 let sectionState = 'WAITING';
 let lastSectionChangeAt = 0;
 let sectionCandidate = 'WAITING';
@@ -792,22 +795,26 @@ function updateStructure(now, energy, kick, motion, brightness) {
 }
 
 function updateEventTimeline(eventValues) {
-  const entries = [
-    ['kick', eventValues.kick, '#ffad65'],
-    ['snare', eventValues.snare, '#9d7cff'],
-    ['clap', eventValues.clap, '#f3d36b'],
-    ['tom', eventValues.tom, '#e77cff'],
-    ['hihat', eventValues.hihat, '#36d9e8'],
-    ['drop', eventValues.drop, '#ff5a78']
-  ];
-  const strongest = entries.reduce((best, item) => item[1] > best[1] ? item : best, ['none', 0, '#1b283b']);
-  eventHistory.push(strongest);
-  if (eventHistory.length > 64) eventHistory.shift();
+  let strongestValue = 0;
+  let strongestColor = '#1b283b';
+  for (let index = 0; index < eventKinds.length; index += 1) {
+    const value = Number(eventValues[eventKinds[index]] || 0);
+    if (value > strongestValue) {
+      strongestValue = value;
+      strongestColor = eventColors[index];
+    }
+  }
+  eventHistoryValues.push(strongestValue);
+  eventHistoryColors.push(strongestColor);
+  if (eventHistoryValues.length > 64) {
+    eventHistoryValues.shift();
+    eventHistoryColors.shift();
+  }
   for (let index = 0; index < eventMarkers.length; index += 1) {
     const marker = eventMarkers[index];
-    const item = eventHistory[index];
-    marker.style.background = item?.[2] || '#1b283b';
-    marker.style.opacity = item ? `${Math.max(.25, Math.min(1, .28 + item[1] * .72))}` : '.35';
+    const value = eventHistoryValues[index];
+    marker.style.background = eventHistoryColors[index] || '#1b283b';
+    marker.style.opacity = value ? `${Math.max(.25, Math.min(1, .28 + value * .72))}` : '.35';
   }
 }
 
@@ -1391,7 +1398,8 @@ async function stopAudioAnalysis() {
   tempoEventLocked = false;
   tempoConfidence = 0;
   energyHistory.length = 0;
-  eventHistory.length = 0;
+  eventHistoryValues.length = 0;
+  eventHistoryColors.length = 0;
   Object.keys(bandDisplayValues).forEach((name) => { bandDisplayValues[name] = 0; });
   eventMarkers.forEach((marker) => { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; });
   sectionState = 'WAITING';

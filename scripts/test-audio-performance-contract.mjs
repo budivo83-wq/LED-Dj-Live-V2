@@ -33,6 +33,10 @@ assert.doesNotMatch(paint, /spectrumBars\.forEach\(/, 'spectrum paint must use a
 assert.match(source, /const structureBars = \[\.\.\.structureTimeline\.children\]/, 'structure timeline nodes must be cached');
 assert.match(source, /const eventMarkers = \[\.\.\.eventTimeline\.children\]/, 'event timeline nodes must be cached');
 assert.doesNotMatch(source.slice(source.indexOf('function updateEventTimeline('), source.indexOf('function renderImportedAnalysis(')), /\[\.\.\.eventTimeline\.children\]/, 'event timeline must avoid per-update child array allocation');
+const eventTimelineStart = source.indexOf('function updateEventTimeline(');
+const eventTimelineEnd = source.indexOf('function renderImportedAnalysis(', eventTimelineStart);
+assert.doesNotMatch(source.slice(eventTimelineStart, eventTimelineEnd), /const entries = \[/, 'event timeline must avoid per-frame entries allocation');
+assert.match(source, /const eventHistoryValues = \[\]/, 'event timeline values must use reusable history arrays');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
