@@ -42,6 +42,8 @@ const structureEnd = source.indexOf('function updateEventTimeline(', structureSt
 assert.doesNotMatch(source.slice(structureStart, structureEnd), /energyHistory\.slice\(/, 'structure windows must avoid temporary slice allocations');
 assert.match(source, /function applyMappings\(now, signals, analysis = \{\}\)/, 'mapping must accept analysis metadata separately');
 assert.doesNotMatch(paint, /\{ \.\.\.signalState,/, 'paint must not copy signal state for mapping');
+assert.doesNotMatch(paint, /signalState\s*=\s*\{/, 'paint must reuse the signal state object');
+assert.match(source, /Object\.assign\(signalState, \{/, 'stop must reset the reusable signal state');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

@@ -590,7 +590,7 @@ let beatTimes = [];
 let tempoConfidence = 0;
 let phraseBeat = 0;
 let adaptiveFloor = 0.04;
-let signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
+const signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
 let cycleBeat = 0;
 let cycleLength = 128;
 let beatInBar = 0;
@@ -1444,7 +1444,7 @@ async function stopAudioAnalysis() {
   lowFluxFloor = 0.002;
   midFluxFloor = 0.002;
   highFluxFloor = 0.002;
-  signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
+  Object.assign(signalState, { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 });
   Object.keys(displaySignals).forEach((name) => { displaySignals[name] = 0; });
   Object.keys(mappedSmoothingState).forEach((name) => { delete mappedSmoothingState[name]; });
   window.leddjMappedAudioState = Object.freeze({ timestamp: performance.now() });
@@ -1648,7 +1648,17 @@ function paint(now) {
   const dropCandidate = (dropRise > 0.08 && kick > 0.35) || (kick > 0.65 && onset > 0.35) || (dropRise > 0.16 && onset > 0.45);
   const drop = now >= dropCooldownUntil && dropCandidate ? clamp01(dropImpulse * postBreakGate) : 0;
   if (drop > 0.55) dropCooldownUntil = now + 700;
-  signalState = { energy: smooth(signalState.energy, energy), motion: smooth(signalState.motion, motion), brightness: smooth(signalState.brightness, brightness), pulse: smooth(signalState.pulse, Math.max(kick, snare, onset)), kick, snare, clap, tom, hihat, vocal, drop };
+  signalState.energy = smooth(signalState.energy, energy);
+  signalState.motion = smooth(signalState.motion, motion);
+  signalState.brightness = smooth(signalState.brightness, brightness);
+  signalState.pulse = smooth(signalState.pulse, Math.max(kick, snare, onset));
+  signalState.kick = kick;
+  signalState.snare = snare;
+  signalState.clap = clap;
+  signalState.tom = tom;
+  signalState.hihat = hihat;
+  signalState.vocal = vocal;
+  signalState.drop = drop;
   updateStructure(now, signalState.energy, kick, signalState.motion, signalState.brightness);
   updateEventTimeline({ kick, snare, tom, hihat, drop });
   if (energy < 0.16) {

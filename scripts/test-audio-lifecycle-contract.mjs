@@ -18,7 +18,7 @@ for (const name of ['analyser', 'transientAnalyser', 'timeData', 'frequencyData'
 assert.match(stop, /energyHistory\.length = 0/, 'stop must clear structure history');
 assert.match(stop, /eventHistoryValues\.length = 0/, 'stop must clear event history values');
 assert.match(stop, /eventHistoryColors\.length = 0/, 'stop must clear event history colors');
-assert.match(stop, /signalState = \{ energy: 0, motion: 0, brightness: 0, pulse: 0/, 'stop must zero control state');
+assert.match(stop, /Object\.assign\(signalState, \{ energy: 0, motion: 0, brightness: 0, pulse: 0/, 'stop must zero control state');
 assert.match(stop, /lowFluxFloor = 0\.002/, 'stop must reset low flux floor');
 assert.match(stop, /midFluxFloor = 0\.002/, 'stop must reset mid flux floor');
 assert.match(stop, /highFluxFloor = 0\.002/, 'stop must reset high flux floor');
