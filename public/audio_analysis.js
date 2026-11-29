@@ -1572,8 +1572,12 @@ function paint(now) {
   const noiseAdjusted = clamp01((rms - adaptiveFloor * 1.35) * 9);
   const onset = clamp01((flux - 0.02) * 16) * (0.35 + sensitivity * 0.65) * (audible ? 1 : 0);
   updateAutocorrelationTempo(now, onset);
-  const recentOnsets = onsetHistory.slice(-3);
-  const localPeak = recentOnsets.length < 2 || onset >= Math.max(...recentOnsets);
+  let recentOnsetMax = 0;
+  const recentOnsetStart = Math.max(0, onsetHistory.length - 3);
+  for (let index = recentOnsetStart; index < onsetHistory.length; index += 1) {
+    recentOnsetMax = Math.max(recentOnsetMax, onsetHistory[index]);
+  }
+  const localPeak = onsetHistory.length < 2 || onset >= recentOnsetMax;
   onsetHistory.push(onset);
   if (onsetHistory.length > 12) onsetHistory.shift();
   const peakGate = localPeak ? 1 : 0.58;

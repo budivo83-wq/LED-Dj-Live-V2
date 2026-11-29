@@ -24,6 +24,8 @@ assert.match(source, /const mappingSignals = Object\.keys\(audioProfile\.mapping
 assert.doesNotMatch(paint, /const effectiveThresholds = \{/, 'paint must not allocate threshold object per frame');
 assert.match(source, /const bandNames = \['sub', 'low', 'lowMid', 'mid', 'highMid', 'high'\]/, 'band names must be cached');
 assert.doesNotMatch(source.slice(source.indexOf('function updateBandUi('), source.indexOf('function updateDiagnostics(')), /Object\.entries\(values\)|Object\.values\(activeValues\)/, 'band UI must avoid per-frame object enumeration');
+assert.match(paint, /recentOnsetStart = Math\.max\(0, onsetHistory\.length - 3\)/, 'onset peak window must avoid per-frame slice allocation');
+assert.doesNotMatch(paint, /onsetHistory\.slice\(-3\)/, 'paint must not slice onset history per frame');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
