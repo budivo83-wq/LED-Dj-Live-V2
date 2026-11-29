@@ -40,6 +40,8 @@ assert.match(source, /const eventHistoryValues = \[\]/, 'event timeline values m
 const structureStart = source.indexOf('function updateStructure(');
 const structureEnd = source.indexOf('function updateEventTimeline(', structureStart);
 assert.doesNotMatch(source.slice(structureStart, structureEnd), /energyHistory\.slice\(/, 'structure windows must avoid temporary slice allocations');
+assert.match(source, /function applyMappings\(now, signals, analysis = \{\}\)/, 'mapping must accept analysis metadata separately');
+assert.doesNotMatch(paint, /\{ \.\.\.signalState,/, 'paint must not copy signal state for mapping');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

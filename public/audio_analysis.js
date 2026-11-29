@@ -1215,7 +1215,7 @@ function publishAudioBpm(now, bpm, confidence) {
   try { audioBridgeChannel?.postMessage(payload); } catch {}
   try { localStorage.setItem('leddj.audioAnalysis.bpm.v1', JSON.stringify(payload)); } catch {}
 }
-function applyMappings(now, signals) {
+function applyMappings(now, signals, analysis = {}) {
   const mapped = {};
   mappingSignals.forEach((signal) => {
     const target = audioProfile.mappings[signal];
@@ -1238,7 +1238,7 @@ function applyMappings(now, signals) {
     if (controls?.output) controls.output.textContent = value.toFixed(2);
   });
   window.leddjMappedAudioState = Object.freeze({ timestamp: now, ...mapped });
-  publishAudioBridge(now, mapped, false, signals);
+  publishAudioBridge(now, mapped, false, analysis);
   return mapped;
 }
 
@@ -1682,7 +1682,7 @@ function paint(now) {
   updateStableEventValue('kick', kick); updateStableEventValue('snare', snare); updateStableEventValue('clap', clap); updateStableEventValue('tom', tom); updateStableEventValue('hihat', hihat); updateStableEventValue('vocal', vocal); updateStableEventValue('drop', drop);
   const bpm = beatPeriodMs ? Math.round(60000 / beatPeriodMs * 10) / 10 : 0;
   publishAudioBpm(now, bpm, tempoConfidence);
-  applyMappings(now, { ...signalState, kick, snare, clap, tom, hihat, vocal, drop, bpm, tempoConfidence });
+  applyMappings(now, signalState, { bpm, tempoConfidence });
   const analysisConfidence = clamp01((onset * 0.45) + (kick * 0.2) + (snare * 0.2) + (audible ? 0.15 : 0));
   updateDiagnostics(now, rmsDb, analysisConfidence, performance.now() - analysisStartedAt);
   recordAnalysisSample(now, { bpm, kick, snare, clap, tom, hihat, drop, rawKick, rawSnare, rawClap, rawTom, rawHihat });
