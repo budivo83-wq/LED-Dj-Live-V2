@@ -49,6 +49,9 @@ assert.match(source, /updateBandUi\(bandFrameValues, bandFrameFloors\)/, 'paint 
 assert.match(source, /function rebuildSpectrumBinIndexes\(\)/, 'spectrum bin indexes must be cached');
 assert.match(paint, /frequencyData\[spectrumBinIndexes\[index\]\]/, 'paint must use cached spectrum bin indexes');
 assert.doesNotMatch(paint, /Math\.floor\(index \* frequencyData\.length \/ spectrumBars\.length\)/, 'paint must not recalculate spectrum bin indexes');
+assert.match(source, /function ensureBandRanges\(\)/, 'frequency band ranges must be cached');
+assert.match(paint, /ensureBandRanges\(\)/, 'paint must refresh band range cache when FFT changes');
+assert.match(source, /bandEnergy\(bandRanges\.sub\)/, 'band energy must use cached ranges');
 assert.match(source, /function updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'event timeline must accept scalar event values');
 assert.match(paint, /updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'paint must publish clap to event timeline');
 assert.match(source, /lastAudioBpmSnapshotAt = -Infinity/, 'BPM storage heartbeat must be tracked separately');

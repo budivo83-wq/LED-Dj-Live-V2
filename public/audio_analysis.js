@@ -602,6 +602,12 @@ let tempoConfidence = 0;
 let phraseBeat = 0;
 let adaptiveFloor = 0.04;
 const signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
+const bandRanges = {
+  sub: [0, 0], low: [0, 0], lowMid: [0, 0], mid: [0, 0], highMid: [0, 0], high: [0, 0],
+  subFlux: [0, 0], lowMidFlux: [0, 0], highMidFlux: [0, 0], vocal: [0, 0]
+};
+let bandRangeSampleRate = 0;
+let bandRangeLength = 0;
 let cycleBeat = 0;
 let cycleLength = 128;
 let beatInBar = 0;
@@ -957,28 +963,48 @@ function adaptiveEventThreshold(baseThreshold, noiseFloor, sensitivity = 0.72) {
   return clamp01(Math.max(base * 0.42, (base + floor * 0.55) * sensitivityFactor));
 }
 
-function bandEnergy(lowHz, highHz) {
-  const nyquist = audioContext.sampleRate / 2;
-  const low = Math.max(0, Math.floor(lowHz / nyquist * frequencyData.length));
-  const high = Math.min(frequencyData.length - 1, Math.ceil(highHz / nyquist * frequencyData.length));
+function ensureBandRanges() {
+  const sampleRate = audioContext?.sampleRate || 0;
+  const length = frequencyData?.length || 0;
+  if (sampleRate === bandRangeSampleRate && length === bandRangeLength) return;
+  bandRangeSampleRate = sampleRate;
+  bandRangeLength = length;
+  const nyquist = sampleRate / 2;
+  const makeRange = (lowHz, highHz, minBin = 0) => [
+    Math.max(minBin, Math.floor(lowHz / nyquist * length)),
+    Math.min(Math.max(minBin, length - 1), Math.ceil(highHz / nyquist * length))
+  ];
+  bandRanges.sub = makeRange(25, 90);
+  bandRanges.low = makeRange(90, 180);
+  bandRanges.lowMid = makeRange(160, 420);
+  bandRanges.mid = makeRange(420, 2200);
+  bandRanges.highMid = makeRange(2200, 6000);
+  bandRanges.high = makeRange(6000, 16000);
+  bandRanges.subFlux = makeRange(25, 140);
+  bandRanges.lowMidFlux = makeRange(140, 500);
+  bandRanges.highMidFlux = makeRange(1800, 7000);
+  bandRanges.vocal = makeRange(300, 3000, 1);
+}
+
+function bandEnergy(range) {
+  const low = range[0];
+  const high = range[1];
   let sum = 0;
   for (let i = low; i <= high; i += 1) sum += frequencyData[i] / 255;
   return sum / Math.max(1, high - low + 1);
 }
 
-function bandFlux(lowHz, highHz) {
-  const nyquist = audioContext.sampleRate / 2;
-  const low = Math.max(0, Math.floor(lowHz / nyquist * frequencyData.length));
-  const high = Math.min(frequencyData.length - 1, Math.ceil(highHz / nyquist * frequencyData.length));
+function bandFlux(range) {
+  const low = range[0];
+  const high = range[1];
   let flux = 0;
   for (let i = low; i <= high; i += 1) flux += Math.max(0, frequencyData[i] / 255 - (previousSpectrum?.[i] || 0));
   return flux / Math.max(1, high - low + 1);
 }
 
-function bandFlatness(lowHz, highHz) {
-  const nyquist = audioContext.sampleRate / 2;
-  const low = Math.max(1, Math.floor(lowHz / nyquist * frequencyData.length));
-  const high = Math.min(frequencyData.length - 1, Math.ceil(highHz / nyquist * frequencyData.length));
+function bandFlatness(range) {
+  const low = range[0];
+  const high = range[1];
   let logSum = 0;
   let arithmeticSum = 0;
   let count = 0;
@@ -1504,6 +1530,7 @@ function paint(now) {
   analyser.getFloatTimeDomainData(timeData);
   analyser.getByteFrequencyData(frequencyData);
   transientAnalyser?.getByteFrequencyData(transientFrequencyData);
+  ensureBandRanges();
 
   const width = waveCanvas.clientWidth;
   const height = waveCanvas.clientHeight;
@@ -1536,14 +1563,14 @@ function paint(now) {
     status.textContent = replayFile ? 'REPLAY · LIVE' : 'MICROPHONE · LIVE';
     $('analyzerStatus').textContent = 'CALIBRATED · 30 FPS';
   }
-  const sub = bandEnergy(25, 90);
-  const low = bandEnergy(90, 180);
-  const lowMid = bandEnergy(160, 420);
-  const mid = bandEnergy(420, 2200);
-  const highMid = bandEnergy(2200, 6000);
-  const high = bandEnergy(6000, 16000);
+  const sub = bandEnergy(bandRanges.sub);
+  const low = bandEnergy(bandRanges.low);
+  const lowMid = bandEnergy(bandRanges.lowMid);
+  const mid = bandEnergy(bandRanges.mid);
+  const highMid = bandEnergy(bandRanges.highMid);
+  const high = bandEnergy(bandRanges.high);
   const features = spectralFeatures();
-  const vocalFlatness = bandFlatness(300, 3000);
+  const vocalFlatness = bandFlatness(bandRanges.vocal);
   const vocalHarmonicity = harmonicityFromFlatness(vocalFlatness);
   const subAttack = clamp01((sub - previousBandEnergy.sub) * 9);
   const lowMidAttack = clamp01((lowMid - previousBandEnergy.lowMid) * 9);
@@ -1566,9 +1593,9 @@ function paint(now) {
   bandFrameFloors.highMid = highMidEnergyFloor;
   bandFrameFloors.high = highMidEnergyFloor;
   updateBandUi(bandFrameValues, bandFrameFloors);
-  const subFlux = bandFlux(25, 140);
-  const lowMidFlux = bandFlux(140, 500);
-  const highMidFlux = bandFlux(1800, 7000);
+  const subFlux = bandFlux(bandRanges.subFlux);
+  const lowMidFlux = bandFlux(bandRanges.lowMidFlux);
+  const highMidFlux = bandFlux(bandRanges.highMidFlux);
   const gate = Number(paintControls.gate?.value) || -54;
   const audible = rmsDb > gate;
   if (calibratingUntil > now) {
