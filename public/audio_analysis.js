@@ -857,7 +857,7 @@ function renderImportedAnalysis(samples) {
   for (let index = 0; index < eventMarkers.length; index += 1) {
     const marker = eventMarkers[index];
     const sample = recent[index];
-    if (!sample) { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; return; }
+    if (!sample) { marker.style.background = '#1b283b'; marker.style.opacity = '.35'; continue; }
     const strongest = Object.entries({ kick: sample.kick, snare: sample.snare, clap: sample.clap, tom: sample.tom, hihat: sample.hihat, drop: sample.drop }).reduce((best, item) => item[1] > best[1] ? item : best, ['none', 0]);
     marker.style.background = colors[strongest[0]] || '#1b283b';
     marker.style.opacity = `${Math.max(.25, Math.min(1, .28 + Number(strongest[1] || 0) * .72))}`;
