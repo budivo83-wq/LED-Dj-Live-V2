@@ -48,6 +48,8 @@ assert.match(source, /const bandFrameValues = \{/, 'band values must use reusabl
 assert.match(source, /updateBandUi\(bandFrameValues, bandFrameFloors\)/, 'paint must pass reusable band storage');
 assert.match(source, /function updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'event timeline must accept scalar event values');
 assert.match(paint, /updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'paint must publish clap to event timeline');
+assert.match(source, /lastAudioBpmSnapshotAt = -Infinity/, 'BPM storage heartbeat must be tracked separately');
+assert.match(source, /now - lastAudioBpmSnapshotAt >= 560/, 'BPM localStorage writes must be rate limited');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

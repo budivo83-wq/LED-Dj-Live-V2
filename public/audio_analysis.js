@@ -1183,6 +1183,7 @@ const mappedSmoothingState = {};
 let lastAudioBridgeAt = -Infinity;
 let lastAudioBridgeSnapshotAt = -Infinity;
 let lastAudioBpmAt = -Infinity;
+let lastAudioBpmSnapshotAt = -Infinity;
 let lastAudioBridgeEnabled = null;
 let lastAudioBridgePreset = null;
 function publishAudioBridge(now, mapped, force = false, analysis = {}) {
@@ -1215,7 +1216,10 @@ function publishAudioBpm(now, bpm, confidence) {
     at: Date.now()
   };
   try { audioBridgeChannel?.postMessage(payload); } catch {}
-  try { localStorage.setItem('leddj.audioAnalysis.bpm.v1', JSON.stringify(payload)); } catch {}
+  if (now - lastAudioBpmSnapshotAt >= 560) {
+    lastAudioBpmSnapshotAt = now;
+    try { localStorage.setItem('leddj.audioAnalysis.bpm.v1', JSON.stringify(payload)); } catch {}
+  }
 }
 function applyMappings(now, signals, analysis = {}) {
   const mapped = {};
@@ -1421,6 +1425,8 @@ async function stopAudioAnalysis() {
   tempoEnvelopeHistory.length = 0;
   tempoEnvelopeTimeHistory.length = 0;
   lastAutocorrelationAt = 0;
+  lastAudioBpmAt = -Infinity;
+  lastAudioBpmSnapshotAt = -Infinity;
   autocorrelationConfidence = 0;
   phraseLockConfidence = 0;
   phraseLockConfirmed = false;
