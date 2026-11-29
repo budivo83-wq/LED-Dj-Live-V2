@@ -48,12 +48,17 @@ const spectrum = $('spectrum');
 for (let i = 0; i < 32; i += 1) spectrum.append(document.createElement('i'));
 const spectrumBars = [...spectrum.children];
 let spectrumBinIndexes = [];
+let spectrumFrequencyScale = null;
 function rebuildSpectrumBinIndexes() {
   const binCount = frequencyData?.length || 0;
+  const sampleRate = audioContext?.sampleRate || 0;
+  const nyquist = sampleRate / 2;
   spectrumBinIndexes = new Array(spectrumBars.length);
+  spectrumFrequencyScale = new Float32Array(binCount);
   for (let index = 0; index < spectrumBars.length; index += 1) {
     spectrumBinIndexes[index] = binCount ? Math.floor(index * binCount / spectrumBars.length) : 0;
   }
+  for (let index = 0; index < binCount; index += 1) spectrumFrequencyScale[index] = index / Math.max(1, binCount) * nyquist;
 }
 const beatMeter = $('beatMeter');
 for (let i = 0; i < 16; i += 1) beatMeter.append(document.createElement('i'));
@@ -1019,12 +1024,11 @@ function bandFlatness(range) {
 }
 
 function spectralFeatures() {
-  const nyquist = audioContext.sampleRate / 2;
   let weighted = 0;
   let total = 0;
   for (let i = 1; i < frequencyData.length; i += 1) {
     const magnitude = frequencyData[i] / 255;
-    const frequency = i / frequencyData.length * nyquist;
+    const frequency = spectrumFrequencyScale?.[i] ?? (i / frequencyData.length * (audioContext.sampleRate / 2));
     weighted += frequency * magnitude;
     total += magnitude;
   }

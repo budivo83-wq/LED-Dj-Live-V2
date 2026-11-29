@@ -49,6 +49,9 @@ assert.match(source, /updateBandUi\(bandFrameValues, bandFrameFloors\)/, 'paint 
 assert.match(source, /function rebuildSpectrumBinIndexes\(\)/, 'spectrum bin indexes must be cached');
 assert.match(paint, /frequencyData\[spectrumBinIndexes\[index\]\]/, 'paint must use cached spectrum bin indexes');
 assert.doesNotMatch(paint, /Math\.floor\(index \* frequencyData\.length \/ spectrumBars\.length\)/, 'paint must not recalculate spectrum bin indexes');
+assert.match(source, /let spectrumFrequencyScale = null/, 'spectrum frequency scale must be cached');
+assert.match(source, /spectrumFrequencyScale = new Float32Array\(binCount\)/, 'spectrum frequency scale must rebuild with FFT data');
+assert.match(source, /spectrumFrequencyScale\?\.\[i\]/, 'spectral features must use cached frequency scale');
 assert.match(source, /function ensureBandRanges\(\)/, 'frequency band ranges must be cached');
 assert.match(paint, /ensureBandRanges\(\)/, 'paint must refresh band range cache when FFT changes');
 assert.match(source, /bandEnergy\(bandRanges\.sub\)/, 'band energy must use cached ranges');

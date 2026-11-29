@@ -32,6 +32,7 @@ const context = vm.createContext({
   },
   bandRangeSampleRate: 0,
   bandRangeLength: 0,
+  spectrumFrequencyScale: null,
   document: { querySelector: () => null },
 });
 vm.runInContext(source.slice(start, end), context);
