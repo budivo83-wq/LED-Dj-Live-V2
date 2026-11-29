@@ -16,6 +16,9 @@ assert.match(paint, /requestAnimationFrame\(paint\)/, 'throttling must preserve 
 assert.match(source, /const spectrumBars = \[\.\.\.spectrum\.children\]/, 'spectrum bars must be cached outside the paint loop');
 assert.match(source, /const signalUi = Object\.fromEntries/, 'signal UI nodes must be cached outside the paint loop');
 assert.match(source, /if \(ui\.lastWidth !== width\)/, 'signal bar writes must be change-gated');
+assert.match(source, /const paintControls = \{/, 'paint controls must be cached outside the paint loop');
+assert.match(paint, /paintControls\.gate/, 'paint must use cached gate control');
+assert.match(paint, /paintControls\.sensitivity/, 'paint must use cached sensitivity control');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

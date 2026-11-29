@@ -715,6 +715,21 @@ eventLegend.innerHTML = '<span><i style="display:inline-block;width:8px;height:8
 beat128Panel.append(eventLegend);
 const cycleLengthSelect = $('cycleLength');
 cycleLengthSelect?.addEventListener('change', () => { cycleLength = Number(cycleLengthSelect.value) || 128; setBeatOne(performance.now(), 1, 'manual'); });
+const paintControls = {
+  gate: $('gate'),
+  sensitivity: $('sensitivity'),
+  adaptive: $('adaptive'),
+  autoReanchor: $('autoReanchor'),
+  rms: $('rms'),
+  peak: $('peak'),
+  lufs: $('lufs'),
+  clip: $('clip'),
+  analyzerStatus: $('analyzerStatus'),
+  cycleState: $('cycleState'),
+  beatConfidence: $('beatConfidence'),
+  phrase: $('phrase'),
+  beatProgress: $('beatProgress')
+};
 
 function renderBeat128(state = {}) {
   const cycleBars = Math.max(1, cycleLength / 4);
@@ -1492,7 +1507,7 @@ function paint(now) {
   const subFlux = bandFlux(25, 140);
   const lowMidFlux = bandFlux(140, 500);
   const highMidFlux = bandFlux(1800, 7000);
-  const gate = Number($('gate').value) || -54;
+  const gate = Number(paintControls.gate?.value) || -54;
   const audible = rmsDb > gate;
   if (calibratingUntil > now) {
     subEnergyFloor = smooth(subEnergyFloor, sub, 0.08);
@@ -1532,7 +1547,7 @@ function paint(now) {
     highFluxFloor = Math.min(0.08, smooth(highFluxFloor, highMidFlux, highMidFlux > highFluxFloor * 1.4 ? 0.008 : 0.035));
   }
   const detectorConfig = { stable: { floor: 1.55, gain: 18 }, balanced: { floor: 1.35, gain: 22 }, precise: { floor: 1.15, gain: 27 } }[detectorMode] || { floor: 1.35, gain: 22 };
-  const sensitivity = Number($('sensitivity').value) / 100;
+  const sensitivity = Number(paintControls.sensitivity?.value) / 100;
   const detectorGain = detectorConfig.gain * (0.9 + sensitivity * 0.9);
   const kickTransient = clamp01((subFlux - lowFluxFloor * detectorConfig.floor) * detectorGain);
   const snareTransient = clamp01(((lowMidFlux * 0.55 + highMidFlux * 0.45) - (midFluxFloor * 0.55 + highFluxFloor * 0.45) * detectorConfig.floor) * (detectorGain * 0.82));
@@ -1542,7 +1557,7 @@ function paint(now) {
   const relativeLowMid = clamp01((lowMid - lowMidEnergyFloor * 1.25) * 7);
   const relativeMid = clamp01((mid - midEnergyFloor * 1.2) * 5);
   const relativeHighMid = clamp01((highMid - highMidEnergyFloor * 1.2) * 6);
-  if ($('adaptive').checked) adaptiveFloor = smooth(adaptiveFloor, audible ? Math.min(adaptiveFloor, rms) : rms, 0.015);
+  if (paintControls.adaptive?.checked) adaptiveFloor = smooth(adaptiveFloor, audible ? Math.min(adaptiveFloor, rms) : rms, 0.015);
   const noiseAdjusted = clamp01((rms - adaptiveFloor * 1.35) * 9);
   const onset = clamp01((flux - 0.02) * 16) * (0.35 + sensitivity * 0.65) * (audible ? 1 : 0);
   updateAutocorrelationTempo(now, onset);
@@ -1567,7 +1582,7 @@ function paint(now) {
   const rawTom = clamp01(tomTransient * 0.58 + lowMidAttack * 0.16 + relativeLowMid * onset * 0.3 - rawKick * 0.16) * (0.55 + tomEvidence * 0.45) * peakGate;
   const rawHihat = clamp01(hihatTransient * 0.64 + highMidAttack * 0.14 + clamp01(high * 3.2) * onset * 0.26 - rawKick * 0.08) * (0.55 + hihatEvidence * 0.45) * peakGate;
    const eventNoiseFloor = Math.min(0.35, clamp01((lowFluxFloor + midFluxFloor + highFluxFloor) * 2.5));
-   const eventSensitivity = Number($('sensitivity').value) / 100;
+   const eventSensitivity = Number(paintControls.sensitivity?.value) / 100;
    const effectiveThresholds = {
      kick: adaptiveEventThreshold(eventThresholds.kick, eventNoiseFloor, eventSensitivity),
      snare: adaptiveEventThreshold(eventThresholds.snare, eventNoiseFloor, eventSensitivity),
@@ -1613,7 +1628,7 @@ function paint(now) {
   const barBoundaryCandidate = cycleBeat === 0 || beatInBar === 4;
   const downbeatScore = clamp01(kick * 0.52 + subAttack * 0.18 + onset * 0.16 + clamp01(risingEnergy * 3) * 0.14);
   const likelyDownbeat = downbeatScore > 0.5 && (barBoundaryCandidate || breakdownActive);
-  const autoReanchor = $('autoReanchor')?.checked !== false;
+  const autoReanchor = paintControls.autoReanchor?.checked !== false;
   const beatCandidate = clamp01(Math.max(kick * 1.05, snare * 0.8, onset * 0.45));
   updateEventTempo(now, beatCandidate, kick, snare);
   if (beatCandidate > 0.5) {
@@ -1624,12 +1639,12 @@ function paint(now) {
     advanceBeat(now, Math.max(0.35, downbeatConfidence * 0.75), false, false);
   }
   lastEnergy = smooth(lastEnergy, energy, 0.25);
-  if (breakdownActive && likelyDownbeat && autoReanchor) { breakdownActive = false; $('cycleState').textContent = 'RE-ANCHORED AFTER DROP'; }
+  if (breakdownActive && likelyDownbeat && autoReanchor) { breakdownActive = false; if (paintControls.cycleState) paintControls.cycleState.textContent = 'RE-ANCHORED AFTER DROP'; }
 
-  $('rms').textContent = rmsDb.toFixed(1);
-  $('peak').textContent = Math.max(-60, 20 * Math.log10(peak || 1e-6)).toFixed(1);
-  $('lufs').textContent = Math.max(-60, rmsDb - 5).toFixed(1);
-  $('clip').textContent = peak > 0.98 ? '1' : '0';
+  if (paintControls.rms) paintControls.rms.textContent = rmsDb.toFixed(1);
+  if (paintControls.peak) paintControls.peak.textContent = Math.max(-60, 20 * Math.log10(peak || 1e-6)).toFixed(1);
+  if (paintControls.lufs) paintControls.lufs.textContent = Math.max(-60, rmsDb - 5).toFixed(1);
+  if (paintControls.clip) paintControls.clip.textContent = peak > 0.98 ? '1' : '0';
   updateValue('energy', signalState.energy); updateValue('motion', signalState.motion); updateValue('brightness', signalState.brightness); updateValue('pulse', signalState.pulse);
   updateStableEventValue('kick', kick); updateStableEventValue('snare', snare); updateStableEventValue('clap', clap); updateStableEventValue('tom', tom); updateStableEventValue('hihat', hihat); updateStableEventValue('vocal', vocal); updateStableEventValue('drop', drop);
   const bpm = beatPeriodMs ? Math.round(60000 / beatPeriodMs * 10) / 10 : 0;
@@ -1641,9 +1656,9 @@ function paint(now) {
   publishAnalysisState(now, { bpm, kick, snare, clap, tom, hihat, vocal, drop, confidence: analysisConfidence, eventConfidence });
   if (bpmNumberNode) bpmNumberNode.textContent = bpm ? String(bpm) : '—';
   if (bpmLabelNode) bpmLabelNode.textContent = bpm ? `BPM · LOCKED ${Math.round(tempoConfidence * 100)}%` : 'BPM · waiting';
-  $('beatConfidence').textContent = `${Math.round(clamp01(onset + 0.35) * 100)}%`;
-  $('phrase').textContent = `${Math.floor(phraseBeat / 4) + 1}/4`;
-  $('beatProgress').style.width = `${beatPeriodMs ? Math.round(((now - lastBeatAt) % beatPeriodMs) / beatPeriodMs * 100) : 0}%`;
+  if (paintControls.beatConfidence) paintControls.beatConfidence.textContent = `${Math.round(clamp01(onset + 0.35) * 100)}%`;
+  if (paintControls.phrase) paintControls.phrase.textContent = `${Math.floor(phraseBeat / 4) + 1}/4`;
+  if (paintControls.beatProgress) paintControls.beatProgress.style.width = `${beatPeriodMs ? Math.round(((now - lastBeatAt) % beatPeriodMs) / beatPeriodMs * 100) : 0}%`;
   spectrumBars.forEach((bar, index) => { bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrumBars.length)] / 255 * 100)}%`; });
 }
 
