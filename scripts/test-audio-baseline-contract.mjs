@@ -43,4 +43,51 @@ assert.ok(context.bandFlux(context.bandRanges.subFlux) > 0, 'positive FFT change
 assert.ok(context.spectralFeatures().centroid > 0, 'spectral centroid must detect a populated FFT bin');
 assert.ok(context.spectralFeatures().zeroCrossingRate > 0, 'waveform zero crossing must be measurable');
 
+// Exercise the real cache builder, including changes within the same session.
+const cacheStart = source.indexOf('function rebuildSpectrumBinIndexes(');
+const cacheEnd = source.indexOf('const beatMeter =', cacheStart);
+assert.ok(cacheStart >= 0 && cacheEnd > cacheStart);
+context.spectrumBars = new Array(32);
+context.spectrumBinIndexes = [];
+vm.runInContext(source.slice(cacheStart, cacheEnd), context);
+const bands = {
+  sub: [25, 90], low: [90, 180], lowMid: [160, 420], mid: [420, 2200],
+  highMid: [2200, 6000], high: [6000, 16000], subFlux: [25, 140],
+  lowMidFlux: [140, 500], highMidFlux: [1800, 7000], vocal: [300, 3000]
+};
+let configurations = 0;
+for (const sampleRate of [44100, 48000, 96000, 32000, 48000]) {
+  for (const fftSize of [2048, 4096, 8192, 2048]) {
+    const length = fftSize / 2;
+    context.audioContext.sampleRate = sampleRate;
+    context.frequencyData = Uint8Array.from({ length }, (_, i) => (i * 73 + 19) % 256);
+    context.previousSpectrum = Float32Array.from({ length }, (_, i) => (i % 17) / 17);
+    context.ensureBandRanges();
+    const cachedSub = context.bandRanges.sub;
+    context.ensureBandRanges();
+    assert.equal(context.bandRanges.sub, cachedSub, 'unchanged FFT must reuse ranges');
+    context.rebuildSpectrumBinIndexes();
+    for (let i = 0; i < 32; i += 1) assert.equal(context.spectrumBinIndexes[i], Math.floor(i * length / 32));
+    for (const [name, [lowHz, highHz]] of Object.entries(bands)) {
+      const low = Math.max(name === 'vocal' ? 1 : 0, Math.floor(lowHz / (sampleRate / 2) * length));
+      const high = Math.min(length - 1, Math.ceil(highHz / (sampleRate / 2) * length));
+      assert.deepEqual(Array.from(context.bandRanges[name]), [low, high]);
+      let sum = 0;
+      let flux = 0;
+      for (let i = low; i <= high; i += 1) {
+        sum += context.frequencyData[i] / 255;
+        flux += Math.max(0, context.frequencyData[i] / 255 - context.previousSpectrum[i]);
+      }
+      assert.equal(context.bandEnergy(context.bandRanges[name]), sum / Math.max(1, high - low + 1));
+      assert.equal(context.bandFlux(context.bandRanges[name]), flux / Math.max(1, high - low + 1));
+    }
+    const cachedCentroid = context.spectralFeatures().centroid;
+    context.spectrumFrequencyScale = null;
+    const referenceCentroid = context.spectralFeatures().centroid;
+    assert.ok(Math.abs(cachedCentroid - referenceCentroid) < 0.001, 'cached centroid must match within 0.001 Hz');
+    configurations += 1;
+  }
+}
+console.log(`Audio FFT cache: PASS (${configurations} configurations and in-session changes).`);
+
 console.log('Audio baseline contract: PASS (input readers, FFT bands, flux, waveform features, UI update paths).');
