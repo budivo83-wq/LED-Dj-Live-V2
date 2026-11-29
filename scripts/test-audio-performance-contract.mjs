@@ -13,6 +13,9 @@ assert.match(paint, /const analysisStartedAt = performance\.now\(\)/, 'analysis 
 assert.match(paint, /performance\.now\(\) - analysisStartedAt/, 'analysis work cost must be measured');
 assert.match(paint, /updateDiagnostics\(now, rmsDb, analysisConfidence/, 'measured cost must reach diagnostics');
 assert.match(paint, /requestAnimationFrame\(paint\)/, 'throttling must preserve the RAF loop');
+assert.match(source, /const spectrumBars = \[\.\.\.spectrum\.children\]/, 'spectrum bars must be cached outside the paint loop');
+assert.match(source, /const signalUi = Object\.fromEntries/, 'signal UI nodes must be cached outside the paint loop');
+assert.match(source, /if \(ui\.lastWidth !== width\)/, 'signal bar writes must be change-gated');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

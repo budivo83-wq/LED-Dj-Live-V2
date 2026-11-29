@@ -46,6 +46,7 @@ const waveCanvas = $('waveCanvas');
 const wave = waveCanvas.getContext('2d', { alpha: false });
 const spectrum = $('spectrum');
 for (let i = 0; i < 32; i += 1) spectrum.append(document.createElement('i'));
+const spectrumBars = [...spectrum.children];
 const beatMeter = $('beatMeter');
 for (let i = 0; i < 16; i += 1) beatMeter.append(document.createElement('i'));
 const inputSelect = document.createElement('select');
@@ -267,6 +268,15 @@ function appendEventLane(name, label, description, className = '') {
 appendEventLane('tom', 'Tom', 'low-mid pitch transient', 'o');
 appendEventLane('hihat', 'Hi-hat', 'high transient', 'v');
 appendEventLane('clap', 'Clap', 'wide high-mid transient', 'v');
+const signalUi = Object.fromEntries([...document.querySelectorAll('[data-signal]')].map((bar) => {
+  const name = bar.dataset.signal;
+  return [name, {
+    bar,
+    output: document.querySelector(`[data-value="${name}"]`),
+    lastWidth: '',
+    lastText: ''
+  }];
+}));
 const eventConfidenceSummary = document.createElement('div');
 eventConfidenceSummary.className = 'muted';
 eventConfidenceSummary.style.cssText = 'margin-top:8px;padding-top:7px;border-top:1px solid var(--line)';
@@ -1017,10 +1027,18 @@ function updateAutocorrelationTempo(now, onset) {
 
 function updateValue(name, value) {
   const normalized = clamp01(value);
-  const bar = document.querySelector(`[data-signal="${name}"]`);
-  const output = document.querySelector(`[data-value="${name}"]`);
-  if (bar) bar.style.width = `${Math.round(normalized * 100)}%`;
-  if (output) output.textContent = normalized.toFixed(2);
+  const ui = signalUi[name];
+  if (!ui) return;
+  const width = `${Math.round(normalized * 100)}%`;
+  const text = normalized.toFixed(2);
+  if (ui.lastWidth !== width) {
+    ui.lastWidth = width;
+    ui.bar.style.width = width;
+  }
+  if (ui.output && ui.lastText !== text) {
+    ui.lastText = text;
+    ui.output.textContent = text;
+  }
 }
 
 function updateBandUi(values, floors) {
@@ -1626,7 +1644,7 @@ function paint(now) {
   $('beatConfidence').textContent = `${Math.round(clamp01(onset + 0.35) * 100)}%`;
   $('phrase').textContent = `${Math.floor(phraseBeat / 4) + 1}/4`;
   $('beatProgress').style.width = `${beatPeriodMs ? Math.round(((now - lastBeatAt) % beatPeriodMs) / beatPeriodMs * 100) : 0}%`;
-  [...spectrum.children].forEach((bar, index) => { bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrum.children.length)] / 255 * 100)}%`; });
+  spectrumBars.forEach((bar, index) => { bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrumBars.length)] / 255 * 100)}%`; });
 }
 
 startButton.addEventListener('pointerdown', () => {

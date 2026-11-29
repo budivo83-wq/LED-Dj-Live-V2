@@ -14,7 +14,7 @@ assert.match(paint, /getByteFrequencyData\(frequencyData\)/, 'paint must refresh
 assert.match(paint, /wave\.fillRect\(0, 0, width, height\)/, 'paint must clear/redraw the waveform canvas');
 assert.match(paint, /wave\.beginPath\(\)/, 'paint must draw the waveform path');
 assert.match(paint, /wave\.stroke\(\)/, 'paint must commit the waveform path');
-assert.match(paint, /spectrum\.children/, 'paint must update frequency bars');
+assert.match(paint, /spectrumBars|spectrum\.children/, 'paint must update frequency bars');
 assert.match(paint, /updateValue\('energy'/, 'paint must keep control lanes fed');
 assert.match(paint, /updateStableEventValue\('kick'/, 'paint must keep event lanes fed');
 
