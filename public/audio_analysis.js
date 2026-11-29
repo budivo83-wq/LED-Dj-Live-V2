@@ -49,6 +49,9 @@ for (let i = 0; i < 32; i += 1) spectrum.append(document.createElement('i'));
 const spectrumBars = [...spectrum.children];
 let spectrumBinIndexes = [];
 let spectrumFrequencyScale = null;
+let waveformWidth = 0;
+let waveformSampleCount = 0;
+let waveformXScale = 0;
 function rebuildSpectrumBinIndexes() {
   const binCount = frequencyData?.length || 0;
   const sampleRate = audioContext?.sampleRate || 0;
@@ -1538,6 +1541,11 @@ function paint(now) {
 
   const width = waveCanvas.clientWidth;
   const height = waveCanvas.clientHeight;
+  if (width !== waveformWidth || timeData.length !== waveformSampleCount) {
+    waveformWidth = width;
+    waveformSampleCount = timeData.length;
+    waveformXScale = width / Math.max(1, timeData.length - 1);
+  }
   wave.fillStyle = '#091321';
   wave.fillRect(0, 0, width, height);
   wave.strokeStyle = '#36d9e8';
@@ -1549,7 +1557,7 @@ function paint(now) {
     const value = timeData[i];
     sum += value * value;
     peak = Math.max(peak, Math.abs(value));
-    const x = i / (timeData.length - 1) * width;
+    const x = i * waveformXScale;
     const y = height / 2 - value * height * 0.42;
     if (i === 0) wave.moveTo(x, y); else wave.lineTo(x, y);
   }

@@ -52,6 +52,9 @@ assert.doesNotMatch(paint, /Math\.floor\(index \* frequencyData\.length \/ spect
 assert.match(source, /let spectrumFrequencyScale = null/, 'spectrum frequency scale must be cached');
 assert.match(source, /spectrumFrequencyScale = new Float32Array\(binCount\)/, 'spectrum frequency scale must rebuild with FFT data');
 assert.match(source, /spectrumFrequencyScale\?\.\[i\]/, 'spectral features must use cached frequency scale');
+assert.match(source, /let waveformXScale = 0/, 'waveform x scale must be cached');
+assert.match(paint, /const x = i \* waveformXScale/, 'waveform paint must use cached x scale');
+assert.doesNotMatch(paint, /i \/ \(timeData\.length - 1\) \* width/, 'waveform paint must not divide per sample');
 assert.match(source, /function ensureBandRanges\(\)/, 'frequency band ranges must be cached');
 assert.match(paint, /ensureBandRanges\(\)/, 'paint must refresh band range cache when FFT changes');
 assert.match(source, /bandEnergy\(bandRanges\.sub\)/, 'band energy must use cached ranges');
