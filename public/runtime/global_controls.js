@@ -83,7 +83,22 @@ export function bindGlobalControlsRuntime(deps = {}) {
   });
 
   controls.bpm?.addEventListener("input", (event) => {
-    state.bpm = bpmValue(event.target.value);
+    const nextBpm = bpmValue(event.target.value);
+    state.manualBpm = nextBpm;
+    if (state.bpmSource !== "audio") state.bpm = nextBpm;
+    syncControls();
+    commitState();
+  });
+
+  controls.bpmSource?.addEventListener("change", (event) => {
+    const source = event.target.value === "audio" ? "audio" : "manual";
+    state.bpmSource = source;
+    if (source === "manual") {
+      state.bpm = bpmValue(state.manualBpm ?? state.bpm);
+      state.manualBpm = state.bpm;
+    } else {
+      state.manualBpm = bpmValue(state.manualBpm ?? state.bpm);
+    }
     syncControls();
     commitState();
   });

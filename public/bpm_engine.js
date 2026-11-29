@@ -15,7 +15,9 @@ export function createBpmEngine(deps) {
   let tapHistory = [];
 
   function adjustBpm(delta) {
-    state.bpm = bpmValue(state.bpm + delta);
+    const nextBpm = bpmValue((state.bpmSource === "audio" ? state.manualBpm : state.bpm) + delta);
+    state.manualBpm = nextBpm;
+    if (state.bpmSource !== "audio") state.bpm = nextBpm;
     syncControls();
     commitState();
   }
@@ -33,17 +35,31 @@ export function createBpmEngine(deps) {
         const trimmed = sorted.length >= 3 ? sorted.slice(0, sorted.length - 1) : sorted;
         const averageDelta = trimmed.reduce((sum, value) => sum + value, 0) / Math.max(1, trimmed.length);
         const tappedBpm = bpmValue(60000 / averageDelta);
-        const currentBpm = bpmValue(state.bpm);
+        const currentBpm = bpmValue(state.bpmSource === "audio" ? state.manualBpm : state.bpm);
         const bpmDelta = tappedBpm - currentBpm;
         const blendedBpm = tapHistory.length >= 3
           ? currentBpm + bpmDelta * 0.72
           : currentBpm + bpmDelta * 0.5;
-        state.bpm = bpmValue(blendedBpm);
+        state.manualBpm = bpmValue(blendedBpm);
+        if (state.bpmSource !== "audio") state.bpm = state.manualBpm;
         syncControls();
         commitState();
       }
     }
     setLastTap(now);
+  }
+
+  function setAudioBpm(value, confidence = 1) {
+    const nextBpm = Number(value);
+    if (state.bpmSource !== "audio" || !Number.isFinite(nextBpm) || nextBpm < 40 || nextBpm > 220) return false;
+    // The displayed BPM must follow the analyzer as soon as it has a valid
+    // period. Confidence is exposed by the analyzer for diagnostics; it must
+    // not leave the Performance number stuck on the previous manual BPM.
+    const rounded = bpmValue(nextBpm);
+    if (Math.abs(Number(state.bpm) - rounded) < 0.05) return false;
+    state.bpm = rounded;
+    syncControls();
+    return true;
   }
 
   function resetBeat() {
@@ -104,6 +120,7 @@ export function createBpmEngine(deps) {
   return {
     adjustBpm,
     tapBpm,
+    setAudioBpm,
     resetBeat,
     syncBeatToNearestDownbeat,
     ensureBeatClock,

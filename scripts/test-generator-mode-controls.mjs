@@ -24,7 +24,7 @@ originals.generatorRelease.textContent = 'RELEASE';
 originals.generatorBlackoutFrame.textContent = 'BLACKOUT FRAME';
 const quick = Object.keys(quickActions).map(button);
 const context = vm.createContext({
-  mode: 'off', $: id => originals[id], quickActions,
+  mode: 'off', transitionBusy: false, pendingReleaseMode: '', $: id => originals[id], quickActions,
   document: { getElementById: id => originals[id] }, command: { querySelectorAll: () => quick },
 });
 vm.runInContext(section('../public/generator.js', 'function renderStaticUiModeButtons()', 'function renderStaticUi()'), context);
@@ -48,4 +48,19 @@ for (const mode of ['off', 'preview', 'live', 'off']) {
 originals.generatorLive.disabled = true;
 context.sync();
 assert.equal(quick.find(item => item.dataset.action === 'live').disabled, true);
+context.transitionBusy = true;
+context.renderStaticUiModeButtons();
+context.sync();
+assert.equal(quick.find(item => item.dataset.action === 'live').textContent, 'PŘÍPRAVA LIVE…');
+assert.equal(quick.find(item => item.dataset.action === 'live').getAttribute('aria-busy'), 'true');
+context.transitionBusy = false;
+context.pendingReleaseMode = 'off';
+context.renderStaticUiModeButtons();
+context.sync();
+assert.equal(quick.find(item => item.dataset.action === 'release').textContent, 'UVOLŇOVÁNÍ…');
+assert.equal(quick.find(item => item.dataset.action === 'release').disabled, true);
+context.pendingReleaseMode = '';
+context.renderStaticUiModeButtons();
+context.sync();
+assert.equal(quick.find(item => item.dataset.action === 'release').disabled, false);
 console.log('Generator mode controls: PASS (OFF, PREVIEW, LIVE, synchronized labels, pressed and disabled states).');

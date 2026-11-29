@@ -1,0 +1,100 @@
+{
+  "version": 2,
+  "fixture": "event-pattern",
+  "sampleRate": 48000,
+  "durationSeconds": 4,
+  "references": [
+    {
+      "type": "kick",
+      "t": 500
+    },
+    {
+      "type": "kick",
+      "t": 1000
+    },
+    {
+      "type": "kick",
+      "t": 1500
+    },
+    {
+      "type": "kick",
+      "t": 2000
+    },
+    {
+      "type": "kick",
+      "t": 2500
+    },
+    {
+      "type": "kick",
+      "t": 3000
+    },
+    {
+      "type": "snare",
+      "t": 750
+    },
+    {
+      "type": "snare",
+      "t": 1250
+    },
+    {
+      "type": "snare",
+      "t": 1750
+    },
+    {
+      "type": "snare",
+      "t": 2250
+    },
+    {
+      "type": "snare",
+      "t": 2750
+    },
+    {
+      "type": "snare",
+      "t": 3250
+    },
+    {
+      "type": "clap",
+      "t": 1250
+    },
+    {
+      "type": "clap",
+      "t": 3250
+    },
+    {
+      "type": "hihat",
+      "t": 250
+    },
+    {
+      "type": "hihat",
+      "t": 750
+    },
+    {
+      "type": "hihat",
+      "t": 1250
+    },
+    {
+      "type": "hihat",
+      "t": 1750
+    },
+    {
+      "type": "hihat",
+      "t": 2250
+    },
+    {
+      "type": "hihat",
+      "t": 2750
+    },
+    {
+      "type": "hihat",
+      "t": 3250
+    },
+    {
+      "type": "hihat",
+      "t": 3750
+    },
+    {
+      "type": "drop",
+      "t": 2000
+    }
+  ]
+}

@@ -375,7 +375,15 @@ export function createStateBridge(deps) {
     state.shaderPreviewMode = ["big", "small"].includes(shaderPreviewMode) ? shaderPreviewMode : "big";
     state.cross = clamp01(nextState.cross ?? state.cross);
     state.master = clamp01(nextState.master ?? state.master);
-    state.bpm = bpmValue(nextState.bpm ?? state.bpm);
+    const previousBpmSource = state.bpmSource;
+    state.bpmSource = nextState.bpmSource === "audio"
+      ? "audio"
+      : (nextState.bpmSource === "manual" ? "manual" : (state.bpmSource || "manual"));
+    if (state.bpmSource !== "audio" || previousBpmSource !== "audio") {
+      state.bpm = bpmValue(nextState.bpm ?? state.bpm);
+    }
+    state.manualBpm = bpmValue(nextState.manualBpm ?? (state.bpmSource === "manual" ? state.bpm : state.manualBpm));
+    if (state.bpmSource === "manual") state.bpm = state.manualBpm;
     state.beat.resetId = clampResetId(nextState.beat?.resetId ?? state.beat.resetId);
     state.beat.startedAt = beatStartedAtValue(nextState.beat?.startedAt ?? state.beat.startedAt);
     if (state.beat.resetId !== getLastBeatResetId()) {

@@ -36,6 +36,8 @@ export function createDefaultState() {
     cross: 0.5,
     master: 1,
     bpm: 120,
+    manualBpm: 120,
+    bpmSource: "manual",
     blendMode: "add",
     beat: { resetId: 0 },
     fx1: { mode: "none", amount: 0, rate: 0.5, flash: false, hold: false },

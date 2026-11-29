@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const source = fs.readFileSync(new URL('../public/audio_analysis.js', import.meta.url), 'utf8');
+const paintStart = source.indexOf('function paint(now)');
+const paintEnd = source.indexOf("startButton.addEventListener('pointerdown'", paintStart);
+assert.ok(paintStart >= 0 && paintEnd > paintStart, 'paint boundary must exist');
+const paint = source.slice(paintStart, paintEnd);
+
+assert.match(paint, /now - lastPaintAt < 33/, 'analysis must be throttled near 30 FPS');
+assert.match(paint, /lastPaintAt = now/, 'paint throttle timestamp must be updated');
+assert.match(paint, /const analysisStartedAt = performance\.now\(\)/, 'analysis work must have a start timestamp');
+assert.match(paint, /performance\.now\(\) - analysisStartedAt/, 'analysis work cost must be measured');
+assert.match(paint, /updateDiagnostics\(now, rmsDb, analysisConfidence/, 'measured cost must reach diagnostics');
+assert.match(paint, /requestAnimationFrame\(paint\)/, 'throttling must preserve the RAF loop');
+
+const diagnosticsStart = source.indexOf('function updateDiagnostics(');
+const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
+assert.ok(diagnosticsStart >= 0 && diagnosticsEnd > diagnosticsStart, 'diagnostics boundary must exist');
+const diagnostics = source.slice(diagnosticsStart, diagnosticsEnd);
+assert.match(diagnostics, /diagnosticFrameCount \+= 1/, 'diagnostics must count analysis frames');
+assert.match(diagnostics, /now - diagnosticLastAt < 500/, 'diagnostics UI must update at a bounded rate');
+assert.match(diagnostics, /diagnosticValues\.fps\.textContent/, 'diagnostics must publish FPS');
+assert.match(diagnostics, /diagnosticValues\.latency\.textContent/, 'diagnostics must publish latency');
+assert.match(diagnostics, /diagnosticValues\.cost\.textContent/, 'diagnostics must publish analysis cost');
+assert.match(diagnostics, /Analysis heavy/, 'diagnostics must advise when analysis is too expensive');
+
+console.log('Audio performance contract: PASS (30 FPS throttle, cost measurement, bounded diagnostics).');

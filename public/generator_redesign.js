@@ -126,12 +126,15 @@ if (generatorMain) {
       const pressed = source.getAttribute('aria-pressed');
       if (pressed === null) button.removeAttribute('aria-pressed');
       else button.setAttribute('aria-pressed', pressed);
+      const busy = source.getAttribute('aria-busy');
+      if (busy === null) button.removeAttribute('aria-busy');
+      else button.setAttribute('aria-busy', busy);
     });
   };
   const quickActionObserver = new MutationObserver(syncQuickActions);
   Object.values(quickActions).forEach((id) => {
     const source = document.getElementById(id);
-    if (source) quickActionObserver.observe(source, { attributes: true, attributeFilter: ['class', 'title', 'disabled', 'aria-pressed'], childList: true, characterData: true, subtree: true });
+    if (source) quickActionObserver.observe(source, { attributes: true, attributeFilter: ['class', 'title', 'disabled', 'aria-pressed', 'aria-busy'], childList: true, characterData: true, subtree: true });
   });
   syncQuickActions();
   command.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => document.getElementById(quickActions[button.dataset.action])?.click()));

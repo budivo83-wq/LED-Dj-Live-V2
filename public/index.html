@@ -30,6 +30,13 @@
           <input id="master" class="master-range" type="range" min="0" max="1" step="0.01" value="1">
         </label>
         <div class="top-bpm-strip">
+          <label class="top-bpm-source">
+            <span>BPM SOURCE</span>
+            <select id="bpmSource" aria-label="BPM source">
+              <option value="manual">MANUAL</option>
+              <option value="audio">AUDIO ANALYSIS</option>
+            </select>
+          </label>
           <strong id="bpmValue">120.0</strong>
           <input id="bpm" type="range" min="40" max="220" step="0.5" value="120" aria-label="BPM">
           <button id="bpmMinus" type="button">-</button>

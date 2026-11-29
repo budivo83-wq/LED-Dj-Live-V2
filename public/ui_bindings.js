@@ -441,9 +441,9 @@ export function createUiBindings(deps) {
   }
 
   function bindStepper(prefix, layer, stateKey, listKey, folder, moduleKey) {
-    byId(`${prefix}_prev`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, -1, { warmup: false, coalesce: true, debounceMs: 40 }));
-    byId(`${prefix}_next`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, 1, { warmup: false, coalesce: true, debounceMs: 40 }));
-    byId(`${prefix}_reset`).addEventListener("click", () => randomizeSingleFile(layer, stateKey, listKey, folder, moduleKey, { warmup: false, coalesce: true, debounceMs: 60 }));
+    byId(`${prefix}_prev`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, -1, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
+    byId(`${prefix}_next`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, 1, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
+    byId(`${prefix}_reset`).addEventListener("click", () => randomizeSingleFile(layer, stateKey, listKey, folder, moduleKey, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
   }
 
   function bindLayerTools(layer) {

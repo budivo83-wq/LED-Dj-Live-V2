@@ -23,11 +23,24 @@ export function createLayerSwitching(deps) {
       return;
     }
 
+    const startedAt = now();
+    const active = transitions[layer];
+    const activeDuration = Number(active?.duration || 0);
+    const activeStartedAt = Number(active?.startedAt || 0);
+    const mergeActiveTransition = Boolean(active
+      && activeDuration > 0
+      && Number.isFinite(activeStartedAt)
+      && startedAt - activeStartedAt < activeDuration);
+
+    // Several Step Sequencer rows can fire on the same beat (animation,
+    // palette and params). They share one layer transition slot. Keep the
+    // first frame as the fade origin instead of letting the later row replace
+    // it and causing the visible result to jump.
     transitions[layer] = {
-      startedAt: now(),
+      startedAt,
       duration: transitionSettings.seconds * 1000,
-      modules: previousModules,
-      state: previousState
+      modules: mergeActiveTransition ? active.modules : previousModules,
+      state: mergeActiveTransition ? active.state : previousState
     };
   }
 

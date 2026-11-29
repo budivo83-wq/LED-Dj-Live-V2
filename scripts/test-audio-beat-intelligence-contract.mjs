@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const source = fs.readFileSync(new URL('../public/audio_analysis.js', import.meta.url), 'utf8');
+
+assert.match(source, /function updateAutocorrelationTempo\(/, 'beat intelligence must have autocorrelation tempo logic');
+assert.match(source, /function updateEventTempo\(/, 'beat intelligence must have event-time tempo logic');
+assert.match(source, /const tempoEventTimes = \[\]/, 'event tempo tracker must retain beat timestamps');
+assert.match(source, /normalizeTempoInterval\(time - tempoEventTimes\[index\]\)/, 'event tempo tracker must normalize beat intervals');
+assert.match(source, /tempoEventLocked = true/, 'event tempo tracker must lock after stable intervals');
+assert.match(source, /updateEventTempo\(now, beatCandidate, kick, snare\)/, 'event tempo tracker must use detected beat evidence');
+assert.match(source, /advanceBeat\(now, confidence, false, downbeat\)/, 'legacy beat advance must not overwrite event tempo');
+assert.match(source, /function registerBeat\(/, 'beat intelligence must register observed beats');
+assert.match(source, /function advanceBeat\(/, 'beat intelligence must advance predicted beats');
+assert.match(source, /tempoEnvelopeHistory/, 'tempo intelligence must retain onset history');
+assert.match(source, /tempoCandidateHistory\.push\(candidateBpm\)/, 'autocorrelation candidates must be retained');
+assert.match(source, /const tempoEnvelopeTimeHistory = \[\]/, 'tempo envelope must retain real timestamps');
+assert.match(source, /tempoEnvelopeTimeHistory\.push\(now\)/, 'tempo samples must retain capture time');
+assert.match(source, /const delta = tempoEnvelopeTimeHistory\[i\] - tempoEnvelopeTimeHistory\[i - lag\]/, 'tempo lag must use real elapsed time');
+assert.match(source, /const lagPeriods = \[\]/, 'tempo must calculate measured lag periods');
+assert.match(source, /const candidatePeriod = Math\.max\(1, \(lagPeriods\[bestLag\]/, 'BPM must derive from measured lag period');
+assert.match(source, /const strongTempoLags = \[\]/, 'BPM must inspect competing local tempo peaks');
+assert.match(source, /score >= strongestScore \* 0\.88/, 'tempo peak selection must allow near-equal candidates');
+assert.match(source, /bpm >= 120 && bpm <= 190/, 'tempo peak selection must prefer the active DJ range');
+assert.match(source, /bestLag = Math\.min\(\.\.\.strongTempoLags\)/, 'tempo peak selection must prefer the fastest strong candidate');
+assert.match(source, /const stableBpm = recentCandidates\[Math\.floor\(recentCandidates\.length \/ 2\)\]/, 'BPM must use a recent median candidate');
+assert.match(source, /const agreeingCandidates = tempoCandidateHistory\.filter/, 'BPM must count agreeing candidates');
+assert.match(source, /agreeingCandidates >= 5 && bestScore > 0\.32/, 'BPM jumps must require repeated confident candidates');
+assert.match(source, /smooth\(beatPeriodMs \|\| stablePeriod, stablePeriod, 0\.035\)/, 'BPM changes must be smoothed conservatively');
+assert.match(source, /const interpolation = curvature < -0\.000001/, 'BPM period must interpolate between autocorrelation lags');
+assert.doesNotMatch(source, /tempoEventLocked && tempoConfidence >= 0\.4\)\s*\{[\s\S]*?return;/, 'event tempo lock must not permanently disable autocorrelation recovery');
+assert.match(source, /Math\.abs\(normalizedInterval - beatPeriodMs\) < beatPeriodMs \* 0\.12/, 'observed beat intervals must use a narrow hysteresis window');
+assert.match(source, /smooth\(beatPeriodMs \|\| median, median, 0\.06\)/, 'observed BPM changes must be smoothed conservatively');
+assert.match(source, /never seed or jump BPM from this secondary tracker/, 'event tempo must remain confirmation-only');
+assert.match(source, /beatPeriodMs/, 'beat intelligence must retain beat period');
+assert.match(source, /tempoConfidence/, 'beat intelligence must publish tempo confidence');
+assert.match(source, /tapTempoTimes/, 'beat intelligence must retain tap tempo input');
+assert.match(source, /phaseOffsetNode|beatPhaseOffsetMs/, 'beat intelligence must support phase adjustment');
+assert.match(source, /bpmNumberNode\.textContent/, 'beat intelligence must update BPM UI');
+assert.match(source, /beatConfidence.*textContent/, 'beat intelligence must update confidence UI');
+assert.match(source, /beatProgress.*style\.width/, 'beat intelligence must update beat progress UI');
+assert.match(source, /publishAnalysisState\(now,/, 'beat intelligence must publish runtime state');
+
+console.log('Audio beat intelligence contract: PASS (tempo, observed/predicted beats, tap tempo, phase, UI, bridge).');

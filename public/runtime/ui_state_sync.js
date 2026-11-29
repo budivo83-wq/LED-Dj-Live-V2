@@ -283,8 +283,14 @@ export function createUiStateSync(deps) {
     setValueOnce(controls.cross, state.cross, "cross");
     setStyleOnce(controls.cross, "--cross-pos", `${state.cross * 100}%`, "cross");
     syncCrossMouseControl();
+    setSelectValueOnce(controls.bpmSource, state.bpmSource, "bpmSource");
     setValueOnce(controls.bpm, state.bpm, "bpm");
     setTextOnce(controls.bpmValue, state.bpm.toFixed(1), "bpmValue");
+    const audioBpm = state.bpmSource === "audio";
+    if (controls.bpm) controls.bpm.disabled = audioBpm;
+    if (controls.bpmMinus) controls.bpmMinus.disabled = audioBpm;
+    if (controls.bpmPlus) controls.bpmPlus.disabled = audioBpm;
+    if (controls.tapBtn) controls.tapBtn.disabled = audioBpm;
   }
 
   function syncLayerRegion(layer) {
@@ -310,7 +316,7 @@ export function createUiStateSync(deps) {
     // (for example leaving Performance and coming back). That caused PIXEL/SHADER/DEBUG
     // to look frozen even though the saved state had already changed.
     runDirtySync("transport", [
-      state.enabled, state.previewOpen, state.master, state.cross, state.bpm,
+      state.enabled, state.previewOpen, state.master, state.cross, state.bpm, state.manualBpm, state.bpmSource,
       state.previewMode, state.pixelPreviewMode, state.shaderPreviewMode,
       state.stagePreviewVariant,
       documentRef?.fullscreenElement ? "fs" : "nofs", settings?.previewMode, settings?.masterDisplayMode
@@ -318,7 +324,7 @@ export function createUiStateSync(deps) {
 
     runDirtySync("settings", [
       settings?.gpuMode, settings?.renderMode, settings?.crossfaderPlacement,
-      transitionSettings?.enabled, transitionSettings?.duration, transitionSettings?.curve
+      transitionSettings?.enabled, transitionSettings?.seconds, transitionSettings?.curve
     ].join("|"), () => {
       syncSettingsControls();
       syncRenderModeControls(getGpuReady());

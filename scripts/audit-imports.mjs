@@ -18,6 +18,7 @@ const ROOT_HTMLS = [
   "public/shadertoy.html",
   "public/output-runner.html",
   "public/live-input.html",
+  "public/audio-analysis.html",
 ];
 
 function walk(dir, out = []) {

@@ -22,6 +22,7 @@ export function createLayerModuleNavigation({
       lane = {
         busy: false,
         pending: null,
+        queue: [],
         timer: 0
       };
       laneState.set(key, lane);
@@ -32,7 +33,13 @@ export function createLayerModuleNavigation({
   async function runQueuedSwitch(layer, moduleKey, execute, options = {}) {
     const lane = readLane(layer, moduleKey);
     const coalesce = options.coalesce !== false;
+    const queueAll = options.queueAll === true;
     const debounceMs = Math.max(0, Number(options.debounceMs || 0));
+
+    if (lane.busy && queueAll) {
+      lane.queue.push({ execute, options });
+      return;
+    }
 
     if (lane.busy && coalesce) {
       // STEP37DY: performance pads such as DROP may be pressed several times
@@ -42,6 +49,11 @@ export function createLayerModuleNavigation({
       // current switch and ignore this extra request.
       if (options.dropIfBusy === true) return;
       lane.pending = { execute, options };
+      return;
+    }
+
+    if (lane.timer && queueAll) {
+      lane.queue.push({ execute, options });
       return;
     }
 
@@ -58,7 +70,10 @@ export function createLayerModuleNavigation({
         await job.execute();
       } finally {
         lane.busy = false;
-        if (lane.pending) {
+        if (lane.queue.length) {
+          const next = lane.queue.shift();
+          await runQueuedSwitch(layer, moduleKey, next.execute, next.options);
+        } else if (lane.pending) {
           const next = lane.pending;
           lane.pending = null;
           await runQueuedSwitch(layer, moduleKey, next.execute, next.options);

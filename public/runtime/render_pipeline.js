@@ -738,7 +738,10 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         && !quietShellMount
         && (!liveOutputClockActive || (pixelPreviewActive && previewFrameInvalidated))
         && (!shellLiveMonitorOnly || shellMonitorRenderDue)
-        && (previewFrameInvalidated || !frame || shouldRefreshPreviewFrame?.() === true || (!shellViewOnly && physicalOutputActive))
+        // A fade is itself a continuously changing frame. Without this gate
+        // the preview kept the pre-switch frame until the transition ended,
+        // then invalidated once and visibly jumped to the final module.
+        && (previewFrameInvalidated || fadeTransitionActive || !frame || shouldRefreshPreviewFrame?.() === true || (!shellViewOnly && physicalOutputActive))
         // Shader preview normally consumes the authoritative output frame, but
         // that packet does not exist yet during boot or immediately after an
         // output hand-off. Without this bootstrap the fallback canvas receives

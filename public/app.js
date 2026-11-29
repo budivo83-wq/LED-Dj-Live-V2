@@ -388,6 +388,8 @@ const shaderNeighborWarmupCanvas = document.createElement("canvas");
 shaderNeighborWarmupCanvas.width = 16;
 shaderNeighborWarmupCanvas.height = 16;
 let bpmEngine = null;
+let audioBpmChannel = null;
+let audioBpmPollTimer = 0;
 let serialOutput = null;
 let stateBridge = null;
 let stateSyncController = null;
@@ -1191,6 +1193,8 @@ async function init() {
     setPreferLocalStateOnBoot: (value) => stateSyncController?.setPreferLocalStateOnBoot?.(value)
   }));
 
+  bindPerformanceAudioBpm();
+
   if (!SHELL_VIEW_ONLY) restoreOutputAutostart({
     storageRef: localStorage,
     fetchRef: fetch.bind(window),
@@ -1203,6 +1207,36 @@ async function init() {
     windowRef: window
   });
   syncControls();
+}
+
+function bindPerformanceAudioBpm() {
+  const accept = (payload) => {
+    if (payload?.type !== "audio-analysis-bridge" && payload?.type !== "audio-analysis-bpm") return;
+    const at = Number(payload.at);
+    const age = Date.now() - at;
+    if (!Number.isFinite(at) || age > 1500 || age < -500) return;
+    bpmEngine?.setAudioBpm?.(payload.bpm, payload.bpmConfidence);
+  };
+  try {
+    if (typeof BroadcastChannel === "function") {
+      audioBpmChannel = new BroadcastChannel("leddj-audio-analysis-v1");
+      audioBpmChannel.addEventListener("message", (event) => accept(event.data));
+    }
+    const stored = localStorage.getItem("leddj.audioAnalysis.bridge.v1");
+    if (stored) accept(JSON.parse(stored));
+    const storedBpm = localStorage.getItem("leddj.audioAnalysis.bpm.v1");
+    if (storedBpm) accept(JSON.parse(storedBpm));
+    if (!audioBpmPollTimer) {
+      audioBpmPollTimer = window.setInterval(() => {
+        try {
+          const latest = localStorage.getItem("leddj.audioAnalysis.bridge.v1");
+          if (latest) accept(JSON.parse(latest));
+          const latestBpm = localStorage.getItem("leddj.audioAnalysis.bpm.v1");
+          if (latestBpm) accept(JSON.parse(latestBpm));
+        } catch {}
+      }, 250);
+    }
+  } catch {}
 }
 
 
@@ -1777,10 +1811,13 @@ function renderGpuFrame() {
   if (!scene) return null;
   const transitionScene = Boolean(scene.blendTransition)
     || scene.layers?.some((layer) => Boolean(layer?.transition));
-  // Keep fade transitions on the GPU as well. Falling back to the CPU here
-  // renders both the previous and current animation for every matrix pixel and
-  // was the main source of the multi-second hitch during fades.
-  if (transitionScene) gpuTransitionFallbackUntil = 0;
+  // The GPU scene can compile and publish the new program before the output
+  // frame observes the transition uniforms, which makes simultaneous Step
+  // Sequencer changes appear as a hard jump. During a fade use the authoritative
+  // CPU compositor: it mixes the captured previous layer state and the current
+  // state for every pixel, including animation, palette, params, flip and FX.
+  // This path is intentionally limited to the short transition window.
+  if (transitionScene) return null;
   const blendMode = String(scene.blendMode || "");
   gpuOutputBlendMode = blendMode;
   gpuOutputRenderer.resize?.(W, H);
@@ -2208,6 +2245,18 @@ const stepSeqAutomationBridge = (() => {
     return true;
   };
 
+  const beginLayerTransition = (layer, options = {}) => {
+    if (options.transition === false) return false;
+    const key = layerKey(layer);
+    if (!state?.[key] || typeof startLayerTransition !== "function") return false;
+    try {
+      startLayerTransition(key, captureLayerModules?.(key), cloneLayerState?.(state[key]));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const randomizeParams = (layer, options = {}) => {
     const key = layerKey(layer);
     const target = state?.[key]?.params;
@@ -2282,6 +2331,7 @@ const stepSeqAutomationBridge = (() => {
             warmup: false,
             transition: options.transition === true,
             coalesce: options.coalesce !== false,
+            queueAll: options.queueAll === true,
             debounceMs: Math.max(0, Number(options.debounceMs ?? 12))
           }
         );
@@ -2316,6 +2366,7 @@ const stepSeqAutomationBridge = (() => {
             warmup: false,
             transition: options.transition === true,
             coalesce: options.coalesce !== false,
+            queueAll: options.queueAll === true,
             debounceMs: Math.max(0, Number(options.debounceMs ?? 18))
           }
         );
@@ -2324,7 +2375,7 @@ const stepSeqAutomationBridge = (() => {
     return true;
   };
 
-  return { version: "stepseq-fast-api-37ec-param-live-sync-bridge", setFlip, setFx, randomizeParams, stepModule, randomModule, flush: scheduleFlush, sendCommand };
+  return { version: "stepseq-fast-api-37ec-param-live-sync-bridge", setFlip, setFx, beginLayerTransition, randomizeParams, stepModule, randomModule, flush: scheduleFlush, sendCommand };
 })();
 
 try { window.BudiStepSeqFastApi = stepSeqAutomationBridge; } catch {}

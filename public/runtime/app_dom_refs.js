@@ -202,6 +202,7 @@ export function createAppDomRefs({ byId, documentRef = document }) {
     contrast: $("contrast"),
     cross: $("cross"),
     bpm: $("bpm"),
+    bpmSource: $("bpmSource"),
     bpmValue: $("bpmValue"),
     bpmMinus: $("bpmMinus"),
     bpmPlus: $("bpmPlus"),

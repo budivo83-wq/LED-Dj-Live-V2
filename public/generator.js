@@ -374,6 +374,7 @@ let transitionConfig = readGeneratorTransitionConfig(localStorage);
 let transitionRuntime = createGeneratorTransitionRuntime({ width: patch.width, height: patch.height, curve: transitionConfig.curve });
 let pendingReleaseMode = '';
 let transitionBusy = false;
+let modeRequestVersion = 0;
 let lastTransitionUiAt = 0;
 let activeMusicModeId = loadGeneratorMusicMode(localStorage);
 let musicModeRuntimeEnabled = isGeneratorMusicModeRuntimeEnabled(localStorage);
@@ -857,16 +858,19 @@ async function copyJourneyReport() {
 }
 async function setMode(nextMode, options = {}) {
   const resolved = nextMode === 'live' ? 'live' : (nextMode === 'preview' ? 'preview' : 'off');
-  if (transitionBusy && options.force !== true) {
+  if ((transitionBusy || pendingReleaseMode) && options.force !== true) {
     log('Transition uĹľ bÄ›ĹľĂ­, dalĹˇĂ­ pĹ™epnutĂ­ ignoruju dokud dobÄ›hne.');
     return;
   }
+  const requestVersion = ++modeRequestVersion;
+  if (options.force === true) transitionBusy = false;
   if (resolved === 'live') {
     refreshLiveFpsFromSettings('live-start');
     refreshLiveFpsFromServer('live-start').catch(() => {});
     transitionBusy = true;
+    renderStaticUiModeButtons();
     try {
-      transitionRuntime = await armGeneratorTakeoverTransition(transitionRuntime, {
+      const armedTransition = await armGeneratorTakeoverTransition(transitionRuntime, {
         durationMs: transitionConfig.takeoverMs,
         curve: transitionConfig.curve,
         capturePerformance: transitionConfig.capturePerformance,
@@ -875,11 +879,14 @@ async function setMode(nextMode, options = {}) {
         height: patch.height,
         storage: localStorage
       });
+      if (requestVersion !== modeRequestVersion) return;
+      transitionRuntime = armedTransition;
     } catch (error) {
+      if (requestVersion !== modeRequestVersion) return;
       transitionRuntime = createGeneratorTransitionRuntime({ width: patch.width, height: patch.height, curve: transitionConfig.curve });
       log(`Takeover capture selhal: ${error?.message || error}. PokraÄŤuju bezpeÄŤnĂ˝m CUT/fade fallbackem.`);
     } finally {
-      transitionBusy = false;
+      if (requestVersion === modeRequestVersion) transitionBusy = false;
     }
     mode = 'live';
     pendingReleaseMode = '';
@@ -1281,7 +1288,7 @@ function publishBlackoutFrame(reason = 'manual-blackout') {
 
 function panicRelease() {
   if (mode === 'live') publishBlackoutFrame('panic-release');
-  setMode('off');
+  setMode('off', { force: true });
   log('PANIC RELEASE: blackout frame pokus odeslĂˇn, generator uvolnÄ›n do OFF.');
 }
 
@@ -1910,6 +1917,7 @@ function renderStaticUiHeader() {
 }
 
 function renderStaticUiModeButtons() {
+  const switching = transitionBusy || Boolean(pendingReleaseMode);
   const controls = [
     ['generatorOff', 'off', 'OFF', 'Uvolní výstup generátoru a zastaví náhled.'],
     ['generatorPreview', 'preview', 'PREVIEW', 'Zobrazí náhled. Pokud běží LIVE, uvolní jeho výstup s nastaveným přechodem.'],
@@ -1924,9 +1932,17 @@ function renderStaticUiModeButtons() {
     button.setAttribute('aria-pressed', String(mode === selectedMode));
     button.textContent = label;
     button.title = title;
+    button.disabled = switching;
+    button.setAttribute('aria-busy', String(switching));
   }
   const release = $('generatorRelease');
-  if (release) release.title = 'Uvolní hlavní výstup a zastaví generátor s nastaveným release přechodem.';
+  if (release) {
+    release.title = 'Uvolní hlavní výstup a zastaví generátor s nastaveným release přechodem.';
+    release.disabled = switching;
+    release.textContent = pendingReleaseMode ? 'UVOLŇOVÁNÍ…' : 'RELEASE';
+    release.setAttribute('aria-busy', String(switching));
+  }
+  if (transitionBusy && $('generatorLive')) $('generatorLive').textContent = 'PŘÍPRAVA LIVE…';
   const blackout = $('generatorBlackoutFrame');
   if (blackout) blackout.title = mode === 'live'
     ? 'Odešle jeden černý snímek do LIVE výstupu. Generátor běží dál.'

@@ -41,12 +41,12 @@ assert.equal(idle.messages.length, count + 1, 'Explicit commands must publish im
 const active = createPublisher(true);
 for (let time = 0; time < 10000; time += 10) active.publish(time, mapped);
 assert.equal(active.messages.length, 125, 'Retain active bridge cadence of 80 ms');
-assert.equal(active.writes.length, 125);
+assert.equal(active.writes.length, 18, 'Active localStorage snapshots must be throttled independently from the bridge cadence');
 active.context.localStorage.setItem = () => { throw new Error('Storage unavailable'); };
 assert.doesNotThrow(() => active.publish(10001, mapped, true));
 assert.equal(active.messages.length, 126);
 active.context.audioBridgeChannel.postMessage = () => { throw new Error('Channel unavailable'); };
 active.context.localStorage.setItem = (_key, value) => active.writes.push(JSON.parse(value));
 assert.doesNotThrow(() => active.publish(10002, mapped, true));
-assert.equal(active.writes.length, 126);
+assert.equal(active.writes.length, 19);
 console.log('Audio bridge publisher: PASS (idle 1000→10 writes / 10 s at 100 Hz; active cadence, immediate state changes, transport fallback).');
