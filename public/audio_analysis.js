@@ -396,6 +396,7 @@ if (waveformPanel && frequencyPanel && beatPanel && eventDetectionPanel) {
 }
 const bandUi = {};
 const bandDisplayValues = {};
+const bandNames = ['sub', 'low', 'lowMid', 'mid', 'highMid', 'high'];
 if (frequencyPanel) {
   const bandGrid = document.createElement('div');
   bandGrid.className = 'band-grid';
@@ -1063,12 +1064,15 @@ function updateValue(name, value) {
 }
 
 function updateBandUi(values, floors) {
-  const activeValues = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, Math.max(0, value - (floors[name] || 0) * 1.18)]));
-  const totalActive = Object.values(activeValues).reduce((sum, value) => sum + value, 0);
-  Object.entries(values).forEach(([name, value]) => {
+  let totalActive = 0;
+  bandNames.forEach((name) => {
+    totalActive += Math.max(0, values[name] - (floors[name] || 0) * 1.18);
+  });
+  bandNames.forEach((name) => {
+    const value = values[name];
     const ui = bandUi[name];
     if (!ui) return;
-    const active = activeValues[name];
+    const active = Math.max(0, value - (floors[name] || 0) * 1.18);
     const share = totalActive > 0.001 ? active / totalActive : 0;
     const compressed = Math.log1p(active * 14) / Math.log(15);
     const target = clamp01(share * 0.72 + compressed * 0.28);

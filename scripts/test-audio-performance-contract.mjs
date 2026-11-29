@@ -22,6 +22,8 @@ assert.match(paint, /paintControls\.sensitivity/, 'paint must use cached sensiti
 assert.match(source, /const detectorConfigs = \{/, 'detector configurations must be allocated once');
 assert.match(source, /const mappingSignals = Object\.keys\(audioProfile\.mappings\)/, 'mapping signal list must be cached');
 assert.doesNotMatch(paint, /const effectiveThresholds = \{/, 'paint must not allocate threshold object per frame');
+assert.match(source, /const bandNames = \['sub', 'low', 'lowMid', 'mid', 'highMid', 'high'\]/, 'band names must be cached');
+assert.doesNotMatch(source.slice(source.indexOf('function updateBandUi('), source.indexOf('function updateDiagnostics(')), /Object\.entries\(values\)|Object\.values\(activeValues\)/, 'band UI must avoid per-frame object enumeration');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
