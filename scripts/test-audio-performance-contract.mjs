@@ -26,6 +26,10 @@ assert.match(source, /const bandNames = \['sub', 'low', 'lowMid', 'mid', 'highMi
 assert.doesNotMatch(source.slice(source.indexOf('function updateBandUi('), source.indexOf('function updateDiagnostics(')), /Object\.entries\(values\)|Object\.values\(activeValues\)/, 'band UI must avoid per-frame object enumeration');
 assert.match(paint, /recentOnsetStart = Math\.max\(0, onsetHistory\.length - 3\)/, 'onset peak window must avoid per-frame slice allocation');
 assert.doesNotMatch(paint, /onsetHistory\.slice\(-3\)/, 'paint must not slice onset history per frame');
+const bandUiStart = source.indexOf('function updateBandUi(');
+const bandUiEnd = source.indexOf('function updateDiagnostics(', bandUiStart);
+assert.doesNotMatch(source.slice(bandUiStart, bandUiEnd), /\.forEach\(/, 'band UI must use allocation-free loops');
+assert.doesNotMatch(paint, /spectrumBars\.forEach\(/, 'spectrum paint must use an allocation-free loop');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);

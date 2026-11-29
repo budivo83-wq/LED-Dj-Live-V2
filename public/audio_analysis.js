@@ -1065,13 +1065,15 @@ function updateValue(name, value) {
 
 function updateBandUi(values, floors) {
   let totalActive = 0;
-  bandNames.forEach((name) => {
+  for (let index = 0; index < bandNames.length; index += 1) {
+    const name = bandNames[index];
     totalActive += Math.max(0, values[name] - (floors[name] || 0) * 1.18);
-  });
-  bandNames.forEach((name) => {
+  }
+  for (let index = 0; index < bandNames.length; index += 1) {
+    const name = bandNames[index];
     const value = values[name];
     const ui = bandUi[name];
-    if (!ui) return;
+    if (!ui) continue;
     const active = Math.max(0, value - (floors[name] || 0) * 1.18);
     const share = totalActive > 0.001 ? active / totalActive : 0;
     const compressed = Math.log1p(active * 14) / Math.log(15);
@@ -1082,7 +1084,7 @@ function updateBandUi(values, floors) {
     ui.bar.style.width = `${Math.round(displayValue * 100)}%`;
     ui.energy.textContent = value.toFixed(2);
     ui.floor.textContent = (floors[name] || 0).toFixed(2);
-  });
+  }
 }
 
 function updateDiagnostics(now, rmsDb, confidence, analysisCost = 0) {
@@ -1667,7 +1669,10 @@ function paint(now) {
   if (paintControls.beatConfidence) paintControls.beatConfidence.textContent = `${Math.round(clamp01(onset + 0.35) * 100)}%`;
   if (paintControls.phrase) paintControls.phrase.textContent = `${Math.floor(phraseBeat / 4) + 1}/4`;
   if (paintControls.beatProgress) paintControls.beatProgress.style.width = `${beatPeriodMs ? Math.round(((now - lastBeatAt) % beatPeriodMs) / beatPeriodMs * 100) : 0}%`;
-  spectrumBars.forEach((bar, index) => { bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrumBars.length)] / 255 * 100)}%`; });
+  for (let index = 0; index < spectrumBars.length; index += 1) {
+    const bar = spectrumBars[index];
+    bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrumBars.length)] / 255 * 100)}%`;
+  }
 }
 
 startButton.addEventListener('pointerdown', () => {
