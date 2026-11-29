@@ -763,8 +763,14 @@ function updateStructure(now, energy, kick, motion, brightness) {
   energyHistory.push(energy);
   if (energyHistory.length > 120) energyHistory.shift();
   if (energyHistory.length < 24 || now - lastSectionChangeAt < 250) return;
-  const recent = energyHistory.slice(-8).reduce((sum, value) => sum + value, 0) / 8;
-  const previous = energyHistory.slice(-24, -8).reduce((sum, value) => sum + value, 0) / 16;
+  let recentSum = 0;
+  let previousSum = 0;
+  const recentStart = energyHistory.length - 8;
+  const previousStart = energyHistory.length - 24;
+  for (let index = previousStart; index < recentStart; index += 1) previousSum += energyHistory[index];
+  for (let index = recentStart; index < energyHistory.length; index += 1) recentSum += energyHistory[index];
+  const recent = recentSum / 8;
+  const previous = previousSum / 16;
   const rise = recent - previous;
   const novelty = clamp01(Math.abs(energy - lastEnergy) * 4 + Math.abs(brightness - signalState.brightness) * 2 + motion * 0.18);
   const next = classifySection({ recentEnergy: recent, previousEnergy: previous, motion, novelty, kick });
@@ -788,7 +794,9 @@ function updateStructure(now, energy, kick, motion, brightness) {
     const bar = structureBars[index];
     const start = Math.floor(index / buckets * energyHistory.length);
     const end = Math.max(start + 1, Math.floor((index + 1) / buckets * energyHistory.length));
-    const value = energyHistory.slice(start, end).reduce((sum, item) => sum + item, 0) / Math.max(1, end - start);
+    let bucketSum = 0;
+    for (let cursor = start; cursor < end; cursor += 1) bucketSum += energyHistory[cursor];
+    const value = bucketSum / Math.max(1, end - start);
     bar.style.height = `${Math.max(8, Math.round(clamp01(value) * 100))}%`;
     bar.style.opacity = index === buckets - 1 ? '1' : '.72';
   }

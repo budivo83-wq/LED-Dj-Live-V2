@@ -37,6 +37,9 @@ const eventTimelineStart = source.indexOf('function updateEventTimeline(');
 const eventTimelineEnd = source.indexOf('function renderImportedAnalysis(', eventTimelineStart);
 assert.doesNotMatch(source.slice(eventTimelineStart, eventTimelineEnd), /const entries = \[/, 'event timeline must avoid per-frame entries allocation');
 assert.match(source, /const eventHistoryValues = \[\]/, 'event timeline values must use reusable history arrays');
+const structureStart = source.indexOf('function updateStructure(');
+const structureEnd = source.indexOf('function updateEventTimeline(', structureStart);
+assert.doesNotMatch(source.slice(structureStart, structureEnd), /energyHistory\.slice\(/, 'structure windows must avoid temporary slice allocations');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
