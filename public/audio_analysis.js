@@ -47,6 +47,14 @@ const wave = waveCanvas.getContext('2d', { alpha: false });
 const spectrum = $('spectrum');
 for (let i = 0; i < 32; i += 1) spectrum.append(document.createElement('i'));
 const spectrumBars = [...spectrum.children];
+let spectrumBinIndexes = [];
+function rebuildSpectrumBinIndexes() {
+  const binCount = frequencyData?.length || 0;
+  spectrumBinIndexes = new Array(spectrumBars.length);
+  for (let index = 0; index < spectrumBars.length; index += 1) {
+    spectrumBinIndexes[index] = binCount ? Math.floor(index * binCount / spectrumBars.length) : 0;
+  }
+}
 const beatMeter = $('beatMeter');
 for (let i = 0; i < 16; i += 1) beatMeter.append(document.createElement('i'));
 const inputSelect = document.createElement('select');
@@ -114,6 +122,7 @@ analysisQualityNode.addEventListener('change', () => {
   timeData = new Float32Array(analyser.fftSize);
   frequencyData = new Uint8Array(analyser.frequencyBinCount);
   previousSpectrum = new Float32Array(analyser.frequencyBinCount);
+  rebuildSpectrumBinIndexes();
 });
 const calibrationStoragePrefix = 'leddj.audioCalibration.v1:';
 function calibrationStorageKey() {
@@ -1721,7 +1730,7 @@ function paint(now) {
   if (paintControls.beatProgress) paintControls.beatProgress.style.width = `${beatPeriodMs ? Math.round(((now - lastBeatAt) % beatPeriodMs) / beatPeriodMs * 100) : 0}%`;
   for (let index = 0; index < spectrumBars.length; index += 1) {
     const bar = spectrumBars[index];
-    bar.style.height = `${Math.max(3, frequencyData[Math.floor(index * frequencyData.length / spectrumBars.length)] / 255 * 100)}%`;
+    bar.style.height = `${Math.max(3, frequencyData[spectrumBinIndexes[index]] / 255 * 100)}%`;
   }
 }
 
@@ -1768,6 +1777,7 @@ startButton.addEventListener('click', async () => {
     transientFrequencyData = new Uint8Array(transientAnalyser.frequencyBinCount);
     previousSpectrum = new Float32Array(analyser.frequencyBinCount);
     previousTransientSpectrum = new Float32Array(transientAnalyser.frequencyBinCount);
+    rebuildSpectrumBinIndexes();
     sourceNode = replayElement ? audioContext.createMediaElementSource(replayElement) : audioContext.createMediaStreamSource(stream);
     inputGainNode = audioContext.createGain();
     inputGainNode.gain.value = dbToGain($('gain')?.value || 0);

@@ -46,6 +46,9 @@ assert.doesNotMatch(paint, /signalState\s*=\s*\{/, 'paint must reuse the signal 
 assert.match(source, /Object\.assign\(signalState, \{/, 'stop must reset the reusable signal state');
 assert.match(source, /const bandFrameValues = \{/, 'band values must use reusable frame storage');
 assert.match(source, /updateBandUi\(bandFrameValues, bandFrameFloors\)/, 'paint must pass reusable band storage');
+assert.match(source, /function rebuildSpectrumBinIndexes\(\)/, 'spectrum bin indexes must be cached');
+assert.match(paint, /frequencyData\[spectrumBinIndexes\[index\]\]/, 'paint must use cached spectrum bin indexes');
+assert.doesNotMatch(paint, /Math\.floor\(index \* frequencyData\.length \/ spectrumBars\.length\)/, 'paint must not recalculate spectrum bin indexes');
 assert.match(source, /function updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'event timeline must accept scalar event values');
 assert.match(paint, /updateEventTimeline\(kick, snare, clap, tom, hihat, drop\)/, 'paint must publish clap to event timeline');
 assert.match(source, /lastAudioBpmSnapshotAt = -Infinity/, 'BPM storage heartbeat must be tracked separately');
