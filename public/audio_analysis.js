@@ -238,6 +238,11 @@ let diagnosticFrameCount = 0;
 let diagnosticLastAt = performance.now();
 let diagnosticLastPaintAt = 0;
 let detectorMode = 'balanced';
+const detectorConfigs = {
+  stable: { floor: 1.55, gain: 18 },
+  balanced: { floor: 1.35, gain: 22 },
+  precise: { floor: 1.15, gain: 27 }
+};
 const eventThresholds = { kick: 0.22, snare: 0.24, clap: 0.26, tom: 0.28, hihat: 0.25 };
 const detectorPanel = document.createElement('section');
 detectorPanel.style.cssText = 'border-top:1px solid var(--line);margin-top:16px;padding-top:14px';
@@ -431,6 +436,7 @@ Object.keys(audioProfile.mappings).forEach((signal) => {
   row.append(label, select, curve, min, max, smoothing, output); mappingGrid.append(row);
   mappingSettings[signal] = { curve, min, max, smoothing, output };
 });
+const mappingSignals = Object.keys(audioProfile.mappings);
 const mappingPresetBar = document.createElement('div');
 mappingPresetBar.style.cssText = 'display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)';
 mappingPresetBar.innerHTML = '<label class="muted">Mapping preset <select id="mappingPreset"><option value="beat">Beat reactive</option><option value="ambient">Ambient</option><option value="wall">LED wall basic</option><option value="minimal">Minimal</option></select></label>';
@@ -1183,7 +1189,8 @@ function publishAudioBpm(now, bpm, confidence) {
 }
 function applyMappings(now, signals) {
   const mapped = {};
-  Object.entries(audioProfile.mappings).forEach(([signal, target]) => {
+  mappingSignals.forEach((signal) => {
+    const target = audioProfile.mappings[signal];
     if (!target || target === 'None') return;
     const controls = mappingSettings[signal];
     const source = clamp01(signals[signal] || 0);
@@ -1546,7 +1553,7 @@ function paint(now) {
     midFluxFloor = Math.min(0.08, smooth(midFluxFloor, lowMidFlux, lowMidFlux > midFluxFloor * 1.4 ? 0.008 : 0.035));
     highFluxFloor = Math.min(0.08, smooth(highFluxFloor, highMidFlux, highMidFlux > highFluxFloor * 1.4 ? 0.008 : 0.035));
   }
-  const detectorConfig = { stable: { floor: 1.55, gain: 18 }, balanced: { floor: 1.35, gain: 22 }, precise: { floor: 1.15, gain: 27 } }[detectorMode] || { floor: 1.35, gain: 22 };
+  const detectorConfig = detectorConfigs[detectorMode] || detectorConfigs.balanced;
   const sensitivity = Number(paintControls.sensitivity?.value) / 100;
   const detectorGain = detectorConfig.gain * (0.9 + sensitivity * 0.9);
   const kickTransient = clamp01((subFlux - lowFluxFloor * detectorConfig.floor) * detectorGain);
@@ -1583,18 +1590,11 @@ function paint(now) {
   const rawHihat = clamp01(hihatTransient * 0.64 + highMidAttack * 0.14 + clamp01(high * 3.2) * onset * 0.26 - rawKick * 0.08) * (0.55 + hihatEvidence * 0.45) * peakGate;
    const eventNoiseFloor = Math.min(0.35, clamp01((lowFluxFloor + midFluxFloor + highFluxFloor) * 2.5));
    const eventSensitivity = Number(paintControls.sensitivity?.value) / 100;
-   const effectiveThresholds = {
-     kick: adaptiveEventThreshold(eventThresholds.kick, eventNoiseFloor, eventSensitivity),
-     snare: adaptiveEventThreshold(eventThresholds.snare, eventNoiseFloor, eventSensitivity),
-     clap: adaptiveEventThreshold(eventThresholds.clap, eventNoiseFloor, eventSensitivity),
-     tom: adaptiveEventThreshold(eventThresholds.tom, eventNoiseFloor, eventSensitivity),
-     hihat: adaptiveEventThreshold(eventThresholds.hihat, eventNoiseFloor, eventSensitivity)
-   };
-   const kick = applyEventThreshold(rawKick, effectiveThresholds.kick);
-   const snare = applyEventThreshold(rawSnare, effectiveThresholds.snare);
-   const clap = applyEventThreshold(rawClap, effectiveThresholds.clap);
-   const tom = applyEventThreshold(rawTom, effectiveThresholds.tom);
-   const hihat = applyEventThreshold(rawHihat, effectiveThresholds.hihat);
+   const kick = applyEventThreshold(rawKick, adaptiveEventThreshold(eventThresholds.kick, eventNoiseFloor, eventSensitivity));
+   const snare = applyEventThreshold(rawSnare, adaptiveEventThreshold(eventThresholds.snare, eventNoiseFloor, eventSensitivity));
+   const clap = applyEventThreshold(rawClap, adaptiveEventThreshold(eventThresholds.clap, eventNoiseFloor, eventSensitivity));
+   const tom = applyEventThreshold(rawTom, adaptiveEventThreshold(eventThresholds.tom, eventNoiseFloor, eventSensitivity));
+   const hihat = applyEventThreshold(rawHihat, adaptiveEventThreshold(eventThresholds.hihat, eventNoiseFloor, eventSensitivity));
   const eventConfidence = {
     kick: clamp01(kick * 0.62 + kickTone * 0.23 + kickTransient * 0.15),
     snare: clamp01(snare * 0.62 + snareTone * 0.23 + snareTransient * 0.15),

@@ -19,6 +19,9 @@ assert.match(source, /if \(ui\.lastWidth !== width\)/, 'signal bar writes must b
 assert.match(source, /const paintControls = \{/, 'paint controls must be cached outside the paint loop');
 assert.match(paint, /paintControls\.gate/, 'paint must use cached gate control');
 assert.match(paint, /paintControls\.sensitivity/, 'paint must use cached sensitivity control');
+assert.match(source, /const detectorConfigs = \{/, 'detector configurations must be allocated once');
+assert.match(source, /const mappingSignals = Object\.keys\(audioProfile\.mappings\)/, 'mapping signal list must be cached');
+assert.doesNotMatch(paint, /const effectiveThresholds = \{/, 'paint must not allocate threshold object per frame');
 
 const diagnosticsStart = source.indexOf('function updateDiagnostics(');
 const diagnosticsEnd = source.indexOf('function updateStableEventValue', diagnosticsStart);
