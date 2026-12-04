@@ -336,6 +336,7 @@ const batchMoveUpBtn = document.getElementById('batchMoveUpBtn');
 const batchMoveDownBtn = document.getElementById('batchMoveDownBtn');
 const batchAlbumSelect = document.getElementById('batchAlbumSelect');
 const batchAddToAlbumBtn = document.getElementById('batchAddToAlbumBtn');
+const batchWarmBtn = document.getElementById('batchWarmBtn');
 const editorResizeHandle = document.getElementById('editorResizeHandle');
 const editorWorkspace = document.querySelector('.editor-workspace');
 
@@ -1272,6 +1273,34 @@ function runBatchAlbumOperation() {
   renderAlbums();
   renderGallery();
   if (batchStatus) batchStatus.textContent = `${ids.length} added to album`;
+}
+
+async function runBatchPrewarmOperation() {
+  const ids = collectBatchIds(batchSelectedIds, library);
+  if (!ids.length) {
+    if (batchStatus) batchStatus.textContent = 'nothing selected';
+    return;
+  }
+  if (batchStatus) batchStatus.textContent = `Warming ${ids.length}...`;
+  let updated = 0;
+  for (const id of ids) {
+    try {
+      const payload = await postLibraryAction('/api/animations/prewarm-hint', {
+        id,
+        prewarm: { priority: 88, mode: 'idle-neighbor', samplePoints: 128, warmOnSelect: true, warmNeighbors: true }
+      });
+      const index = library.findIndex((entry) => entry.id === id);
+      if (index >= 0) {
+        library[index] = { ...library[index], prewarm: payload.item?.prewarm || library[index].prewarm };
+        libraryById.set(String(id), library[index]);
+        if (library[index].file) libraryByFile.set(String(library[index].file), library[index]);
+      }
+      updated += 1;
+    } catch (error) {
+      console.warn(`batch prewarm failed for ${id}`, error);
+    }
+  }
+  if (batchStatus) batchStatus.textContent = `${updated} prewarm hints saved`;
 }
 
 function initEditorSplitResize() {
@@ -2941,6 +2970,7 @@ batchRestoreBtn?.addEventListener('click', () => runBatchArchiveOperation(false)
 batchMoveUpBtn?.addEventListener('click', () => runBatchMoveOperation('up'));
 batchMoveDownBtn?.addEventListener('click', () => runBatchMoveOperation('down'));
 batchAddToAlbumBtn?.addEventListener('click', runBatchAlbumOperation);
+batchWarmBtn?.addEventListener('click', () => { runBatchPrewarmOperation().catch((error) => console.warn('Batch prewarm failed', error)); });
 document.querySelectorAll('[data-nav-href]').forEach((btn) => {
   btn.addEventListener('click', () => requestNavigation({ href: btn.dataset.navHref, mainReturnFast: btn.dataset.mainReturnFast === '1' }));
 });
