@@ -224,6 +224,7 @@ const searchInput = document.getElementById('searchInput');
 const filterRow = document.getElementById('filterRow');
 const reloadBtn = document.getElementById('reloadBtn');
 const galleryHealthNode = document.getElementById('galleryHealth');
+const gallerySortSelect = document.getElementById('gallerySortSelect');
 const bigCanvas = document.getElementById('bigPreview');
 const comparePreviewCanvas = document.getElementById('comparePreview');
 const comparePreviewRow = document.getElementById('comparePreviewRow');
@@ -340,6 +341,7 @@ let activeTab = 'gallery';
 let library = [];
 let selected = null;
 let compareItem = null;
+let gallerySortMode = 'order';
 const galleryPreviewMetrics = { frames: 0, startedAt: performance.now(), fps: 0, lastRenderMs: 0 };
 let activeFilters = new Set(['all']);
 let galleryCardDetails = true;
@@ -2402,7 +2404,12 @@ function populateEditorAnimationSelect() {
 }
 
 function renderGallery() {
-  const items = library.filter(matches);
+  const items = library.filter(matches).sort((a, b) => {
+    if (gallerySortMode === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+    if (gallerySortMode === 'engine') return String(a._galleryIndex?.profile?.engine || '').localeCompare(String(b._galleryIndex?.profile?.engine || '')) || Number(a.order || 0) - Number(b.order || 0);
+    if (gallerySortMode === 'quality') return String(a._galleryIndex?.profile?.quality || '').localeCompare(String(b._galleryIndex?.profile?.quality || '')) || Number(a.order || 0) - Number(b.order || 0);
+    return Number(a.order || 0) - Number(b.order || 0);
+  });
   populateEditorAnimationSelect();
   updateEditorCollectionLabel();
   setGalleryCardDetails(galleryCardDetails);
@@ -2581,6 +2588,10 @@ document.addEventListener('click', (event) => {
 librarySourceToggle?.addEventListener('click', () => setCollapsiblePanel(librarySourceToggle, librarySourcePanel, 'Source'));
 editorSourceToggle?.addEventListener('click', () => setCollapsiblePanel(editorSourceToggle, editorSourcePanel, 'Source'));
 searchInput.addEventListener('input', renderGallery);
+gallerySortSelect?.addEventListener('change', () => {
+  gallerySortMode = gallerySortSelect.value || 'order';
+  renderGallery();
+});
 searchInput.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     searchInput.value = '';

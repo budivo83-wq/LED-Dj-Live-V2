@@ -4,6 +4,13 @@ export function buildGalleryLibraryIndex(items = []) {
     const tagKeys = new Set(tags.map((tag) => normalizeKey(tag)));
     const source = String(item?.source || item?.file || "");
     const engine = tagKeys.has("gpu") ? "gpu" : tagKeys.has("cpu") ? "cpu" : "unknown";
+    const profile = Object.freeze({
+      engine,
+      tempo: tagKeys.has("ambient") ? "slow" : (tagKeys.has("beat") || tagKeys.has("bass") ? "fast" : "mid"),
+      reactivity: tagKeys.has("beat") || tagKeys.has("musical") ? "beat" : "free-run",
+      quality: tagKeys.has("draft") ? "draft" : (tagKeys.has("tested") || tagKeys.has("live-safe") ? "tested" : "unrated"),
+      cost: engine === "gpu" ? "low-output-cost" : (engine === "cpu" ? "cpu-cost" : "unknown")
+    });
     const searchText = [
       item?.file, item?.name, item?.description, item?.kind, item?.origin,
       ...tags, ...(Array.isArray(item?.params) ? item.params : [])
@@ -14,6 +21,7 @@ export function buildGalleryLibraryIndex(items = []) {
         searchText,
         tagKeys,
         engine,
+        profile,
         sourceKey: source.toLowerCase(),
         hasRender: typeof item?.mod?.render === "function"
       })
