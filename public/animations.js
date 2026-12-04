@@ -505,6 +505,10 @@ function resolvePreviewRender(mod) {
   return null;
 }
 
+function galleryThumbnailNeedsProbe(item) {
+  return !(item?.tags || []).some((tag) => String(tag).toLowerCase() === 'gpu');
+}
+
 function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
   if (!canvas) return false;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -543,8 +547,12 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
     return bestT;
   };
 
-  const drawT = pickVisibleThumbTime();
   const thumbnail = options?.thumbnail === true;
+  // Full preview frames must use the live timeline directly. The visibility
+  // probe is only useful for low-frequency thumbnails of gated legacy/user code.
+  const drawT = thumbnail && options?.probe !== false
+    ? pickVisibleThumbTime()
+    : (Number.isFinite(Number(t)) ? Number(t) : 1.25);
   const renderWidth = thumbnail ? Math.min(w, 144) : w;
   const renderHeight = thumbnail ? Math.max(1, Math.round(renderWidth * h / Math.max(1, w))) : h;
   const image = ctx.createImageData(renderWidth, renderHeight);
@@ -697,7 +705,7 @@ function pumpSelectorThumbQueue() {
   while (selectorThumbQueue.length && painted < 1 && performance.now() - started < 3) {
     const task = selectorThumbQueue.shift();
     if (task?.canvas?.isConnected && task.item?.mod) {
-      if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true })) {
+      if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(task.item) })) {
         storeGalleryThumbToCacheWithRuntime(task.canvas, task.item);
       }
       painted += 1;
@@ -746,7 +754,7 @@ function pumpGalleryThumbQueue(t = 1.25) {
   while (galleryThumbQueue.length && count < GALLERY_THUMB_BATCH && performance.now() - started < GALLERY_THUMB_BUDGET_MS) {
     const { canvas, mod, item } = galleryThumbQueue.shift();
     if (canvas?.isConnected && mod) {
-      if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true })) {
+      if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(item) })) {
         storeGalleryThumbToCacheWithRuntime(canvas, item);
       }
     }
