@@ -358,7 +358,9 @@ const galleryPreviewMetrics = {
   cpuThumbnailFrames: 0,
   moduleLoadsQueued: 0,
   moduleLoadsActive: 0,
-  moduleLoadPeak: 0
+  moduleLoadPeak: 0,
+  gpuWarmups: 0,
+  gpuWarmupFailures: 0
 };
 window.__ledGalleryPerf = galleryPreviewMetrics;
 let activeFilters = new Set(['all']);
@@ -981,6 +983,21 @@ async function ensureGalleryModule(item, options = {}) {
     item.loadError = String(error?.message || error || 'module load failed');
     return null;
   }
+}
+
+let galleryGpuWarmupCanvas = null;
+function warmGalleryGpuModule(mod) {
+  if (!mod?.gpu?.code || !mod?.gpu?.functionName) return false;
+  if (!galleryGpuWarmupCanvas) galleryGpuWarmupCanvas = document.createElement('canvas');
+  galleryGpuWarmupCanvas.width = 8;
+  galleryGpuWarmupCanvas.height = 8;
+  const warmed = renderShaderLayerCanvas(galleryGpuWarmupCanvas, mod.gpu, {
+    time: 0,
+    params: [0.5, 0.5, 0.5, 0.5]
+  });
+  if (warmed) galleryPreviewMetrics.gpuWarmups += 1;
+  else galleryPreviewMetrics.gpuWarmupFailures += 1;
+  return warmed;
 }
 
 
@@ -1850,7 +1867,9 @@ function idlePrewarmGalleryNeighbors(item) {
     targets.forEach((source, n) => {
       managedTimeout37CF(`gallery:module-prewarm-${n}`, () => {
         const neighbor = sorted.find((entry) => entry.source === source);
-        ensureGalleryModule(neighbor, { priority: 1 }).catch((error) => console.warn('Gallery module prewarm failed', source, error));
+        ensureGalleryModule(neighbor, { priority: 1 }).then((mod) => {
+          if (mod) warmGalleryGpuModule(mod);
+        }).catch((error) => console.warn('Gallery module prewarm failed', source, error));
       }, n * 90, { liveFactor: 2, hiddenFactor: 4, maxMs: 3000 });
     });
   };
