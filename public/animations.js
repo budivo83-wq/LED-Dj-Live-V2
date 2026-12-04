@@ -177,7 +177,7 @@ const GALLERY_THUMB_CHUNK_DELAY_MS = GALLERY_SHELL_VIEW ? 220 : 140;
 const GALLERY_THUMB_START_DELAY_MS = GALLERY_SHELL_VIEW ? 2200 : 900;
 const GALLERY_PREVIEW_FPS = GALLERY_SHELL_VIEW ? 5 : 8;
 const GALLERY_PREVIEW_FRAME_MS = 1000 / GALLERY_PREVIEW_FPS;
-const GALLERY_THUMB_CACHE_PREFIX = 'led-gallery-thumb-v37ed-sharp:'; // STEP22AB: force fresh thumbnails after STEP22X shader format fix.
+const GALLERY_THUMB_CACHE_PREFIX = 'led-gallery-thumb-v38-thumb-buffer:'; // Invalidate full-size thumbnail cache after switching to the bounded render buffer.
 const PERFORMANCE_THUMB_SESSION_PREFIX = 'led-thumb-v9-cpu-authoritative:item:'; // Regenerate after aligning thumbnails with the LED CPU render path.
 const GALLERY_RUNTIME_THUMB_RENDER = true; // thumbnails are still generated, but STEP22NW throttles them hard.
 const galleryThumbMemoryCache = new Map();
@@ -505,7 +505,7 @@ function resolvePreviewRender(mod) {
   return null;
 }
 
-function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5]) {
+function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
   if (!canvas) return false;
   const ctx = canvas.getContext('2d', { alpha: false });
   const w = canvas.width;
@@ -544,13 +544,16 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5]) {
   };
 
   const drawT = pickVisibleThumbTime();
-  const image = ctx.createImageData(w, h);
+  const thumbnail = options?.thumbnail === true;
+  const renderWidth = thumbnail ? Math.min(w, 144) : w;
+  const renderHeight = thumbnail ? Math.max(1, Math.round(renderWidth * h / Math.max(1, w))) : h;
+  const image = ctx.createImageData(renderWidth, renderHeight);
   let okPixels = 0;
   let totalLum = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const nx = x / Math.max(1, w - 1);
-      const ny = y / Math.max(1, h - 1);
+  for (let y = 0; y < renderHeight; y++) {
+    for (let x = 0; x < renderWidth; x++) {
+      const nx = x / Math.max(1, renderWidth - 1);
+      const ny = y / Math.max(1, renderHeight - 1);
       let rgb;
       try {
         rgb = colorToRgb(render(nx, ny, drawT, p));
@@ -566,11 +569,24 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5]) {
       const g = Math.max(0, Math.min(255, Number(rgb[1]) || 0));
       const b = Math.max(0, Math.min(255, Number(rgb[2]) || 0));
       totalLum += r * 0.2126 + g * 0.7152 + b * 0.0722;
-      const i = (y * w + x) * 4;
+      const i = (y * renderWidth + x) * 4;
       image.data[i] = r; image.data[i + 1] = g; image.data[i + 2] = b; image.data[i + 3] = 255;
     }
   }
-  ctx.putImageData(image, 0, 0);
+  if (thumbnail && (renderWidth !== w || renderHeight !== h)) {
+    const buffer = mod.__galleryThumbBuffer || document.createElement('canvas');
+    if (buffer.width !== renderWidth) buffer.width = renderWidth;
+    if (buffer.height !== renderHeight) buffer.height = renderHeight;
+    const bufferCtx = buffer.getContext('2d', { alpha: false });
+    if (!bufferCtx) return false;
+    bufferCtx.putImageData(image, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(buffer, 0, 0, w, h);
+    mod.__galleryThumbBuffer = buffer;
+  } else {
+    ctx.putImageData(image, 0, 0);
+  }
   if (okPixels > 0 && totalLum / Math.max(1, okPixels) < 1.2) {
     // Do not cache totally black gated frames as permanent thumbnails.
     return false;
@@ -681,7 +697,7 @@ function pumpSelectorThumbQueue() {
   while (selectorThumbQueue.length && painted < 1 && performance.now() - started < 3) {
     const task = selectorThumbQueue.shift();
     if (task?.canvas?.isConnected && task.item?.mod) {
-      if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58])) {
+      if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true })) {
         storeGalleryThumbToCacheWithRuntime(task.canvas, task.item);
       }
       painted += 1;
@@ -730,7 +746,7 @@ function pumpGalleryThumbQueue(t = 1.25) {
   while (galleryThumbQueue.length && count < GALLERY_THUMB_BATCH && performance.now() - started < GALLERY_THUMB_BUDGET_MS) {
     const { canvas, mod, item } = galleryThumbQueue.shift();
     if (canvas?.isConnected && mod) {
-      if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58])) {
+      if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true })) {
         storeGalleryThumbToCacheWithRuntime(canvas, item);
       }
     }
