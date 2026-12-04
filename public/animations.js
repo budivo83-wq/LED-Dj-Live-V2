@@ -2487,6 +2487,48 @@ function populateEditorAnimationSelect() {
   if (editorAnimPickerPanel && !editorAnimPickerPanel.hidden) renderEditorAnimPicker();
 }
 
+function bindGalleryGridEvents() {
+  if (!grid || grid.dataset.eventsBound === '1') return;
+  grid.dataset.eventsBound = '1';
+  grid.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    const card = target?.closest?.('.anim-card');
+    if (!card || !grid.contains(card)) return;
+    const id = card.dataset.id;
+    if (target.closest('.anim-card-batch-toggle')) {
+      toggleBatchSelection(id, Boolean(target.checked));
+      renderGallery();
+      return;
+    }
+    if (target.closest('.favorite-toggle')) {
+      toggleFavorite(id);
+      return;
+    }
+    if (target.closest('.gallery-save-copy')) {
+      saveSelectedFromGallery(id);
+      return;
+    }
+    if (target.closest('.gallery-prewarm-mark')) {
+      markSelectedForPrewarm(id, 88);
+      return;
+    }
+    if (target.closest('.album-remove-from-card')) {
+      removeAnimationFromAlbum(activeAlbumId, id);
+      return;
+    }
+    selectAnim(id);
+  });
+  grid.addEventListener('dragstart', (event) => {
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    const card = target?.closest?.('.anim-card');
+    if (!card || !grid.contains(card)) return;
+    albumDragAnimId = card.dataset.id;
+    event.dataTransfer?.setData('text/anim-id', albumDragAnimId);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
+  });
+  grid.addEventListener('dragend', () => { albumDragAnimId = null; });
+}
+
 function renderGallery() {
   const items = library.filter(matches).sort((a, b) => {
     if (gallerySortMode === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
@@ -2520,34 +2562,6 @@ function renderGallery() {
       span.className = `anim-tag${(['L1','L2'].includes(String(tag).toUpperCase()) && !hasLayer(item, String(tag).toLowerCase())) ? ' is-disabled' : ''}`;
       span.textContent = tag;
       tagWrap.appendChild(span);
-    });
-    btn.addEventListener('click', () => selectAnim(item.id));
-    btn.addEventListener('dragstart', (event) => {
-      albumDragAnimId = item.id;
-      event.dataTransfer?.setData('text/anim-id', item.id);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
-    });
-    btn.addEventListener('dragend', () => { albumDragAnimId = null; });
-    btn.querySelector('.anim-card-batch-toggle')?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      toggleBatchSelection(item.id, event.target.checked);
-      renderGallery();
-    });
-    btn.querySelector('.favorite-toggle')?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      toggleFavorite(item.id);
-    });
-    btn.querySelector('.gallery-save-copy')?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      saveSelectedFromGallery(item.id);
-    });
-    btn.querySelector('.gallery-prewarm-mark')?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      markSelectedForPrewarm(item.id, 88);
-    });
-    btn.querySelector('.album-remove-from-card')?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      removeAnimationFromAlbum(activeAlbumId, item.id);
     });
     grid.appendChild(btn);
     // STEP 13M: thumbnails are drawn lazily in chunks after the gallery layout is mounted.
@@ -2915,6 +2929,7 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 setPreviewRunning(!GALLERY_SHELL_VIEW);
+bindGalleryGridEvents();
 if (GALLERY_SHELL_VIEW) {
   managedTimeout37CF('gallery:shell-preview-start', () => setPreviewRunning(true), 900, { maxMs: 1600 });
 }
