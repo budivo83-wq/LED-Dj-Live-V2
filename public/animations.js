@@ -225,6 +225,11 @@ const searchInput = document.getElementById('searchInput');
 const filterRow = document.getElementById('filterRow');
 const reloadBtn = document.getElementById('reloadBtn');
 const galleryHealthNode = document.getElementById('galleryHealth');
+const galleryPerfFps = document.getElementById('galleryPerfFps');
+const galleryPerfRender = document.getElementById('galleryPerfRender');
+const galleryPerfBackend = document.getElementById('galleryPerfBackend');
+const galleryPerfFallbacks = document.getElementById('galleryPerfFallbacks');
+const galleryPerfLoads = document.getElementById('galleryPerfLoads');
 const gallerySortSelect = document.getElementById('gallerySortSelect');
 const bigCanvas = document.getElementById('bigPreview');
 const comparePreviewCanvas = document.getElementById('comparePreview');
@@ -408,6 +413,14 @@ function updateGalleryRuntimeStatusAfterRender(item) {
   if (typeof item.mod.render !== 'function') return setGalleryRuntimeStatus(item, 'compile-error');
   if (item.mod.gpu && item.mod.__galleryGpuFallback) return setGalleryRuntimeStatus(item, 'fallback');
   setGalleryRuntimeStatus(item, 'ready');
+}
+
+function updateGalleryPerfPanel() {
+  if (galleryPerfFps) galleryPerfFps.textContent = galleryPreviewMetrics.fps ? `${galleryPreviewMetrics.fps.toFixed(1)}` : '—';
+  if (galleryPerfRender) galleryPerfRender.textContent = galleryPreviewMetrics.lastRenderMs ? `${galleryPreviewMetrics.lastRenderMs.toFixed(1)} ms` : '—';
+  if (galleryPerfBackend) galleryPerfBackend.textContent = galleryPreviewMetrics.backend || '—';
+  if (galleryPerfFallbacks) galleryPerfFallbacks.textContent = String(galleryPreviewMetrics.gpuFailures || 0);
+  if (galleryPerfLoads) galleryPerfLoads.textContent = `${galleryPreviewMetrics.moduleLoadsActive || 0}/${galleryPreviewMetrics.moduleLoadsQueued || 0}`;
 }
 
 function indexLibraryItems(items) {
@@ -2873,6 +2886,7 @@ function animate(now = performance.now()) {
       if (previewRunnerStatus && previewRunning) {
         previewRunnerStatus.textContent = `isolated · ${galleryPreviewMetrics.fps.toFixed(1)} FPS · ${galleryPreviewMetrics.lastRenderMs.toFixed(1)} ms · ${galleryPreviewMetrics.backend} · output safe`;
       }
+      updateGalleryPerfPanel();
     }
   } else {
     drawFallback(bigCtx, bigCanvas.width, bigCanvas.height, t);

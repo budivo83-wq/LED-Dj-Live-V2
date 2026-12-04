@@ -35,6 +35,8 @@
 .anim-card { position: relative; }
 .anim-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 178px 220px; }
 .selector-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 288px 176px; }
+.gallery-perf-panel { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.62); font-size: 10px; }
+.gallery-perf-panel strong { color: rgba(255,255,255,.95); font-variant-numeric: tabular-nums; }
 .thumb-badge[data-runtime-status="ready"] { color: #8dffb0; border-color: rgba(91, 255, 142, .35); }
 .thumb-badge[data-runtime-status="fallback"] { color: #ffd27a; border-color: rgba(255, 189, 79, .45); }
 .thumb-badge[data-runtime-status="compile-error"],
