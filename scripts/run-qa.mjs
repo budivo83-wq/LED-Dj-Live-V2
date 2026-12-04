@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const GROUPS = {
   core: [
     'check',
+    'check:gpu-gallery-sync',
     'check:layers',
     'audit:imports',
     'test:contracts',

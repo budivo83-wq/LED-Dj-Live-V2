@@ -25,6 +25,8 @@
     "test:pixel-preview-browser": "node scripts/test-pixel-preview-edge.mjs",
     "test:preview-fps-browser": "node scripts/test-preview-fps-edge.mjs",
     "test:animation-library-health": "node scripts/test-animation-library-health.mjs",
+    "sync:gpu-gallery": "node scripts/sync-gpu-animation-library.mjs",
+    "check:gpu-gallery-sync": "node scripts/sync-gpu-animation-library.mjs --check",
     "test:gallery-library-index": "node scripts/test-gallery-library-index.mjs",
     "test:animation-webgl-edge": "node scripts/test-animation-webgl-edge.mjs",
     "test:preview-budget-pressure-contract": "node scripts/test-preview-budget-pressure-contract.mjs",

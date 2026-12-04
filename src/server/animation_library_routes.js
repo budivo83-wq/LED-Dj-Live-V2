@@ -199,6 +199,50 @@ function buildFallbackLibrary(publicDir) {
   };
 }
 
+function discoverGpuAnimationFiles(publicDir) {
+  const dir = path.join(publicDir || path.join(process.cwd(), "public"), "l1_anims");
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+      .map((entry) => entry.name)
+      .filter((file) => {
+        const source = fs.readFileSync(path.join(dir, file), "utf8");
+        return /export\s+const\s+gpu\s*=/.test(source) && /export\s+function\s+render\s*\(/.test(source);
+      })
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+}
+
+function mergeDiscoveredGpuAnimations(items, publicDir) {
+  const discovered = discoverGpuAnimationFiles(publicDir);
+  if (!discovered.length) return items;
+  const discoveredSet = new Set(discovered);
+  const merged = items.filter((item) => {
+    if (item.origin !== "builtin") return true;
+    if (!String(item.source || "").startsWith("l1_anims/")) return true;
+    return discoveredSet.has(item.file);
+  });
+  const existingFiles = new Set(merged.map((item) => item.file));
+  for (const [index, file] of discovered.entries()) {
+    if (existingFiles.has(file)) continue;
+    merged.push(normalizeItem({
+      id: `builtin:${file.replace(/\.js$/i, "")}`,
+      name: toTitle(file),
+      file,
+      source: `l1_anims/${file}`,
+      kind: "module",
+      origin: "builtin",
+      enabledFor: ["l1", "l2"],
+      tags: ["builtin", "shader", "gpu", "l1", "l2"],
+      order: index,
+      readonly: true
+    }, index));
+  }
+  return merged;
+}
+
 function sortItems(items) {
   return [...items].sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name));
 }
@@ -233,7 +277,10 @@ function readLibrary({ publicDir, libraryFile }) {
   } catch {
     return buildFallbackLibrary(publicDir);
   }
-  const items = Array.isArray(raw?.items) ? raw.items.map(normalizeItem) : [];
+  const items = mergeDiscoveredGpuAnimations(
+    Array.isArray(raw?.items) ? raw.items.map(normalizeItem) : [],
+    publicDir
+  );
   return {
     version: Math.max(2, Number(raw?.version || 2)),
     schema: String(raw?.schema || "animation-library-v2"),
