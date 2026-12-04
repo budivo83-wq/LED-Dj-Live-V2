@@ -345,7 +345,19 @@ let libraryByFile = new Map();
 let selected = null;
 let compareItem = null;
 let gallerySortMode = 'order';
-const galleryPreviewMetrics = { frames: 0, startedAt: performance.now(), fps: 0, lastRenderMs: 0 };
+const galleryPreviewMetrics = {
+  frames: 0,
+  startedAt: performance.now(),
+  fps: 0,
+  lastRenderMs: 0,
+  backend: 'unknown',
+  gpuFrames: 0,
+  cpuFrames: 0,
+  gpuFailures: 0,
+  gpuThumbnailFrames: 0,
+  cpuThumbnailFrames: 0
+};
+window.__ledGalleryPerf = galleryPreviewMetrics;
 let activeFilters = new Set(['all']);
 let galleryCardDetails = true;
 let gallerySearchRenderTimer = 0;
@@ -609,6 +621,9 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
       params: p
     });
     if (gpuRendered) {
+      galleryPreviewMetrics.backend = 'webgl';
+      if (thumbnail) galleryPreviewMetrics.gpuThumbnailFrames += 1;
+      else galleryPreviewMetrics.gpuFrames += 1;
       if (gpuTarget !== canvas) {
         ctx.imageSmoothingEnabled = true;
         if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'medium';
@@ -616,7 +631,11 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
       }
       return true;
     }
+    galleryPreviewMetrics.gpuFailures += 1;
   }
+  galleryPreviewMetrics.backend = 'cpu';
+  if (thumbnail) galleryPreviewMetrics.cpuThumbnailFrames += 1;
+  else galleryPreviewMetrics.cpuFrames += 1;
   const image = reusablePreviewImageData(ctx, renderWidth, renderHeight);
   let okPixels = 0;
   let totalLum = 0;
@@ -2682,7 +2701,7 @@ function animate(now = performance.now()) {
       galleryPreviewMetrics.frames = 0;
       galleryPreviewMetrics.startedAt = now;
       if (previewRunnerStatus && previewRunning) {
-        previewRunnerStatus.textContent = `isolated · ${galleryPreviewMetrics.fps.toFixed(1)} FPS · ${galleryPreviewMetrics.lastRenderMs.toFixed(1)} ms · output safe`;
+        previewRunnerStatus.textContent = `isolated · ${galleryPreviewMetrics.fps.toFixed(1)} FPS · ${galleryPreviewMetrics.lastRenderMs.toFixed(1)} ms · ${galleryPreviewMetrics.backend} · output safe`;
       }
     }
   } else {
