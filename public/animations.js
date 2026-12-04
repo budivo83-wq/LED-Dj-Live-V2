@@ -346,6 +346,7 @@ let gallerySortMode = 'order';
 const galleryPreviewMetrics = { frames: 0, startedAt: performance.now(), fps: 0, lastRenderMs: 0 };
 let activeFilters = new Set(['all']);
 let galleryCardDetails = true;
+let gallerySearchRenderTimer = 0;
 let startedAt = performance.now();
 let raf = 0;
 let editorBlobUrl = null;
@@ -1842,6 +1843,14 @@ function toggleFilter(key) {
   renderGallery();
 }
 
+function scheduleGallerySearchRender() {
+  if (gallerySearchRenderTimer) clearManagedTimer37CF(gallerySearchRenderTimer);
+  gallerySearchRenderTimer = managedTimeout37CF('gallery:search-render', () => {
+    gallerySearchRenderTimer = 0;
+    renderGallery();
+  }, 90, { maxMs: 500 });
+}
+
 function setGalleryCardDetails(enabled) {
   galleryCardDetails = Boolean(enabled);
   document.body?.classList.toggle('gallery-details-on', galleryCardDetails);
@@ -2662,13 +2671,17 @@ document.addEventListener('click', (event) => {
 
 librarySourceToggle?.addEventListener('click', () => setCollapsiblePanel(librarySourceToggle, librarySourcePanel, 'Source'));
 editorSourceToggle?.addEventListener('click', () => setCollapsiblePanel(editorSourceToggle, editorSourcePanel, 'Source'));
-searchInput.addEventListener('input', renderGallery);
+searchInput.addEventListener('input', scheduleGallerySearchRender);
 gallerySortSelect?.addEventListener('change', () => {
   gallerySortMode = gallerySortSelect.value || 'order';
   renderGallery();
 });
 searchInput.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
+    if (gallerySearchRenderTimer) {
+      clearManagedTimer37CF(gallerySearchRenderTimer);
+      gallerySearchRenderTimer = 0;
+    }
     searchInput.value = '';
     renderGallery();
   }
