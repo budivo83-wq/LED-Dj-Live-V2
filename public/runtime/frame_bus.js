@@ -62,10 +62,10 @@ function cloneFrameIfRequested(frame, cloneFrame) {
   return cloneFrame ? new Uint8Array(frame) : frame;
 }
 
-function makePacket(input = {}) {
+function makePacket(input = {}, frameIdOverride = null) {
   const frame = input.frame instanceof Uint8Array ? input.frame : null;
   return Object.freeze({
-    frameId: Number.isFinite(input.frameId) ? input.frameId : 0,
+    frameId: Number.isFinite(frameIdOverride) ? frameIdOverride : (Number.isFinite(input.frameId) ? input.frameId : 0),
     timestamp: Number.isFinite(input.timestamp) ? input.timestamp : performanceNowSafe(),
     wallClock: Number.isFinite(input.wallClock) ? input.wallClock : Date.now(),
     stateVersion: Number.isFinite(input.stateVersion) ? input.stateVersion : 0,
@@ -302,21 +302,7 @@ export function createFrameBus(options = {}) {
 
       const nextFrameId = Math.max(latestFrameId + 1, requestedFrameId);
       latestFrameId = nextFrameId;
-      latestPacket = makePacket({
-        frameId: nextFrameId,
-        frame: input.frame,
-        timestamp: input.timestamp,
-        wallClock: input.wallClock,
-        stateVersion: input.stateVersion,
-        width: input.width,
-        height: input.height,
-        renderMs: input.renderMs,
-        source: input.source,
-        producer: input.producer,
-        colorOrder: input.colorOrder,
-        format: input.format,
-        meta: input.meta
-      });
+      latestPacket = makePacket(input, nextFrameId);
       publishCount += 1;
       lastPublishAt = latestPacket.timestamp;
       lastPublishWallClock = latestPacket.wallClock;

@@ -349,7 +349,10 @@ mappingPanel.style.marginTop = '12px';
 mappingPanel.innerHTML = '<h2>Mapping editor <span>analysis → Generator</span></h2><div class="mapping-grid"></div><p class="muted">Změny mapování platí ihned. Do generátoru se přenášejí při zapnutém Audio mapping preview. Save profile uloží nastavení pro příští spuštění.</p>';
 document.querySelector('.main')?.append(mappingPanel);
 const mappingGrid = mappingPanel.querySelector('.mapping-grid');
-let audioBridgeEnabled = false;
+// Audio analysis is intended to drive the visual preview when this page is
+// open. The checkbox remains the explicit opt-out; it does not arm hardware
+// output.
+let audioBridgeEnabled = true;
 let audioBridgeMaxOutput = 0.85;
 let testPulseUntil = 0;
 const audioBridgeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null;
@@ -358,6 +361,7 @@ bridgePanel.style.cssText = 'margin-top:12px;padding-top:10px;border-top:1px sol
 bridgePanel.innerHTML = '<label class="check"><input type="checkbox" id="audioBridgeEnabled"> Audio mapping preview</label><div class="control"><div><span>Preview output limiter</span><output id="audioBridgeMaxOutputValue">85%</output></div><input id="audioBridgeMaxOutput" type="range" min="10" max="100" value="85"></div><button id="audioBridgeTest">Test mapping pulse</button><p class="muted">Posílá mapované hodnoty do Generatoru. LED výstup zůstává pod jeho vlastní kontrolou.</p>';
 mappingPanel.append(bridgePanel);
 const audioBridgeToggle = bridgePanel.querySelector('#audioBridgeEnabled');
+audioBridgeToggle.checked = audioBridgeEnabled;
 const audioBridgeMaxOutputNode = bridgePanel.querySelector('#audioBridgeMaxOutput');
 const audioBridgeMaxOutputValue = bridgePanel.querySelector('#audioBridgeMaxOutputValue');
 audioBridgeMaxOutputNode.addEventListener('input', () => {
@@ -1251,7 +1255,7 @@ let lastAudioBpmAt = -Infinity;
 let lastAudioBpmSnapshotAt = -Infinity;
 let lastAudioBridgeEnabled = null;
 let lastAudioBridgePreset = null;
-function publishAudioBridge(now, mapped, force = false, analysis = {}) {
+function publishAudioBridge(now, mapped, force = false, analysis = {}, signals = {}) {
   const mappingPreset = mappingPresetNode?.value || 'beat';
   const stateChanged = audioBridgeEnabled !== lastAudioBridgeEnabled || mappingPreset !== lastAudioBridgePreset;
   // Keep active modulation responsive; idle links only need a slow status heartbeat.
@@ -1262,7 +1266,17 @@ function publishAudioBridge(now, mapped, force = false, analysis = {}) {
   lastAudioBridgePreset = mappingPreset;
   const bpm = Number(analysis.bpm ?? globalThis.leddjAudioAnalysisState?.bpm ?? 0);
   const bpmConfidence = Number(analysis.tempoConfidence ?? globalThis.leddjAudioAnalysisState?.tempoConfidence ?? 0);
-  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: audioBridgeEnabled, at: Date.now(), mappingPreset, bpm, bpmConfidence, values: audioBridgeEnabled ? mapped : {} };
+  const canonical = {
+    bass: clamp01(signals.low ?? signals.sub),
+    mid: clamp01(signals.mid),
+    treble: clamp01(signals.high ?? signals.highMid),
+    energy: clamp01(signals.energy),
+    beatPulse: clamp01(signals.beatPulse ?? signals.kick ?? signals.pulse),
+    onset: clamp01(signals.onset)
+  };
+  const payload = { type: 'audio-analysis-bridge', version: 1, enabled: audioBridgeEnabled, at: Date.now(), mappingPreset, bpm, bpmConfidence, values: audioBridgeEnabled ? { ...mapped, ...canonical } : {} };
+  try { window.opener?.postMessage(payload, '*'); } catch {}
+  try { if (window.parent && window.parent !== window) window.parent.postMessage(payload, '*'); } catch {}
   try { audioBridgeChannel?.postMessage(payload); } catch {}
   if (force || stateChanged || now - lastAudioBridgeSnapshotAt >= 560) {
     lastAudioBridgeSnapshotAt = now;
@@ -1309,7 +1323,7 @@ function applyMappings(now, signals, analysis = {}) {
     if (isAudioUiVisible() && controls?.output) controls.output.textContent = value.toFixed(2);
   });
   window.leddjMappedAudioState = Object.freeze({ timestamp: now, ...mapped });
-  publishAudioBridge(now, mapped, false, analysis);
+  publishAudioBridge(now, mapped, false, analysis, signals);
   return mapped;
 }
 
@@ -1755,7 +1769,16 @@ function paint(now) {
 
   const bpm = beatPeriodMs ? Math.round(60000 / beatPeriodMs * 10) / 10 : 0;
   publishAudioBpm(now, bpm, tempoConfidence);
-  applyMappings(now, signalState, { bpm, tempoConfidence });
+  applyMappings(now, {
+    ...signalState,
+    sub,
+    low,
+    mid,
+    highMid,
+    high,
+    onset,
+    beatPulse: beatCandidate
+  }, { bpm, tempoConfidence });
   const analysisConfidence = clamp01((onset * 0.45) + (kick * 0.2) + (snare * 0.2) + (audible ? 0.15 : 0));
   updateDiagnostics(now, rmsDb, analysisConfidence, performance.now() - analysisStartedAt);
   recordAnalysisSample(now, { bpm, kick, snare, clap, tom, hihat, drop, rawKick, rawSnare, rawClap, rawTom, rawHihat });

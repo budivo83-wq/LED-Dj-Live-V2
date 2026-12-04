@@ -1,5 +1,6 @@
 import { createFixedClock } from "./core/fixed_clock.js";
 import { createSessionBitmapCache } from "./core/session_bitmap_cache.js";
+import { audioReactiveParams, getAudioReactiveState } from "./runtime/audio_reactive_state.js";
 
 export function createLayerRuntime(deps) {
   const {
@@ -58,16 +59,24 @@ export function createLayerRuntime(deps) {
   // time and compute coords as scalars.
   const renderHotCache = new WeakMap();
 
-  function getLayerHotState(layerState) {
+  function getLayerHotState(layerState, layerModules = null) {
     const renderT = frameRenderTime == null ? tRef() : frameRenderTime;
     const params = layerState?.params;
+    const audioState = getAudioReactiveState();
     const previous = renderHotCache.get(layerState);
-    if (previous && previous.t === renderT && previous.params === params) return previous;
+    if (previous && previous.t === renderT && previous.params === params && previous.modules === layerModules && previous.audioState === audioState) return previous;
     const next = {
       t: renderT,
       params,
+      modules: layerModules,
+      audioState,
       layerT: layerTime(layerState),
       normParams: normalizedParams(params),
+      audioParams: audioReactiveParams(
+        layerModules?.anim?.name || layerModules?.anim?.meta?.name || layerModules?.anim?.id || layerState?.animationId,
+        normalizedParams(params),
+        audioState
+      ),
       invWidth: frameWidth > 1 ? 1 / (frameWidth - 1) : 0,
       invHeight: frameHeight > 1 ? 1 / (frameHeight - 1) : 0,
       mirrorX: Boolean(layerState.mirrorX),
@@ -221,8 +230,8 @@ export function createLayerRuntime(deps) {
       return fallbackColor(x, y);
     }
     try {
-      const hot = getLayerHotState(layerState);
-      const rendered = layerModules.anim.render(layerCoordX(layerState, x, hot), layerCoordY(layerState, y, hot), hot.layerT, hot.normParams);
+      const hot = getLayerHotState(layerState, layerModules);
+      const rendered = layerModules.anim.render(layerCoordX(layerState, x, hot), layerCoordY(layerState, y, hot), hot.layerT, hot.audioParams);
       // STEP37DY: newer musical shaders can return direct RGB arrays. The old
       // path always forced Number(rendered), so RGB shaders became NaN/black or
       // looked like broken scale in selectors/output. Keep scalar shaders on the
@@ -355,7 +364,7 @@ export function createLayerRuntime(deps) {
       renderShaderLayerCanvas(previewCanvas, modules[layer].anim.gpu, {
         time: layerTime(state[layer]),
         beat: getBeatPosition(),
-        params: normalizedParams(state[layer].params),
+        params: audioReactiveParams(modules[layer].anim.name || modules[layer].anim.meta?.name || modules[layer].anim.id || state[layer].animationId, normalizedParams(state[layer].params), getAudioReactiveState()),
         paletteFile: state[layer].paletteFile,
         flip: state[layer].reverse,
         mirrorX: state[layer].mirrorX,

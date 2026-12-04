@@ -52,6 +52,7 @@ const DISABLE_SHADER_PREWARM = RUNTIME_PROFILE.disableShaderPrewarm === true || 
 import { startFpsMeter } from "./topbar.js";
 import { createLedRenderer, createShaderSceneRenderer, getGpuShaderStats, gpuSceneBankId, renderShaderLayerCanvas, warmupLayerPreviewShaders } from "./gpu_renderer.js?v=20261125-banked-scene-prewarm";
 import { createFixedClock } from "./core/fixed_clock.js";
+import { setAudioReactiveSnapshot } from "./runtime/audio_reactive_state.js";
 import {
   BLEND_GROUPS,
   BLEND_MODES,
@@ -1229,9 +1230,15 @@ function bindPerformanceAudioBpm() {
     const at = Number(payload.at);
     const age = Date.now() - at;
     if (!Number.isFinite(at) || age > 1500 || age < -500) return;
+    if (payload?.type === "audio-analysis-bridge") setAudioReactiveSnapshot(payload);
     bpmEngine?.setAudioBpm?.(payload.bpm, payload.bpmConfidence);
   };
   try {
+    window.addEventListener('message', (event) => accept(event.data));
+    window.addEventListener('storage', (event) => {
+      if (event.key !== 'leddj.audioAnalysis.bridge.v1' || !event.newValue) return;
+      try { accept(JSON.parse(event.newValue)); } catch {}
+    });
     if (typeof BroadcastChannel === "function") {
       audioBpmChannel = new BroadcastChannel("leddj-audio-analysis-v1");
       audioBpmChannel.addEventListener("message", (event) => accept(event.data));

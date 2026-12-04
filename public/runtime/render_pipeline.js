@@ -98,6 +98,19 @@ export function createRenderPipeline(deps) {
   let cpuFrameBufferPool = [null, null];
   let cpuFrameBufferSize = 0;
   let cpuFrameBufferIndex = 0;
+  // Reuse the tiny per-pixel scratch vectors across frames. The render loop is
+  // single-threaded, so keeping these buffers in the pipeline closure is safe
+  // and avoids creating several thousand short-lived array objects per second.
+  const cpuColorScratch = {
+    blended: [0, 0, 0],
+    fx1: [0, 0, 0],
+    fx2: [0, 0, 0],
+    masterFx1: [0, 0, 0],
+    masterFx2: [0, 0, 0],
+    layer1: [0, 0, 0],
+    layer2: [0, 0, 0],
+    corrected: [0, 0, 0]
+  };
   let latestComposedFrame = null;
   let latestComposedFrameSize = 0;
   let previewFrameInvalidated = true;
@@ -817,7 +830,8 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
           // this window doubles the hot-path work and is especially costly
           // during fades. A stale packet still falls through to local render.
           acceptedAuthoritativeFrame = !shellLiveMonitorOnly
-            || packetAgeMs <= Math.max(100, previewFrameMs * 3);
+            || (packetAgeMs <= Math.max(100, previewFrameMs * 3)
+              && shouldRefreshPreviewFrame?.() !== true);
           schedulerDebugState.previewClockSource = String(packet.source || "output-authority");
           schedulerDebugState.previewOutputFrameId = Number(packet.frameId || 0);
           schedulerDebugState.previewOutputFrameAgeMs = Math.round(packetAgeMs);
@@ -1104,7 +1118,6 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     // STEP37AC: dimensions are already required by the composition loop;
     // reuse them for buffer sizing instead of reading the viewport twice.
     const frame = acquireCpuFrameBuffer(W, H);
-    frame.fill(0);
     const fx1 = state.fx1 || NO_FX_STATE;
     const fx2 = state.fx2 || NO_FX_STATE;
     const fxMaster = state.fxMaster || NO_FX_STATE;
@@ -1113,14 +1126,16 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const fx2Active = isFxActive(fx2);
     const fxMasterActive = isFxActive(fxMaster);
     const fxMaster2Active = isFxActive(fxMaster2);
-    const blendedColor = [0, 0, 0];
-    const fx1Color = [0, 0, 0];
-    const fx2Color = [0, 0, 0];
-    const masterFx1Color = [0, 0, 0];
-    const masterFx2Color = [0, 0, 0];
-    const layer1Color = [0, 0, 0];
-    const layer2Color = [0, 0, 0];
-    const correctedColor = [0, 0, 0];
+    const {
+      blended: blendedColor,
+      fx1: fx1Color,
+      fx2: fx2Color,
+      masterFx1: masterFx1Color,
+      masterFx2: masterFx2Color,
+      layer1: layer1Color,
+      layer2: layer2Color,
+      corrected: correctedColor
+    } = cpuColorScratch;
     // STEP22GC: always compose the master frame while the global engine is ON.
     // The previous condition used isOutputEnabled(), which became tied to the
     // live transport gate during the Serial/ArtNet cleanup. Result: layer cards
@@ -1162,6 +1177,10 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
           frame[offset + 2] = color[2] | 0;
         }
       }
+    } else {
+      // When the engine is disabled no pixel is written by the composition
+      // loop, so explicitly clear the reused buffer for the black frame.
+      frame.fill(0);
     }
     return { frame, renderMs: Math.max(0, performance.now() - renderStartedAt) };
   }

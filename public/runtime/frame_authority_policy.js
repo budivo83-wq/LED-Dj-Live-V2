@@ -30,19 +30,15 @@ function normalizeByteLength(frame) {
   return frame instanceof Uint8Array ? frame.byteLength : 0;
 }
 
-function expectedByteLength(dimensions) {
-  const width = Math.max(0, Math.round(Number(dimensions?.width || 0)));
-  const height = Math.max(0, Math.round(Number(dimensions?.height || 0)));
-  return Math.max(0, width * height * 3);
-}
-
 export function evaluateFramePublishPolicy(input = {}) {
   const source = normalizeSource(input.source);
   const dimensions = input.dimensions || {};
   const width = Math.max(0, Math.round(Number(dimensions.width || 0)));
   const height = Math.max(0, Math.round(Number(dimensions.height || 0)));
   const actualBytes = normalizeByteLength(input.frame);
-  const expectedBytes = expectedByteLength({ width, height });
+  // Width and height are normalized above already; avoid rebuilding a
+  // temporary dimensions object for every accepted authoritative frame.
+  const expectedBytes = Math.max(0, width * height * 3);
 
   if (!source) {
     return Object.freeze({

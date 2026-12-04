@@ -1,4 +1,5 @@
 const EMPTY_MANUAL_PALETTE = Object.freeze({ enabled: false, count: 0, colors: new Float32Array(9) });
+import { audioReactiveMaster, audioReactiveParams, getAudioReactiveState } from "./audio_reactive_state.js";
 const normalizedParamsCache = new WeakMap();
 
 function cachedNormalizedParams(params, normalize) {
@@ -94,7 +95,7 @@ export function createGpuSceneCandidateRuntime(deps, options = {}) {
     time,
     beat,
     cross: state.cross,
-    master: state.master,
+    master: state.master * audioReactiveMaster(getAudioReactiveState()),
     gamma: settings.gamma,
     brightnessLimit,
     blendMode: state.blendMode,
@@ -160,7 +161,7 @@ function gpuLayerScene(layerKey, crossMix, forceFullMix, transition, deps) {
   const layerState = state[layerKey];
   return {
     gpu: modules[layerKey].anim.gpu,
-    params: cachedNormalizedParams(layerState.params, normalizedParams),
+    params: audioReactiveParams(modules[layerKey].anim.name || modules[layerKey].anim.meta?.name || layerState.animFile, cachedNormalizedParams(layerState.params, normalizedParams), getAudioReactiveState()),
     // GPU rendering must use the live render tick. layerTime() is also used
     // by the CPU compositor and may contain a cached frame timestamp.
     time: layerState.beatSync ? Math.floor(time) : time,
@@ -188,7 +189,7 @@ function gpuLayerTransitionScene(layerKey, deps) {
 
   return {
     gpu: transition.modules.anim.gpu,
-    params: cachedNormalizedParams(transition.state.params, normalizedParams),
+    params: audioReactiveParams(transition.modules.anim.name || transition.modules.anim.meta?.name || transition.state.animFile, cachedNormalizedParams(transition.state.params, normalizedParams), getAudioReactiveState()),
     time: transition.state.beatSync ? Math.floor(time) : time,
     paletteFile: transition.state.paletteFile,
     manualPalette: manualPalette(transition.state.manualPalette),

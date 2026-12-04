@@ -1,6 +1,6 @@
 import { getRuntimeFrameBus } from "./frame_bus.js";
 import { FRAME_AUTHORITY_POLICY_VERSION, FRAME_POLICY_DECISIONS, evaluateFramePublishPolicy } from "./frame_authority_policy.js";
-import { expectedFrameByteLength, isValidFrameBytes, normalizeFrameDimensions, normalizeFrameSource } from "./frame_contract.js";
+import { normalizeFrameDimensions, normalizeFrameSource } from "./frame_contract.js";
 
 // Frame Authority — STEP 8M
 //
@@ -180,13 +180,13 @@ function cloneProducerStats(stats) {
   return Object.freeze({ ...stats });
 }
 
-function makeMeta(options = {}, dimensions, frame, producerStats) {
+function makeMeta(options = {}, dimensions, frame, producerStats, policy = options.policy) {
   return {
     ...(options.meta && typeof options.meta === "object" ? options.meta : {}),
     authorityVersion: FRAME_AUTHORITY_VERSION,
     policyVersion: FRAME_AUTHORITY_POLICY_VERSION,
-    policyDecision: options.policy?.decision || "unknown",
-    policyReason: options.policy?.reason || "unknown",
+    policyDecision: policy?.decision || "unknown",
+    policyReason: policy?.reason || "unknown",
     producer: normalizeFrameSource(options.source),
     producerPublishCount: producerStats?.publishCount || 0,
     outputEnabled: Boolean(options.outputEnabled),
@@ -197,7 +197,10 @@ function makeMeta(options = {}, dimensions, frame, producerStats) {
     outputMode: typeof options.outputMode === "string" ? options.outputMode : "unknown",
     targetFps: Number.isFinite(options.targetFps) ? options.targetFps : null,
     byteLength: frame?.byteLength || 0,
-    expectedByteLength: expectedFrameByteLength(dimensions)
+    // `dimensions` has already passed normalizeFrameDimensions() in
+    // publishFrame(); avoid normalizing the same pair a second time for every
+    // authoritative frame.
+    expectedByteLength: Math.max(0, dimensions.width * dimensions.height * 3)
   };
 }
 
@@ -308,8 +311,8 @@ export function createFrameAuthority(options = {}) {
     return producerStats.get(producer);
   }
 
-  function publishFrame(input = {}) {
-    const source = normalizeFrameSource(input.source, FRAME_PRODUCERS.UNKNOWN);
+  function publishFrame(input = {}, fallbackSource = FRAME_PRODUCERS.UNKNOWN) {
+    const source = normalizeFrameSource(input.source, fallbackSource);
     const dimensions = normalizeFrameDimensions(input.dimensions || { width: input.width, height: input.height });
     const sourceFrame = input.frame instanceof Uint8Array ? input.frame : null;
     const stats = getMutableProducerStats(source);
@@ -338,17 +341,6 @@ export function createFrameAuthority(options = {}) {
       return null;
     }
 
-    if (!isValidFrameBytes(sourceFrame, dimensions)) {
-      const reason = `invalid frame from ${source}: ${sourceFrame?.byteLength || 0}/${expectedFrameByteLength(dimensions)} bytes`;
-      rejectedCount += 1;
-      lastRejectReason = reason;
-      lastProducer = source;
-      stats.rejectedCount += 1;
-      stats.lastRejectReason = reason;
-      console.warn("Frame authority rejected frame", reason);
-      return null;
-    }
-
     policyAllowCount += 1;
     const renderMs = Number(input.renderMs) || 0;
     // STEP22NS: when live output is ON, the hot path is browser frame -> WS ->
@@ -359,7 +351,7 @@ export function createFrameAuthority(options = {}) {
       || source === FRAME_PRODUCERS.OUTPUT_OWNED_RENDER
       || source === FRAME_PRODUCERS.RENDER_PIPELINE && Boolean(input.meta?.outputEnabled);
     const stableFrame = liveOutputActive ? sourceFrame : cloneBytes(sourceFrame);
-    const meta = makeMeta({ ...input, policy, zeroCopyLiveOutput: liveOutputActive }, dimensions, stableFrame, stats);
+    const meta = makeMeta(input, dimensions, stableFrame, stats, policy);
     const packet = frameBus.publishFrame({
       frame: stableFrame,
       width: dimensions.width,
@@ -421,10 +413,7 @@ export function createFrameAuthority(options = {}) {
     // calling the raw publishFrame implementation from render_pipeline. Keep
     // this wrapper inside Frame Authority to avoid the startup/import fragility
     // that broke STEP 8F's external commit-boundary experiment.
-    return publishFrame({
-      ...input,
-      source: normalizeFrameSource(input.source || FRAME_PRODUCERS.RENDER_PIPELINE, FRAME_PRODUCERS.RENDER_PIPELINE)
-    });
+    return publishFrame(input, FRAME_PRODUCERS.RENDER_PIPELINE);
   }
 
   function getLatestFrame(options = {}) {

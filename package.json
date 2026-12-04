@@ -113,6 +113,7 @@
     "test:audio-fixture": "node scripts/test-audio-fixture-contract.mjs",
     "test:audio-fixture-signal": "node scripts/test-audio-fixture-signal-contract.mjs",
     "test:audio-suite": "node scripts/test-audio-suite.mjs",
+    "test:audio-reactive-state": "node scripts/test-audio-reactive-state.mjs",
     "test:audio-browser": "node scripts/test-audio-browser-edge.mjs",
     "test:transition-contract": "node scripts/test-transition-contract.mjs",
     "test:generator-preview-dialog": "node scripts/test-generator-preview-dialog.mjs",

@@ -253,7 +253,8 @@ export function createOutputPipeline(deps) {
       frameId: Number(packet.frameId || 0),
       source: String(packet.source || "--"),
       timestamp: Number(packet.timestamp || 0),
-      enqueuedAt: getNow()
+      enqueuedAt: getNow(),
+      frame: queuedFrame
     };
     queuedAt = queuedMeta.enqueuedAt;
     arm();
@@ -320,6 +321,8 @@ export function createOutputPipeline(deps) {
     }
     if (!isEnabled()) {
       queuedFrame = null;
+      queuedMeta = null;
+      queuedAt = 0;
       metrics.dropped += 1;
       metrics.droppedDisabled += 1;
       windowDropped += 1;
@@ -338,6 +341,7 @@ export function createOutputPipeline(deps) {
     updateLiveMetrics();
     const frame = queuedFrame;
     const frameMeta = queuedMeta || null;
+    const packet = frameMeta || { frame };
     const enqueuedAt = queuedAt;
     queuedFrame = null;
     queuedMeta = null;
@@ -345,7 +349,7 @@ export function createOutputPipeline(deps) {
 
     const startedAt = getNow();
     try {
-      sendPacket({ ...frameMeta, frame });
+      sendPacket(packet);
       const finishedAt = getNow();
       const sendMs = Math.max(0, finishedAt - startedAt);
       const latencyMs = Math.max(0, finishedAt - enqueuedAt);
