@@ -498,11 +498,26 @@ function colorToRgb(color) {
   return [0, 0, 0];
 }
 
+const previewRenderCache = new WeakMap();
+const previewImageCache = new WeakMap();
+
 function resolvePreviewRender(mod) {
-  if (typeof mod?.render === 'function') return mod.render.bind(mod);
-  if (typeof mod?.default?.render === 'function') return mod.default.render.bind(mod.default);
-  if (typeof mod?.default === 'function') return mod.default.bind(mod);
-  return null;
+  if (!mod || (typeof mod !== 'object' && typeof mod !== 'function')) return null;
+  if (previewRenderCache.has(mod)) return previewRenderCache.get(mod);
+  let render = null;
+  if (typeof mod.render === 'function') render = mod.render.bind(mod);
+  else if (typeof mod.default?.render === 'function') render = mod.default.render.bind(mod.default);
+  else if (typeof mod.default === 'function') render = mod.default.bind(mod);
+  previewRenderCache.set(mod, render);
+  return render;
+}
+
+function reusablePreviewImageData(ctx, width, height) {
+  const cached = previewImageCache.get(ctx);
+  if (cached?.width === width && cached?.height === height && cached.image) return cached.image;
+  const image = ctx.createImageData(width, height);
+  previewImageCache.set(ctx, { width, height, image });
+  return image;
 }
 
 function galleryThumbnailNeedsProbe(item) {
@@ -555,7 +570,7 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
     : (Number.isFinite(Number(t)) ? Number(t) : 1.25);
   const renderWidth = thumbnail ? Math.min(w, 144) : w;
   const renderHeight = thumbnail ? Math.max(1, Math.round(renderWidth * h / Math.max(1, w))) : h;
-  const image = ctx.createImageData(renderWidth, renderHeight);
+  const image = reusablePreviewImageData(ctx, renderWidth, renderHeight);
   let okPixels = 0;
   let totalLum = 0;
   for (let y = 0; y < renderHeight; y++) {
