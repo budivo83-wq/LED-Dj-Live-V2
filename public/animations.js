@@ -1829,7 +1829,16 @@ async function loadLibrary(options = {}) {
   renderFilterChips();
   renderAlbums();
   renderGallery();
-  const keepSelection = options.keepSelection || selected?.id;
+  let galleryDraftId = '';
+  try {
+    const query = new URLSearchParams(location.search || '');
+    if (query.get('galleryDraft') === '1') {
+      const draft = JSON.parse(localStorage.getItem('leddj.generator.galleryDraft.v1') || 'null');
+      galleryDraftId = String(draft?.id || '');
+      if (galleryDraftId) statusText.textContent += ' · Generator draft selected';
+    }
+  } catch {}
+  const keepSelection = options.keepSelection || galleryDraftId || selected?.id;
   if (keepSelection && library.some((item) => item.id === keepSelection)) selectAnim(keepSelection);
   else if (library[0]) selectAnim(library[0].id);
 }

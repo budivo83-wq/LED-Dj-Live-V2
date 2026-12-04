@@ -200,6 +200,12 @@ function acceptGalleryGeneratorDraft(payload) {
   if (!payload || payload.version !== 1 || !payload.source) return;
   try { window.__ledGeneratorGalleryDraft = payload; } catch {}
   try { localStorage.setItem('leddj.generator.galleryDraft.v1', JSON.stringify(payload)); } catch {}
+  try {
+    const nameNode = document.getElementById('generatorGalleryDraftName');
+    const metaNode = document.getElementById('generatorGalleryDraftMeta');
+    if (nameNode) nameNode.textContent = String(payload.name || payload.source);
+    if (metaNode) metaNode.textContent = `${payload.source} · ${(payload.tags || []).slice(0, 4).join(', ') || 'no tags'} · preview only`;
+  } catch {}
   if (typeof log === 'function') log(`Gallery draft ready: ${payload.name || payload.source}`);
 }
 window.addEventListener('message', (event) => {
@@ -209,6 +215,10 @@ window.addEventListener('storage', (event) => {
   if (event.key !== 'leddj.generator.galleryDraft.v1' || !event.newValue) return;
   try { acceptGalleryGeneratorDraft(JSON.parse(event.newValue)); } catch {}
 });
+try {
+  const savedGalleryDraft = JSON.parse(localStorage.getItem('leddj.generator.galleryDraft.v1') || 'null');
+  if (savedGalleryDraft) acceptGalleryGeneratorDraft(savedGalleryDraft);
+} catch {}
 function applyAudioAnalysisPreview(livePatch, now) {
   if (!isAudioBridgeFresh(audioAnalysisBridgeState)) return livePatch;
   const values = audioAnalysisBridgeState.values || {};
@@ -2251,6 +2261,14 @@ function setupGeneratorShellControls() {
   $('generatorDeletePreset')?.addEventListener('click', deleteSelectedPreset);
   $('generatorOpenSettings')?.addEventListener('click', () => { location.href = 'settings.html'; });
   $('generatorOpenMapping')?.addEventListener('click', () => { location.href = 'mapping.html'; });
+  $('generatorGalleryDraftOpen')?.addEventListener('click', () => { location.href = 'animations.html?galleryDraft=1'; });
+  $('generatorGalleryDraftDismiss')?.addEventListener('click', () => {
+    try { localStorage.removeItem('leddj.generator.galleryDraft.v1'); } catch {}
+    const nameNode = $('generatorGalleryDraftName');
+    const metaNode = $('generatorGalleryDraftMeta');
+    if (nameNode) nameNode.textContent = 'none';
+    if (metaNode) metaNode.textContent = 'No gallery item received.';
+  });
 }
 
 function setupGeneratorMonitorControls() {

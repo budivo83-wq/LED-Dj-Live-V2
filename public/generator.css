@@ -1357,3 +1357,16 @@ body.generator-preview-expanded .generator-preview-expand { background: rgba(255
   .generator-node-stage-strip,
   .generator-node-actions-v2 { grid-template-columns: 1fr; }
 }
+.generator-gallery-draft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(120, 220, 255, .22);
+  background: rgba(15, 40, 56, .28);
+}
+.generator-gallery-draft span,
+.generator-gallery-draft small { display: block; opacity: .7; font-size: 10px; }
+.generator-gallery-draft strong { display: block; }
