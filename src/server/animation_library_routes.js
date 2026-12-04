@@ -138,6 +138,7 @@ function normalizeGallery(value) {
       savable: raw.savable !== false,
       favoriteable: raw.favoriteable !== false,
       thumbnail: String(raw.thumbnail || "runtime").trim().slice(0, 48) || "runtime",
+      cacheKey: String(raw.cacheKey || "").trim().slice(0, 64),
       albumIds: Array.isArray(raw.albumIds)
       ? freezeUniqueList(raw.albumIds.map((id) => String(id || "").trim()).filter(Boolean), 32)
       : []

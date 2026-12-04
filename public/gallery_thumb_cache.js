@@ -1,6 +1,8 @@
 export function galleryThumbKey(item, cachePrefix) {
   if (!item) return "";
-  return `${cachePrefix}${item.id || item.file || item.name || "unknown"}`;
+  const identity = item.id || item.file || item.name || "unknown";
+  const revision = String(item.gallery?.cacheKey || item.cacheKey || "").trim();
+  return `${cachePrefix}${identity}${revision ? `:${revision}` : ""}`;
 }
 
 export function galleryCandidateThumbKeys(item) {

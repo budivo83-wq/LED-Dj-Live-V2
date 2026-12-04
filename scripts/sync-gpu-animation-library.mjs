@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,11 @@ function jsFiles(folder) {
 function isGpuShader(file) {
   const source = fs.readFileSync(path.join(publicDir, "l1_anims", file), "utf8");
   return /export\s+const\s+gpu\s*=/.test(source) && /export\s+function\s+render\s*\(/.test(source);
+}
+
+function shaderCacheKey(file) {
+  const source = fs.readFileSync(path.join(publicDir, "l1_anims", file));
+  return `gpu-${crypto.createHash("sha1").update(source).digest("hex").slice(0, 12)}`;
 }
 
 function readExistingLibrary() {
@@ -51,7 +57,7 @@ function normalizeGpuItem(file, existing, order) {
     layerOrder: { l1: order, l2: order },
     readonly: true,
     archived: false,
-    gallery: { ...(existing?.gallery || {}), thumbnail: "runtime" }
+    gallery: { ...(existing?.gallery || {}), thumbnail: "runtime", cacheKey: shaderCacheKey(file) }
   };
 }
 
