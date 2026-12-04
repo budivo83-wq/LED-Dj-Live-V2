@@ -82,12 +82,16 @@ export function drawGalleryThumbFromCache(canvas, item, options) {
     cachePrefix,
     sessionPrefix,
     runtimeThumbRender,
-    thumbMemoryCache
+    thumbMemoryCache,
+    persistentThumbCache = true
   } = options;
   const key = galleryThumbKey(item, cachePrefix);
   if (!canvas || !key) return false;
   if (drawGalleryThumbFromPerformanceCache(canvas, item, sessionPrefix)) return true;
-  const cached = thumbMemoryCache.get(key) || sessionStorage.getItem(key);
+  let cached = thumbMemoryCache.get(key) || sessionStorage.getItem(key);
+  if (!cached && persistentThumbCache) {
+    try { cached = localStorage.getItem(key); } catch {}
+  }
   if (!cached) {
     drawGalleryFallbackThumb(canvas, runtimeThumbRender ? "render queued" : "boot cache");
     return false;
@@ -107,13 +111,16 @@ export function drawGalleryThumbFromCache(canvas, item, options) {
 }
 
 export function storeGalleryThumbToCache(canvas, item, options) {
-  const { cachePrefix, thumbMemoryCache } = options;
+  const { cachePrefix, thumbMemoryCache, persistentThumbCache = true } = options;
   const key = galleryThumbKey(item, cachePrefix);
   if (!canvas || !key) return;
   try {
     const value = canvas.toDataURL("image/webp", 0.86);
     thumbMemoryCache.set(key, value);
     sessionStorage.setItem(key, value);
+    if (persistentThumbCache) {
+      try { localStorage.setItem(key, value); } catch {}
+    }
   } catch {
     // Ignore storage quota/canvas failures; thumbnail can be redrawn if needed.
   }

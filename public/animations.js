@@ -70,6 +70,11 @@ import {
   collectMovableBatchItems,
   sortBatchItemsForMove
 } from './batch_utils.js';
+import {
+  buildGalleryLibraryIndex,
+  buildGalleryHealth,
+  galleryItemMatches
+} from './gallery_library_index.js';
 
 
 // STEP 37BF: all gallery top navigation is routed through the shell when embedded.
@@ -189,14 +194,16 @@ function drawGalleryThumbFromCacheWithRuntime(canvas, item) {
     cachePrefix: GALLERY_THUMB_CACHE_PREFIX,
     sessionPrefix: PERFORMANCE_THUMB_SESSION_PREFIX,
     runtimeThumbRender: GALLERY_RUNTIME_THUMB_RENDER,
-    thumbMemoryCache: galleryThumbMemoryCache
+    thumbMemoryCache: galleryThumbMemoryCache,
+    persistentThumbCache: true
   });
 }
 
 function storeGalleryThumbToCacheWithRuntime(canvas, item) {
   return storeGalleryThumbToCache(canvas, item, {
     cachePrefix: GALLERY_THUMB_CACHE_PREFIX,
-    thumbMemoryCache: galleryThumbMemoryCache
+    thumbMemoryCache: galleryThumbMemoryCache,
+    persistentThumbCache: true
   });
 }
 
@@ -214,8 +221,15 @@ const metaParams = document.getElementById('metaParams');
 const searchInput = document.getElementById('searchInput');
 const filterRow = document.getElementById('filterRow');
 const reloadBtn = document.getElementById('reloadBtn');
+const galleryHealthNode = document.getElementById('galleryHealth');
 const bigCanvas = document.getElementById('bigPreview');
+const comparePreviewCanvas = document.getElementById('comparePreview');
+const comparePreviewRow = document.getElementById('comparePreviewRow');
+const comparePreviewLabel = document.getElementById('comparePreviewLabel');
+const comparePreviewStatus = document.getElementById('comparePreviewStatus');
 const runSelectedPreviewBtn = document.getElementById('runSelectedPreviewBtn');
+const comparePreviewBtn = document.getElementById('comparePreviewBtn');
+const sendToGeneratorBtn = document.getElementById('sendToGeneratorBtn');
 const previewRunnerStatus = document.getElementById('previewRunnerStatus');
 const bigCtx = bigCanvas.getContext('2d', { alpha: false });
 const speedInput = document.getElementById('speedInput');
@@ -320,6 +334,7 @@ let activeTab = 'gallery';
 
 let library = [];
 let selected = null;
+let compareItem = null;
 let activeFilters = new Set(['all']);
 let galleryCardDetails = true;
 let startedAt = performance.now();
@@ -369,7 +384,12 @@ const DEFAULT_ALBUMS = [
   { id: 'all', name: 'All animations', system: true, ids: [] },
   { id: 'favorites', name: 'Favorites', system: true, ids: [] },
   { id: CUSTOM_ALBUM_ID, name: 'Custom', system: true, ids: [] },
-  { id: 'user', name: 'User imports', system: true, smart: 'user', ids: [] }
+  { id: 'user', name: 'User imports', system: true, smart: 'user', ids: [] },
+  { id: 'live-safe', name: 'Live-safe', system: true, smart: 'live-safe', ids: [] },
+  { id: 'gpu', name: 'GPU shaders', system: true, smart: 'gpu', ids: [] },
+  { id: 'cpu', name: 'CPU modules', system: true, smart: 'cpu', ids: [] },
+  { id: 'beat', name: 'Beat reactive', system: true, smart: 'beat', ids: [] },
+  { id: 'ambient', name: 'Ambient', system: true, smart: 'ambient', ids: [] }
 ];
 
 function notifyAnimationLibraryChanged(reason = 'library-update', detail = {}) {
@@ -564,6 +584,53 @@ function setPreviewRunning(next) {
   }
 }
 
+function updateCompareUi() {
+  const active = Boolean(compareItem?.mod);
+  if (comparePreviewRow) comparePreviewRow.hidden = !active;
+  if (comparePreviewLabel) comparePreviewLabel.textContent = active ? `A: ${compareItem.name} · B: ${selected?.name || '—'}` : 'A/B';
+  if (comparePreviewStatus) comparePreviewStatus.textContent = active
+    ? 'A/B isolated · output safe'
+    : 'comparison isolated / output safe';
+  if (comparePreviewBtn) comparePreviewBtn.textContent = active ? 'Clear A/B' : (selected ? 'Set A / Compare' : 'Set A');
+}
+
+async function toggleGalleryCompare() {
+  if (!selected) return;
+  if (compareItem?.id === selected.id) {
+    compareItem = null;
+    updateCompareUi();
+    return;
+  }
+  if (!compareItem) {
+    compareItem = selected;
+    updateCompareUi();
+    if (comparePreviewStatus) comparePreviewStatus.textContent = `A set: ${selected.name} · select B`;
+    return;
+  }
+  await ensureGalleryModule(compareItem);
+  await ensureGalleryModule(selected);
+  updateCompareUi();
+}
+
+async function sendSelectedToGenerator() {
+  if (!selected) return;
+  await ensureGalleryModule(selected);
+  const draft = {
+    version: 1,
+    id: selected.id,
+    name: selected.name,
+    source: selected.source,
+    tags: selected.tags || [],
+    params: selected.params || selected.mod?.meta?.params || [],
+    origin: selected.origin || 'gallery',
+    at: Date.now()
+  };
+  try { localStorage.setItem('leddj.generator.galleryDraft.v1', JSON.stringify(draft)); } catch {}
+  try { window.parent?.postMessage({ type: 'led-gallery-generator-draft', detail: draft }, '*'); } catch {}
+  if (assignStatus) assignStatus.textContent = `Generator draft ready · ${selected.name}`;
+  if (sendToGeneratorBtn) sendToGeneratorBtn.textContent = 'Draft sent';
+}
+
 
 function cancelSelectorThumbQueue() {
   if (selectorThumbQueueTimer) {
@@ -665,14 +732,24 @@ function scheduleGalleryThumbPump(t = 1.25) {
 function queueGalleryThumbnails(t = 1.25) {
   cancelGalleryThumbQueue();
   if (!GALLERY_RUNTIME_THUMB_RENDER) return;
-  galleryThumbQueue = Array.from(grid.querySelectorAll('.anim-card')).map((card) => {
-    const item = library.find((entry) => entry.id === card.dataset.id);
-    return { canvas: card.querySelector('canvas'), mod: item?.mod || null, item };
-  }).filter((entry) => entry.canvas && entry.mod && resolvePreviewRender(entry.mod));
   galleryThumbQueueTimer = managedTimeout37CF('gallery:thumb-start-delay', () => {
     galleryThumbQueueTimer = 0;
     scheduleGalleryThumbPump(t);
   }, GALLERY_THUMB_START_DELAY_MS, { maxMs: 2200 });
+  const cards = Array.from(grid.querySelectorAll('.anim-card'));
+  // Manifest-first startup: only hydrate the first viewport-sized batch. The
+  // selected item is hydrated separately; off-screen cards stay metadata-only
+  // until they become relevant.
+  cards.slice(0, 12).forEach((card) => {
+    const item = library.find((entry) => entry.id === card.dataset.id);
+    const canvas = card.querySelector('canvas');
+    if (!item || !canvas) return;
+    ensureGalleryModule(item).then((mod) => {
+      if (!mod || !card.isConnected || !resolvePreviewRender(mod)) return;
+      galleryThumbQueue.push({ canvas, mod, item });
+      if (!galleryThumbQueueTimer && !galleryThumbQueueRaf) scheduleGalleryThumbPump(t);
+    });
+  });
 }
 
 function redrawGalleryThumbnails(t) {
@@ -711,6 +788,31 @@ async function loadManifestItems() {
       readonly: true
     }))
   };
+}
+
+const galleryModulePromises = new Map();
+async function ensureGalleryModule(item) {
+  if (!item || item.mod) return item?.mod || null;
+  const source = String(item.source || '').trim();
+  if (!source) return null;
+  if (!galleryModulePromises.has(source)) {
+    galleryModulePromises.set(source, loader.loadModule(source).catch((error) => {
+      galleryModulePromises.delete(source);
+      throw error;
+    }));
+  }
+  try {
+    const mod = await galleryModulePromises.get(source);
+    item.mod = mod;
+    item._galleryIndex = {
+      ...(item._galleryIndex || {}),
+      hasRender: typeof mod?.render === 'function'
+    };
+    return mod;
+  } catch (error) {
+    item.loadError = String(error?.message || error || 'module load failed');
+    return null;
+  }
 }
 
 
@@ -1673,30 +1775,35 @@ async function loadLibrary(options = {}) {
   statusText.textContent = 'Loading…';
   grid.innerHTML = '';
   const manifest = await loadManifestItems();
-  library = [];
+  const manifestItems = [];
   for (const item of manifest.items) {
     const source = item.source || `l1_anims/${item.file}`;
-    const mod = await loader.loadModule(source);
     const manifestTags = Array.isArray(item.tags) ? item.tags : [];
-    const autoTags = tagsFor(item.file || source, mod);
+    const autoTags = tagsFor(item.file || source, null);
     const tags = [...new Set([...manifestTags, ...autoTags, ...(item.enabledFor || []).map((x) => String(x).toUpperCase()), item.archived ? 'Archived' : ''].filter(Boolean))];
-    library.push({
+    manifestItems.push({
       ...item,
       id: item.id || item.file || source,
       file: item.file || source.split('/').pop(),
       source,
-      name: item.name || mod?.meta?.name || prettyName(item.file || source),
-      description: item.description || mod?.meta?.description || '',
-      params: Array.isArray(item.params) && item.params.length ? item.params : (Array.isArray(mod?.meta?.params) ? mod.meta.params : []),
-      mod,
+      name: item.name || prettyName(item.file || source),
+      description: item.description || '',
+      params: Array.isArray(item.params) ? item.params : [],
       tags,
       layerOrder: item.layerOrder || {}
     });
   }
+  library = buildGalleryLibraryIndex(manifestItems);
   batchSelectedIds = new Set([...batchSelectedIds].filter((id) => library.some((item) => item.id === id)));
   updateBatchStatus();
   count.textContent = String(library.length);
-  statusText.textContent = `${library.length} loaded · ${manifest.source}`;
+  const health = buildGalleryHealth(library);
+  window.__ledGalleryHealth = health;
+  statusText.textContent = `${library.length} loaded · ${manifest.source} · ${health.gpu} GPU / ${health.cpu} CPU`;
+  if (galleryHealthNode) {
+    galleryHealthNode.textContent = `health ${health.score}% · ${health.metadataGaps} metadata gaps`;
+    galleryHealthNode.title = `${health.loaded}/${health.total} modules loaded on demand · ${health.archived} archived`;
+  }
   renderFilterChips();
   renderAlbums();
   renderGallery();
@@ -1706,16 +1813,12 @@ async function loadLibrary(options = {}) {
 }
 
 function matches(item) {
-  const q = searchInput.value.trim().toLowerCase();
-  const itemTagKeys = new Set((item.tags || []).map(filterKey));
-  const text = `${item.file} ${item.name} ${item.description || ''} ${item.kind || ''} ${item.origin || ''} ${(item.tags || []).join(' ')} ${(item.params || []).join(' ')}`.toLowerCase();
   const activeAlbum = albums.find((album) => album.id === activeAlbumId);
-  if (activeAlbum && !albumContainsItem(activeAlbum, item)) return false;
-  if (q && !text.includes(q)) return false;
-  const filters = [...activeFilters].filter((key) => key && key !== 'all');
-  if (!filters.length) return !item.archived;
-  if (item.archived && !filters.includes('archived')) return false;
-  return filters.every((filter) => filter === 'archived' ? item.archived : itemTagKeys.has(filter));
+  return galleryItemMatches(item, {
+    query: searchInput.value,
+    filters: [...activeFilters].map(filterKey),
+    albumContains: (entry) => !activeAlbum || albumContainsItem(activeAlbum, entry)
+  });
 }
 
 
@@ -1895,6 +1998,10 @@ function loadAlbumDraft() {
   } catch {
     albums = cloneDefaultAlbums();
   }
+  const existingIds = new Set(albums.map((album) => album.id));
+  for (const systemAlbum of DEFAULT_ALBUMS) {
+    if (!existingIds.has(systemAlbum.id)) albums.push({ ...systemAlbum, ids: [] });
+  }
   if (!albums.some((album) => album.id === CUSTOM_ALBUM_ID)) {
     const userIndex = albums.findIndex((album) => album.id === 'user');
     albums.splice(userIndex >= 0 ? userIndex : albums.length, 0, { id: CUSTOM_ALBUM_ID, name: 'Custom', system: true, ids: [] });
@@ -2047,9 +2154,7 @@ function renderAlbums() {
   for (const album of albums) {
     const count = album.id === 'all'
       ? library.filter((item) => !item.archived).length
-      : album.smart === 'user'
-        ? library.filter((item) => item.origin === 'user' || String(item.source || '').includes('user_anims/')).length
-        : (album.ids || []).filter((id) => library.some((item) => item.id === id)).length;
+      : library.filter((item) => albumContainsItem(album, item)).length;
     const card = document.createElement('div');
     card.className = `album-card${activeAlbumId === album.id ? ' is-active' : ''}${album.smart ? ' is-smart' : ''}`;
     card.dataset.albumId = album.id;
@@ -2310,7 +2415,7 @@ function syncSelectedGalleryCard() {
   card?.classList.add('is-selected');
 }
 
-function selectAnim(id) {
+async function selectAnim(id) {
   selected = library.find((item) => item.id === id) || null;
   if (!selected) return;
   selectedName.textContent = selected.file.replace(/\.js$/i, '').slice(0, 12).toUpperCase();
@@ -2326,6 +2431,17 @@ function selectAnim(id) {
   fillMetadataForm(selected);
   syncParamLabels(selected);
   syncAssignButtons();
+  const selectedAtStart = selected;
+  await ensureGalleryModule(selectedAtStart);
+  if (selected !== selectedAtStart) return;
+  if (!selectedAtStart.description && selectedAtStart.mod?.meta?.description) {
+    selectedAtStart.description = selectedAtStart.mod.meta.description;
+    metaDescription.textContent = selectedAtStart.description;
+  }
+  if ((!selectedAtStart.params || !selectedAtStart.params.length) && Array.isArray(selectedAtStart.mod?.meta?.params)) {
+    selectedAtStart.params = selectedAtStart.mod.meta.params;
+    syncParamLabels(selectedAtStart);
+  }
   managedRaf37CF(() => {
     if (selected?.mod) drawPreview(bigCanvas, selected.mod, 1.25, [Number(params[0].value), Number(params[1].value), Number(params[2].value), Number(params[2].value)]);
   }, 'gallery:selected-preview-draw');
@@ -2333,6 +2449,7 @@ function selectAnim(id) {
     setPreviewRunning(true);
     idlePrewarmGalleryNeighbors(selected);
   }
+  updateCompareUi();
   syncSelectedGalleryCard();
 }
 
@@ -2356,6 +2473,9 @@ function animate(now = performance.now()) {
   if (selected?.mod) {
     if (previewRunning) {
       drawPreview(bigCanvas, selected.mod, t, p);
+    }
+    if (compareItem?.mod && comparePreviewCanvas) {
+      drawPreview(comparePreviewCanvas, compareItem.mod, t, p);
     }
     if (selected.id === '__editor_preview') drawPreview(editorPreviewCanvas, selected.mod, t, p);
   } else {
@@ -2420,6 +2540,8 @@ resetMetadataBtn?.addEventListener('click', () => fillMetadataForm(selected));
 duplicateAnimBtn?.addEventListener('click', duplicateSelected);
 archiveAnimBtn?.addEventListener('click', setSelectedArchived);
 runSelectedPreviewBtn?.addEventListener('click', () => setPreviewRunning(!previewRunning));
+comparePreviewBtn?.addEventListener('click', () => { toggleGalleryCompare().catch((error) => console.warn('Gallery compare failed', error)); });
+sendToGeneratorBtn?.addEventListener('click', () => { sendSelectedToGenerator().catch((error) => console.warn('Gallery generator handoff failed', error)); });
 thumbMotionToggle?.addEventListener('click', () => setThumbnailMotion(!thumbnailMotionEnabled));
 cardDetailsToggle?.addEventListener('click', () => setGalleryCardDetails(!galleryCardDetails));
 selectorLayerSelect?.addEventListener('change', () => { selectorLayer = selectorLayerSelect.value || 'l1'; selectorDraftItems = []; selectorDraftDirty = false; renderSelectorManager({ reload: true }); });

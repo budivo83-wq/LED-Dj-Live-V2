@@ -579,3 +579,13 @@ body.editor-mode .editor-picker-field {
 body.animations-page #galleryGrid .anim-card.is-compact-card .anim-card-actions {
   display: none;
 }
+.compare-preview-row {
+  display: grid;
+  gap: .45rem;
+  margin-top: .65rem;
+  padding-top: .65rem;
+  border-top: 1px solid rgba(255,255,255,.1);
+}
+
+.compare-preview-row[hidden] { display: none; }
+.compare-preview-row canvas { width: 100%; max-height: 180px; display: block; }

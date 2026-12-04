@@ -127,6 +127,7 @@ Animation Library je rozbalovací vstup do více galerií. Prostor Albums bude s
             <button id="cardDetailsToggle" class="mini-toggle card-details-toggle" type="button" aria-pressed="true">Details ON</button>
             <button id="selectorViewBtn" class="selector-open-btn" type="button">Selector grid</button>
             <div id="statusText" class="status-pill">Loading…</div>
+            <div id="galleryHealth" class="status-pill" title="Library health">health: —</div>
           </div>
         </div>
         <div id="librarySourcePanel" class="library-source-panel" hidden>
@@ -288,7 +289,13 @@ Tady uvidíš položky 1:1 jako v layer selectoru. Pořadí měníš přetažen�
 
         <div class="preview-runner-row">
           <button id="runSelectedPreviewBtn" class="assign-btn is-enabled" type="button">▶ Run animation preview</button>
+          <button id="comparePreviewBtn" class="assign-btn subtle" type="button">Set A / Compare</button>
+          <button id="sendToGeneratorBtn" class="assign-btn subtle" type="button">Open in Generator</button>
           <span id="previewRunnerStatus" class="preview-runner-status">isolated / output safe</span>
+        </div>
+        <div id="comparePreviewRow" class="compare-preview-row" hidden>
+          <div><small id="comparePreviewLabel">A/B</small><canvas id="comparePreview" width="480" height="180" aria-label="A/B comparison preview"></canvas></div>
+          <span id="comparePreviewStatus" class="preview-runner-status">comparison isolated / output safe</span>
         </div>
 
         <div class="preview-controls">

@@ -196,6 +196,19 @@ window.addEventListener('storage', (event) => {
   if (event.key !== 'leddj.audioAnalysis.bridge.v1' || !event.newValue) return;
   try { acceptAudioAnalysisBridge(JSON.parse(event.newValue)); } catch {}
 });
+function acceptGalleryGeneratorDraft(payload) {
+  if (!payload || payload.version !== 1 || !payload.source) return;
+  try { window.__ledGeneratorGalleryDraft = payload; } catch {}
+  try { localStorage.setItem('leddj.generator.galleryDraft.v1', JSON.stringify(payload)); } catch {}
+  if (typeof log === 'function') log(`Gallery draft ready: ${payload.name || payload.source}`);
+}
+window.addEventListener('message', (event) => {
+  if (event.data?.type === 'led-gallery-generator-draft') acceptGalleryGeneratorDraft(event.data.detail);
+});
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'leddj.generator.galleryDraft.v1' || !event.newValue) return;
+  try { acceptGalleryGeneratorDraft(JSON.parse(event.newValue)); } catch {}
+});
 function applyAudioAnalysisPreview(livePatch, now) {
   if (!isAudioBridgeFresh(audioAnalysisBridgeState)) return livePatch;
   const values = audioAnalysisBridgeState.values || {};
