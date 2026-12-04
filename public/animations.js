@@ -334,6 +334,8 @@ const batchArchiveBtn = document.getElementById('batchArchiveBtn');
 const batchRestoreBtn = document.getElementById('batchRestoreBtn');
 const batchMoveUpBtn = document.getElementById('batchMoveUpBtn');
 const batchMoveDownBtn = document.getElementById('batchMoveDownBtn');
+const batchAlbumSelect = document.getElementById('batchAlbumSelect');
+const batchAddToAlbumBtn = document.getElementById('batchAddToAlbumBtn');
 const editorResizeHandle = document.getElementById('editorResizeHandle');
 const editorWorkspace = document.querySelector('.editor-workspace');
 
@@ -1242,6 +1244,34 @@ async function runBatchMoveOperation(direction) {
   await loadLibrary({ keepSelection: selected?.id });
   if (activeTab === 'selectors') await renderSelectorManager();
   if (batchStatus) batchStatus.textContent = `${sortedItems.length} moved ${direction}`;
+}
+
+function refreshBatchAlbumSelect() {
+  if (!batchAlbumSelect) return;
+  const previous = batchAlbumSelect.value;
+  const targets = albums.filter((album) => album.id !== 'all' && album.id !== 'favorites' && !album.smart);
+  batchAlbumSelect.innerHTML = targets.length
+    ? targets.map((album) => `<option value="${escapeHtml(album.id)}">${escapeHtml(album.name)}</option>`).join('')
+    : '<option value="">No editable albums</option>';
+  if (targets.some((album) => album.id === previous)) batchAlbumSelect.value = previous;
+}
+
+function runBatchAlbumOperation() {
+  const ids = collectBatchIds(batchSelectedIds, library);
+  const albumId = batchAlbumSelect?.value || '';
+  if (!ids.length || !albumId) {
+    if (batchStatus) batchStatus.textContent = 'select animations and an album';
+    return;
+  }
+  const validIds = new Set(library.map((item) => item.id));
+  let nextAlbums = albums;
+  for (const id of ids) nextAlbums = addAnimationToAlbumList(nextAlbums, albumId, id, validIds).albums;
+  albums = nextAlbums;
+  activeAlbumId = albumId;
+  albumDraftDirty = true;
+  renderAlbums();
+  renderGallery();
+  if (batchStatus) batchStatus.textContent = `${ids.length} added to album`;
 }
 
 function initEditorSplitResize() {
@@ -2501,6 +2531,7 @@ function renderAlbums() {
   }
   if (albumStatus) albumStatus.textContent = albumDraftDirty ? 'unsaved local album draft' : 'albums saved locally';
   if (saveAlbumsBtn) saveAlbumsBtn.disabled = !albumDraftDirty;
+  refreshBatchAlbumSelect();
 }
 
 function currentCollectionItems() {
@@ -2909,6 +2940,7 @@ batchArchiveBtn?.addEventListener('click', () => runBatchArchiveOperation(true))
 batchRestoreBtn?.addEventListener('click', () => runBatchArchiveOperation(false));
 batchMoveUpBtn?.addEventListener('click', () => runBatchMoveOperation('up'));
 batchMoveDownBtn?.addEventListener('click', () => runBatchMoveOperation('down'));
+batchAddToAlbumBtn?.addEventListener('click', runBatchAlbumOperation);
 document.querySelectorAll('[data-nav-href]').forEach((btn) => {
   btn.addEventListener('click', () => requestNavigation({ href: btn.dataset.navHref, mainReturnFast: btn.dataset.mainReturnFast === '1' }));
 });
