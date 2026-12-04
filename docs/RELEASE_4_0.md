@@ -18,7 +18,7 @@ Version `4.0.0` aligns runtime, launcher, documentation, and startup behavior in
 - LAN HTTP access is allowed, but application routes are protected by the auth gate.
 - WebSocket sync shares state between clients.
 - Serial and BLX transport depend on the central serial controller and UDP adapter.
-- Startup flow preloads shaders, runtime modules, and thumbnails.
+- Startup preloads shaders, runtime modules, and thumbnails while live output is idle; active output skips expensive thumbnail and shader warmups to protect FPS.
 - The Windows launcher starts Node + Edge and cleans up processes and ports on exit.
 
 ## Requirements
@@ -71,7 +71,7 @@ See [Launcher Server Flow](./LAUNCHER_SERVER_FLOW.md) for the full flow.
 ## Operational Notes
 
 - `server.js` is a composition root; runtime functionality lives in `src/server/*`.
-- The thumbnail picker prepares render results during startup.
+- The thumbnail picker prepares render results during startup when output is idle; active output uses cached results and defers runtime rendering.
 - `npm run check` is the syntactic baseline gate.
 - `POST /api/debug/shutdown` is available for localhost smoke tests when `LED_DEBUG_API=1`.
 

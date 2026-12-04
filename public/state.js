@@ -93,7 +93,7 @@ export function createStateBridge(deps) {
       settings.blxPort = clampInt(stored?.blxPort ?? settings.blxPort, 1, 65535, 7777);
       settings.blxSerialBaud = clampInt(stored?.blxSerialBaud ?? settings.blxSerialBaud, 9600, 3000000, 1000000);
       settings.fps = clampInt(stored?.fps ?? settings.fps, 1, 120, 60);
-      settings.previewFps = clampInt(stored?.previewFps ?? settings.previewFps ?? 30, 1, 60, 30);
+      settings.previewFps = clampInt(stored?.previewFps ?? settings.previewFps ?? 60, 1, 60, 60);
       settings.gamma = gammaValue(stored?.gamma ?? settings.gamma);
       settings.brightnessLimit = clamp01(stored?.brightnessLimit ?? settings.brightnessLimit);
       settings.contrast = contrastValue(stored?.contrast ?? settings.contrast);
@@ -102,7 +102,7 @@ export function createStateBridge(deps) {
         ? Math.max(0.6, Math.min(4.5, crossSensitivity))
         : 2.2;
       settings.crossfaderPlacement = stored?.crossfaderPlacement === "topbar" ? "topbar" : "normal";
-      settings.shaderPreviewFps = clampInt(stored?.shaderPreviewFps ?? settings.shaderPreviewFps ?? 20, 1, 60, 20);
+      settings.shaderPreviewFps = clampInt(stored?.shaderPreviewFps ?? settings.shaderPreviewFps ?? 60, 1, 60, 60);
       settings.layerPreviewEnabled = stored?.layerPreviewEnabled ?? settings.layerPreviewEnabled;
       settings.gpuMode = gpuModeValue(stored?.gpuMode ?? (stored?.gpuEnabled === false ? "cpu" : "auto"));
       settings.gpuEnabled = settings.gpuMode !== "cpu";
@@ -123,13 +123,13 @@ export function createStateBridge(deps) {
       settings.blxPort = 7777;
       settings.blxSerialBaud = 1000000;
       settings.fps = 60;
-      settings.previewFps = 30;
+      settings.previewFps = 60;
       settings.gamma = 2.2;
       settings.brightnessLimit = 1;
       settings.contrast = 1.35;
       settings.crossMouseSensitivity = 2.2;
       settings.crossfaderPlacement = "normal";
-      settings.shaderPreviewFps = 20;
+      settings.shaderPreviewFps = 60;
       settings.layerPreviewEnabled = true;
       settings.gpuMode = "auto";
       settings.gpuEnabled = true;

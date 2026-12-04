@@ -2,6 +2,16 @@ function reportDeferredError(label, error) {
   console.warn(`[startup warmup] ${label} failed`, error);
 }
 
+function isLiveOutputActive(windowRef) {
+  try {
+    return windowRef?.__ledOutputPipelineStatus?.enabled === true
+      || windowRef?.__ledLatestRuntimeDetail?.enabled === true
+      || windowRef?.__ledOutputConsumerGate?.outputEnabled === true;
+  } catch {
+    return false;
+  }
+}
+
 async function safeAwait(label, task) {
   try {
     await task?.();
@@ -71,10 +81,15 @@ export async function runStartupWarmupFlow(deps) {
   // Startup thumbnail rendering is opt-in. Selector thumbnails are rendered
   // lazily by the idle queue; generating the complete library at boot blocks
   // the first live frames when the animation library is large.
-  const disableThumbWarmup = runtimeProfile.disableThumbWarmup === true
+  const liveOutputActive = isLiveOutputActive(windowRef);
+  const disableThumbWarmup = liveOutputActive
+    || runtimeProfile.disableThumbWarmup === true
     || runtimeProfile.runtimeOnly === true
     || runtimeProfile.startupThumbPreload !== true;
-  const disableShaderPrewarm = runtimeProfile.disableShaderPrewarm === true || runtimeProfile.runtimeOnly === true || runtimeProfile.lowPower === true;
+  const disableShaderPrewarm = liveOutputActive
+    || runtimeProfile.disableShaderPrewarm === true
+    || runtimeProfile.runtimeOnly === true
+    || runtimeProfile.lowPower === true;
 
   if (runtimeProfile.runtimeOnly) {
     startupStep?.(88, "Starting RasPi runtime-only mode");
@@ -120,8 +135,8 @@ export async function runStartupWarmupFlow(deps) {
     // must always continue to READY.
     startupStep?.(90, "Prewarming runtime");
     await safeAwait("thumbnail cache", safePreloadThumbnailCache);
-    preloadNeighborShaders?.("l1", "l1_anims", lists?.l1Anims || [], state?.l1?.animFile);
-    preloadNeighborShaders?.("l2", "l2_anims", lists?.l2Anims || [], state?.l2?.animFile);
+    safePreloadNeighborShaders?.("l1", "l1_anims", lists?.l1Anims || [], state?.l1?.animFile);
+    safePreloadNeighborShaders?.("l2", "l2_anims", lists?.l2Anims || [], state?.l2?.animFile);
     await safeAwait("stored shader scenes", safeWarmupStoredShaderScenes);
     await safeAwait("stored shader modules", safeWarmupStoredShaderModules);
     await safeAwait("full startup preload", safePreloadEverythingForStartup);

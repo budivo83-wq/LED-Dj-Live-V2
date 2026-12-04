@@ -48,7 +48,15 @@ export function createAppRuntimeTrace(context = {}) {
   function reportOutputFrame() {
     if (isShellViewOnly()) return;
     const nowForTrace = performanceRef.now();
-    if (nowForTrace - lastLocalTraceAt < localTraceMinIntervalMs) return;
+    let effectiveLocalTraceMinMs = localTraceMinIntervalMs;
+    try {
+      // The detached preview exposes its own lightweight frame counter. The
+      // full runtime snapshot walks Frame Authority, shader cache, output and
+      // telemetry structures; twice per second is ample while projecting and
+      // avoids periodic main-thread spikes in the visible Pixel Big window.
+      if (windowRef.__ledPreviewProjectionActive === true) effectiveLocalTraceMinMs = Math.max(500, localTraceMinIntervalMs);
+    } catch {}
+    if (nowForTrace - lastLocalTraceAt < effectiveLocalTraceMinMs) return;
     lastLocalTraceAt = nowForTrace;
     const state = getState() || {};
     const settings = getSettings() || {};

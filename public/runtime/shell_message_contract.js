@@ -8,6 +8,7 @@ export const SHELL_MESSAGE_ACTIONS = Object.freeze({
   RUNNER_READY: "runner:ready",
   RUNNER_HEARTBEAT: "runner:heartbeat",
   RUNNER_OUTPUT_FRAME: "runner:output-frame",
+  RUNNER_PREVIEW_MONITOR_FRAME: "runner:preview-monitor-frame",
   RUNNER_IGNORE: "runner:ignore"
 });
 
@@ -62,6 +63,9 @@ export function classifyRunnerMessage(message) {
   }
   if (message.type === "led-output-frame") {
     return { origin: "runner", action: SHELL_MESSAGE_ACTIONS.RUNNER_OUTPUT_FRAME, detail: message.detail };
+  }
+  if (message.type === "led-preview-monitor-frame") {
+    return { origin: "runner", action: SHELL_MESSAGE_ACTIONS.RUNNER_PREVIEW_MONITOR_FRAME, detail: message.detail };
   }
   return { origin: "runner", action: SHELL_MESSAGE_ACTIONS.RUNNER_IGNORE };
 }

@@ -378,7 +378,7 @@ export function validateMappingV2(mapping) {
 }
 
 export function compileMappingV2(mapping) {
-  const normalized = normalizeMappingV2(mapping);
+  const normalized = autoRouteUnspecifiedArtNetSegments(normalizeMappingV2(mapping));
   const validation = validateMappingV2(normalized);
   const routes = {};
   const rows = {
@@ -424,6 +424,55 @@ export function compileMappingV2(mapping) {
       outputs: Object.fromEntries(Object.entries(routes).map(([key, list]) => [key, list.filter((s) => s.enabled).length]))
     }
   };
+}
+
+// Persist the same continuous packing that the Mapping preview shows. A strip
+// with no explicit routeSegments and the untouched U0/A0 cursor is appended to
+// the previous strip. Explicit universe/address values remain authoritative.
+function autoRouteUnspecifiedArtNetSegments(mapping) {
+  let cursor = null;
+  const segments = mapping.segments.map((segment) => {
+    const p = segment.physical || {};
+    if (!segment.enabled || normalizeOutput(p.output) !== 'artnet') {
+      return segment;
+    }
+    const explicit = Array.isArray(p.routeSegments) && p.routeSegments.length > 0;
+    const capacity = protocolPixelCapacity('artnet', p.universeSize);
+    const configuredUniverse = clampInt(p.universe, 0, 63999, 0);
+    const configuredAddress = clampInt(p.startAddress, 0, 2000000, 0);
+    const useCursor = !explicit && cursor && configuredUniverse === 0 && configuredAddress === 0;
+    const startUniverse = useCursor ? cursor.universe : configuredUniverse;
+    const startAddress = useCursor ? cursor.address : configuredAddress;
+    const routeSegments = explicit
+      ? p.routeSegments
+      : buildAutoRouteSegmentsV2({ startUniverse, startAddress, pixelCount: p.pixelCount, capacity });
+    const consumedPixels = routeSegments.reduce((sum, part) => sum + clampInt(part.pixelCount, 1, 65535, 1), 0);
+    cursor = normalizeUniverseAddress({
+      universe: startUniverse,
+      startAddress: startAddress + consumedPixels,
+      capacity
+    });
+    return explicit ? segment : { ...segment, physical: { ...p, universe: startUniverse, startAddress, routeSegments } };
+  });
+  return { ...mapping, segments };
+}
+
+function buildAutoRouteSegmentsV2({ startUniverse, startAddress, pixelCount, capacity }) {
+  const parts = [];
+  let remaining = Math.max(1, clampInt(pixelCount, 1, 65535, 1));
+  let pixelStart = 0;
+  let universe = clampInt(startUniverse, 0, 63999, 0);
+  let address = clampInt(startAddress, 0, 2000000, 0) % capacity;
+  universe += Math.floor(clampInt(startAddress, 0, 2000000, 0) / capacity);
+  while (remaining > 0) {
+    const take = Math.min(remaining, capacity - address);
+    parts.push({ universe, startAddress: address, pixelStart, pixelCount: take });
+    remaining -= take;
+    pixelStart += take;
+    universe += 1;
+    address = 0;
+  }
+  return parts;
 }
 
 export function compileArtNetPatchFromMappingV2(mapping, options = {}) {

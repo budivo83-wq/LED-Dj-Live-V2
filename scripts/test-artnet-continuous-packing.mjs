@@ -25,6 +25,7 @@ function continuousMapping({ strips = 8, pixels = 300, universeSize = 170 } = {}
       physical: {
         ...segment.physical,
         output: 'artnet',
+        outputIp: '127.0.0.1',
         universe,
         startAddress: address,
         universeSize,

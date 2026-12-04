@@ -20,6 +20,10 @@
       return false;
     }
   }
+  function isHeadlessRunner(){
+    try { return new URLSearchParams(location.search || '').get('headless') === '1'; }
+    catch { return false; }
+  }
 
   function managedTimeout37CG(name, fn, delayMs, opts){
     try {
@@ -96,11 +100,15 @@
     routeRegistryDecision: ''
   };
   window[STATS] = state;
-  if (isShellViewOnly()) {
+  // The visible shell Performance view is the only frame producer that is
+  // currently proven to contain the operator's non-zero image. Keep the
+  // hidden runner as a render/telemetry process, but prevent it from creating
+  // a second competing master stream while the shell fallback is active.
+  if (isHeadlessRunner()) {
     state.enabled = false;
-    state.version = state.version + '_SHELL_VIEW_DISABLED_37BJ';
-    state.disabledReason = 'shell-view-only-hidden-runner-owns-output';
-    state.lastSkipReason = 'shell-view-only';
+    state.version = state.version + '_HEADLESS_MIRROR_DISABLED_SHELL_FALLBACK_37CK';
+    state.disabledReason = 'headless-mirror-disabled-visible-shell-owns-output';
+    state.lastSkipReason = 'headless-mirror-disabled';
     window.__setBudilightArtNetMasterMirror22EJ = function(){
       state.previewSuppressed += 1;
       state.lastSkipReason = 'shell-view-only-setter-ignored';
@@ -117,7 +125,11 @@
     if (!force && state.configCacheAt && now - state.configCacheAt < 500) return;
     state.configCacheAt = now;
     try { state.configCacheEnabled = localStorage.getItem(FLAG) !== '0'; } catch { state.configCacheEnabled = true; }
-    try { state.configCacheWsPreferred = localStorage.getItem(WS_FLAG) !== '0'; } catch { state.configCacheWsPreferred = true; }
+    // Keep Performance on the HTTP binary endpoint by default. Generator uses
+    // this same path successfully, while a stale/competing WebSocket server
+    // can accept packets without updating the live master frame. WS remains an
+    // explicit opt-in via localStorage for deployments that own the socket.
+    try { state.configCacheWsPreferred = localStorage.getItem(WS_FLAG) === '1'; } catch { state.configCacheWsPreferred = false; }
     try { state.outputLockEnabled = localStorage.getItem(OUTPUT_LOCK_FLAG) !== '0'; } catch { state.outputLockEnabled = true; }
     try {
       const n = Number(localStorage.getItem(FPS_KEY) || DEFAULT_FPS);
@@ -509,7 +521,10 @@
       state.pendingPacket = null;
       state.pendingOrigin = '';
       if (pending && pending.frame instanceof Uint8Array) {
-        managedTimeout37CG('artnet:pending-latest-packet', () => { try { processPacket(pending, pendingOrigin); } catch {} }, 0, { managed: false });
+        // This frame already passed ingress deduplication and broadcasting.
+        // Drain it directly: re-entering processPacket drops lastSeenFrameId.
+        // No timer gap in which a newer frame could overtake this pending one.
+        if (!shouldSuppressPreviewProducer(pending)) send(pending, pendingOrigin);
       }
     }
   }

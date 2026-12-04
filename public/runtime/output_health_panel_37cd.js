@@ -125,8 +125,16 @@
     return lock ? { active: !!lock.active, owner: lock.owner || lock.source || 'legacy-lock', updatedAt: lock.updatedAt || 0 } : null;
   }
   function frameBusSnapshot(){
-    const bus = get('__budilightFrameBus');
+    const bus = get('__ledFrameBus') || get('__budilightFrameBus');
     if (!bus) return null;
+    if (typeof bus.getStats === 'function') {
+      const stats = bus.getStats();
+      const packet = bus.getLatestFrame?.({ cloneFrame: false, consumer: 'debug-artnet' });
+      const bytes = packet?.frame;
+      let nonzeroBytes = 0;
+      if (bytes) for (const byte of bytes) if (byte !== 0) nonzeroBytes++;
+      return { ...stats, nonzeroBytes };
+    }
     const snap = callSnapshot(bus) || (typeof bus.getSnapshot === 'function' ? bus.getSnapshot() : null);
     if (snap) return snap;
     const last = bus.lastFrame || bus.frame || null;
@@ -139,12 +147,13 @@
   }
   function artnetMetrics(){
     const candidates = [
+        get('__ledArtNetPerformanceTransportV1'),
       get('__budilightArtnetMasterFramebusMirror22EJ'),
       get('__budilightArtNetMasterMirror22EJ'),
       get('__budilightArtnetBrowserMirror22EJ')
     ].filter(Boolean);
     for (const c of candidates) {
-      const snap = callSnapshot(c) || clone(c.lastStatus || c.status || c);
+        const snap = callSnapshot(c) || clone(c);
       if (snap) return snap;
     }
     return null;

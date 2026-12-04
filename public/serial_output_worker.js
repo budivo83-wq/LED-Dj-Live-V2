@@ -45,11 +45,20 @@ function flushQueue() {
   if (sending) return;
   if (!queued) return;
   sending = true;
-  const next = queued;
-  queued = null;
   ensureSocket()
-    .then(() => sendSnapshot(next))
+    .then(() => waitForSendSlot())
+    .then(() => {
+      // Keep the replaceable frame queued until both connection and pacing
+      // are ready. Mapping an earlier snapshot before waiting adds one stale
+      // frame of latency and wastes work on data that can be superseded.
+      const next = queued;
+      queued = null;
+      if (next && ws && ws.readyState === WebSocket.OPEN) return sendSnapshot(next);
+    })
     .catch((error) => {
+      // Retry on a fresh producer frame, not an unbounded zero-delay loop
+      // over the same snapshot when opening the socket fails.
+      queued = null;
       postMessage({ type: "error", message: error?.message || String(error) });
     })
     .finally(() => {
@@ -58,6 +67,20 @@ function flushQueue() {
         setTimeout(flushQueue, 0);
       }
     });
+}
+
+function waitForSendSlot() {
+  return new Promise((resolve) => {
+    const check = () => {
+      const wait = sendClock.peekNextAt() - performance.now();
+      if (!ws || ws.readyState !== WebSocket.OPEN || wait <= 0) {
+        resolve();
+        return;
+      }
+      setTimeout(check, Math.ceil(wait));
+    };
+    check();
+  });
 }
 
 function ensureSocket() {

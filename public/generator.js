@@ -384,6 +384,7 @@ let lastMusicModeSummary = buildGeneratorMusicModeSummary(activeMusicModeId, pat
 let sceneMorphConfig = readGeneratorSceneMorphConfig(localStorage);
 let sceneMorphRuntime = createGeneratorSceneMorphRuntime();
 let lastSceneMorphSnapshotAt = 0;
+let lastSceneMorphUiAt = 0;
 let journeyConfig = readGeneratorJourneyConfig(localStorage);
 let journeyRuntime = createGeneratorJourneyRuntime();
 let lastJourneySnapshotAt = 0;
@@ -647,7 +648,7 @@ async function copyBeatIntelligenceReport() {
   await copyReportText(text, 'Beat intelligence report zkopírovaný do schránky.', 'Beat intelligence report nejde zkopírovat automaticky; vypisuju ho do logu.', { panelNode: beatIntelReportNode });
 }
 function renderSceneMorphPanel(reason = 'render') {
-  if (sceneMorphTargetNode) {
+  if (sceneMorphTargetNode && reason !== 'draw') {
     const currentValue = sceneMorphTargetNode.value || sceneMorphConfig.targetId || 'music:build';
     const targets = listGeneratorSceneMorphTargets(presetBank, true);
     sceneMorphTargetNode.innerHTML = targets.map((target) => `<option value="${target.id}">${target.type === 'music' ? 'Mode' : 'Preset'} Â· ${target.name}</option>`).join('');
@@ -1388,6 +1389,7 @@ function renderPresetBank() {
   presetBank = loadGeneratorPresetBank();
   presetSelectNode.innerHTML = buildPresetBankOptionsHtml(presetBank);
   if (activePresetId && findGeneratorPreset(presetBank, activePresetId)) presetSelectNode.value = activePresetId;
+  renderSceneMorphPanel('presets');
 }
 
 function buildPresetBankOptionsHtml(bank) {
@@ -2053,7 +2055,10 @@ function draw(now) {
     }
     // Scene morph state changes continuously, but its inspector is control
     // plane UI; keep it off the pixel/render hot path.
-    if (now - lastSceneMorphSnapshotAt > 120) renderSceneMorphPanel('draw');
+    if (morphResult.done || now - lastSceneMorphUiAt >= 120) {
+      renderSceneMorphPanel('draw');
+      lastSceneMorphUiAt = now;
+    }
   }
   if (journeyRuntime.active) {
     const tick = tickGeneratorJourney(journeyRuntime, journeyConfig, {

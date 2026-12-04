@@ -49,7 +49,9 @@ function Show-LauncherError([string]$message) {
 
 # A second launch on the same port signals the owner.
 $created = $false
-$activate = [Threading.EventWaitHandle]::new($false, 'AutoReset', "Local\LedDjLive-Port$port-Activate", [ref]$created)
+$workspaceMutex = ($project -replace '[^A-Za-z0-9]', '_')
+$activateName = "Local\LedDjLive-$workspaceMutex-Port$port-Activate"
+$activate = [Threading.EventWaitHandle]::new($false, 'AutoReset', $activateName, [ref]$created)
 if (-not $created) {
   [void]$activate.Set()
   $activate.Dispose()

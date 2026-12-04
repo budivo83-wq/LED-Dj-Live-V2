@@ -129,7 +129,7 @@ export function createOutputPipeline(deps) {
 
   function updateLiveMetrics() {
     const now = getNow();
-    const targetFps = Math.max(1, Number(getTargetFps?.() || 30));
+    const targetFps = Math.max(1, Number(getTargetFps?.() || 60));
     const interval = 1000 / targetFps;
     metrics.queueDepth = queuedFrame ? 1 : 0;
     metrics.sending = Boolean(sending);
@@ -260,7 +260,7 @@ export function createOutputPipeline(deps) {
   }
 
   function intervalMs() {
-    const fps = Math.max(1, Number(getTargetFps?.() || 30));
+    const fps = Math.max(1, Number(getTargetFps?.() || 60));
     return 1000 / fps;
   }
 
@@ -291,7 +291,7 @@ export function createOutputPipeline(deps) {
     const now = getNow();
     const wait = computeWakeDelay(now);
     nextWakeAt = now + wait;
-    timerId = window.setTimeout(onSchedulerWake, Math.max(0, Math.round(wait)));
+    timerId = window.setTimeout(onSchedulerWake, Math.max(0, Math.ceil(wait)));
   }
 
   function onSchedulerWake() {
@@ -393,7 +393,12 @@ export function createOutputPipeline(deps) {
         metrics.pausedMs = 0;
       }
 
-      nextAt = finishedAt + budget;
+      // Keep cadence independent of dispatch cost and timer rounding. After
+      // an idle period/stall, start a fresh cadence instead of catching up.
+      const deadline = nextAt > 0 && startedAt - nextAt < budget ? nextAt : startedAt;
+      nextAt = deadline + budget;
+      // A dispatch exceeding its slot must not trigger an immediate burst.
+      if (nextAt <= finishedAt) nextAt = finishedAt + budget;
     } catch (error) {
       metrics.dropped += 1;
       metrics.droppedError += 1;

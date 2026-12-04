@@ -17,7 +17,7 @@ function managedSettingsInterval37CG(name, fn, baseMs, opts = {}) {
 }
 
 const SETTINGS_KEY = 'led-engine-settings-v1';
-const FPS_DEFAULTS_60_MIGRATION_KEY = 'led-engine-fps-defaults-60-v1';
+const FPS_DEFAULTS_60_MIGRATION_KEY = 'led-engine-fps-defaults-60-v2';
 const SERIAL_KEY = 'led-engine-serial-v1';
 const ROUTER_KEY = 'led-engine-parallel-output-router-v1';
 const ARTNET_MASTER_PATCH_STORAGE_KEY = 'led-engine-artnet-master-patch-v1';
@@ -1097,22 +1097,39 @@ async function startArtnet() {
   try {
     await saveArtnetConfig();
     const patchResult = await publishSavedArtnetPatch();
+    const endpoints = [ARTNET_SYNC_LIVE_API.primeSocket, ARTNET_SYNC_LIVE_API.start];
+    let last = null;
+    for (const url of endpoints) {
+      last = await fetchJson(url, { method: 'POST', headers: jsonHeaders, body: JSON.stringify(payload) });
+      if (last?.ok === false || last?.blocked) throw new Error(last.reason || last.error || 'ARTNET_START_REJECTED');
+    }
+    if (!last?.running) throw new Error(last?.lastError || 'ARTNET_NOT_RUNNING');
     state.routerArtnetEnabled = true;
     state.artnetEnabled = true;
     writeStored();
     applyStateToDom();
-    const endpoints = [ARTNET_SYNC_LIVE_API.primeSocket, ARTNET_SYNC_LIVE_API.start];
-    let last = null;
-    for (const url of endpoints) {
-      try { last = await fetchJson(url, { method: 'POST', headers: jsonHeaders, body: JSON.stringify(payload) }); }
-      catch (error) { last = { ok: false, error: error.message, url }; }
-    }
     const targetLabel = patchResult?.targetCount ? `${patchResult.targetCount} explicit target routes` : `${payload.targetIp}:${payload.port}`;
-    setStatus(ui.artnetStatus, `ARTNET LIVE ON · ${targetLabel}${last?.error ? ` · ${last.error}` : ''}`);
+    setStatus(ui.artnetStatus, `ARTNET ${last.network?.socketReady ? 'LIVE ON' : 'STARTING · SOCKET WAIT'} · ${targetLabel}`);
+    if (!last.network?.socketReady) await waitForArtnetSocketReady(targetLabel);
     await refreshHealth();
   } catch (error) {
     setStatus(ui.artnetStatus, `ARTNET START ERROR: ${error.message}`);
   }
+}
+
+async function waitForArtnetSocketReady(targetLabel = '') {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    try {
+      const current = await fetchJson(ARTNET_SYNC_LIVE_API.status);
+      if (current?.network?.socketReady) {
+        setStatus(ui.artnetStatus, `ARTNET LIVE ON · ${targetLabel}`.trim());
+        return current;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 function countExplicitArtNetPatchTargets(patch) {
@@ -1196,6 +1213,7 @@ async function sendArtnetSolid(rgb) {
       rgb: buildSolidFrame(rgb),
       frame: buildSolidFrame(rgb),
       source: 'settings-solid-test',
+      operatorIntent: true,
       visualPattern: 'solid',
       mode: 'udp-armed',
       armed: true
@@ -1203,6 +1221,7 @@ async function sendArtnetSolid(rgb) {
     const data = await fetchJson(ARTNET_SYNC_LIVE_API.sendOne, {
       method: 'POST', headers: jsonHeaders, body: JSON.stringify(payload)
     });
+    if (!data?.sent) throw new Error(data?.reason || data?.error || data?.lastSendResult?.reason || 'FRAME_NOT_SENT');
     setStatus(ui.artnetStatus, `TEST FRAME SENT LIVE · rgb(${rgb.join(',')}) · ${data?.packetSummary?.packetCount || '?'} packets`);
   } catch (error) {
     setStatus(ui.artnetStatus, `TEST FRAME ERROR: ${error.message}`);
@@ -1307,6 +1326,7 @@ async function refreshHealth() {
             fpsVerdict,
             `TARGET: ${data.network?.resolvedTarget?.targetIp || data.network?.outputIp || '-'}:${data.network?.port || '-'} | bind ${data.network?.socketBindIp || data.network?.bindIp || '-'}`,
             `BATCH: sent ${data.sentFrameCount ?? 0} | skipped ${data.skippedFrameCount ?? 0} | pending ${data.backpressure?.lastPendingMs ?? 0} ms | stale ${data.backpressure?.droppedStaleBatches ?? 0}`,
+            `DMX: packets ${data.lastPacketSummary?.packetCount ?? 0} | universes ${data.lastPacketSummary?.universeMin ?? '-'}-${data.lastPacketSummary?.universeMax ?? '-'} | non-zero ${data.lastPacketSummary?.dmxNonZeroBytes ?? '-'} / ${data.lastPacketSummary?.dmxPayloadBytes ?? '-'}${data.lastPacketSummary?.dmxAllZero ? ' · ALL ZERO' : ''}`,
             `PACER: pace ${data.pacer?.packetPaceMs ?? 0} ms | burst ${data.pacer?.packetsPerBurst ?? 0} | active ${data.pacer?.activeBatchId ? 'YES' : 'NO'}`,
             `TIMING: jitter avg/max ${data.liveProfiler?.tickIntervalMs?.jitterAvgMs ?? 0}/${data.liveProfiler?.tickIntervalMs?.jitterMaxMs ?? 0} ms | batch avg/max ${data.liveProfiler?.batchLatencyMs?.avg ?? 0}/${data.liveProfiler?.batchLatencyMs?.max ?? 0} ms`,
             `RULES: order ${data.options?.packetOrder || '-'} | ArtSync ${data.options?.artSyncMode || '-'} | adaptive ${data.options?.adaptiveFrameClock || '-'} floor ${data.options?.adaptiveFloorFps ?? '-'} | recovers ${data.frameClock?.adaptiveFpsRecovers ?? 0}`,

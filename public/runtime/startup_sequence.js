@@ -80,7 +80,9 @@ export async function runStartupSequence(deps) {
   syncControls();
   resizePreviewCanvas();
   renderPipeline?.draw?.(performance.now());
-  if (!SHELL_VIEW_ONLY) initBackgroundDrawWorker();
+  // Shell views normally paint on RAF, but their detached preview popup needs
+  // the worker clock when Edge throttles the covered source window.
+  initBackgroundDrawWorker();
   connectSocket();
   bindViewportLifecycle({
     windowRef: window,

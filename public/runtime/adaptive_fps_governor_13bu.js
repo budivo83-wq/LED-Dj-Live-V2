@@ -141,8 +141,8 @@
   }
 
   function recommendations(baseProfile, raspi, lvl){
-    const basePreview = Number(baseProfile.previewFps || (raspi ? 24 : 30));
-    const baseShader = Number(baseProfile.shaderPreviewFps || (raspi ? 18 : 30));
+    const basePreview = Number(baseProfile.previewFps || (raspi ? 24 : 60));
+    const baseShader = Number(baseProfile.shaderPreviewFps || (raspi ? 18 : 60));
     const baseGallery = Number(baseProfile.galleryFps || (raspi ? 12 : 18));
     const baseThumb = Number(baseProfile.thumbnailFps || (raspi ? 8 : 12));
     const factors = [1, 0.75, 0.55, 0.38];

@@ -65,6 +65,25 @@ export function bindRuntimeStateSync(deps) {
   windowRef.addEventListener("message", (event) => {
     const message = event.data;
     if (!message || typeof message !== "object") return;
+    if (message.type === "led-state-sync-request") {
+      // The hidden output runner can start after the visible Performance view
+      // and the live ON/OFF state may not yet be persisted. Reply with the
+      // current in-memory state so the runner cannot fall back to a black
+      // default frame while the preview remains visibly active.
+      try {
+        const snapshot = typeof structuredClone === "function"
+          ? structuredClone(state)
+          : JSON.parse(JSON.stringify(state));
+        windowRef.parent?.postMessage({
+          type: "led-state-sync",
+          state: snapshot,
+          reason: String(message.reason || "runner-state-request")
+        }, "*");
+      } catch {
+        // State relay is best-effort; normal storage sync remains active.
+      }
+      return;
+    }
     if (message.type === "led-state-sync") {
       applyIncomingStateSync(message.state).catch(() => {
         reloadRuntimeStateFromStorage();

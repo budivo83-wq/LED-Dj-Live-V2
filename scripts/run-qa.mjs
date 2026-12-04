@@ -12,12 +12,14 @@ const GROUPS = {
     'test:artnet-server-boundary',
     'test:artnet-live-source-policy',
     'test:serial-zero-copy-write',
+    'test:serial-worker-latest-frame',
     'test:ui-staged-boundary',
     'test:migration-flags',
   ],
   frame: ['test:frame-contract', 'test:output-pipeline-scheduler'],
+  audio: ['test:audio-suite', 'test:audio-performance-contract'],
   startup: ['test:startup-prewarm-contract', 'test:preview-topmost', 'test:quit-contract'],
-  performance: ['test:render-backend-policy', 'test:cpu-hot-cache-contract', 'test:animation-library-health'],
+  performance: ['test:render-backend-policy', 'test:gpu-hotpath-contract', 'test:cpu-hot-cache-contract', 'test:animation-library-health', 'test:generator-morph-equivalence'],
   output: [
     'test:centered-strip',
     'test:preview-fps-contract',
@@ -25,6 +27,7 @@ const GROUPS = {
     'test:live-output-driver-bridge-plan',
     'test:output-route-registry',
     'test:artnet-packet-prep',
+    'test:artnet-mirror-queue',
     'test:artnet-output-fps-stability',
   ],
 };

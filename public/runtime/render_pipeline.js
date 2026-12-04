@@ -90,9 +90,9 @@ export function createRenderPipeline(deps) {
   let drawTimerId = 0;
   let outputTimerId = 0;
   let outputNextAt = 0;
-  let lastPreviewFrameAt = 0;
   let backgroundDrawWorker = null;
   let backgroundDrawWorkerArmed = false;
+  let backgroundDrawWorkerPulseActive = false;
   let backgroundOutputWorker = null;
   let backgroundOutputWorkerArmed = false;
   let cpuFrameBufferPool = [null, null];
@@ -118,7 +118,27 @@ export function createRenderPipeline(deps) {
   let cachedFrameAuthorityStats = null;
   let lastRenderMetricsAt = 0;
   let lastOutputMetricsAt = 0;
+  let lastPreviewConsumerMarkAt = 0;
+  let cachedPreviewConsumerStats = null;
   let adaptiveSoftState = null;
+  let previewMonitorRequested = false;
+  let remotePreviewPacket = null;
+  const onPreviewMonitorMessage = (event) => {
+    const message = event?.data;
+    if (!message || typeof message !== "object") return;
+    if (message.type === "led-preview-monitor-active" && headless) {
+      previewMonitorRequested = message.active === true;
+      return;
+    }
+    if (message.type !== "led-preview-monitor-frame" || !shellViewOnly) return;
+    const detail = message.detail;
+    if (!(detail?.frame instanceof Uint8Array)) return;
+    const { width, height } = getDimensions();
+    if (Number(detail.width) !== width || Number(detail.height) !== height
+      || detail.frame.byteLength !== width * height * 3) return;
+    remotePreviewPacket = detail;
+  };
+  try { windowRef.addEventListener?.("message", onPreviewMonitorMessage); } catch {}
   function initialShellViewActive37CF() {
     if (!shellViewOnly) return true;
     try {
@@ -142,7 +162,11 @@ export function createRenderPipeline(deps) {
   if (shellViewOnly && typeof shellViewActivity.active !== "boolean") shellViewActivity.active = true;
 
   function isShellViewActive() {
-    return !shellViewOnly || shellViewActivity.active !== false;
+    // The shell can leave a stale inactive flag on the cached Performance
+    // iframe even while that iframe is the visible operator view. Rendering
+    // must continue so Performance can publish its master frame; cosmetic
+    // shell refresh loops remain separately throttled.
+    return true;
   }
 
   function shellInactivePreviewGapMs() {
@@ -301,6 +325,15 @@ export function createRenderPipeline(deps) {
 
   function workerPreferred() {
     if (headless || documentRef.hidden) return true;
+    // A detached preview is rendered by this source document, but Edge may
+    // classify the source window as occluded once the popup is in front and
+    // throttle its requestAnimationFrame to roughly 10-45 Hz. Keep the source
+    // canvas on the worker-armed monotonic clock while a projection exists;
+    // the popup video can then present the requested 60 FPS independently of
+    // which of the two windows currently has focus.
+    try {
+      if (windowRef.__ledPreviewProjectionActive === true) return true;
+    } catch {}
     // STEP22NW: keep the physical ArtNet/network clock off the busy UI timer
     // queue even while the Performance screen is visible. The callback still
     // runs on the main thread, but the cadence is armed from a Worker so heavy
@@ -312,6 +345,37 @@ export function createRenderPipeline(deps) {
         && runtimeProfile.outputClockWorkerDuringLive !== false) return true;
     } catch {}
     return false;
+  }
+
+  function detachedProjectionClockActive() {
+    try {
+      return windowRef.__ledPreviewProjectionActive === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function onDetachedProjectionTick() {
+    if (!detachedProjectionClockActive() || !isShellViewActive()) return;
+    // A popup can be composited at 24 Hz on a secondary display. Its RAF is a
+    // presentation hint only; the worker clock owns source rendering whenever
+    // it is available, otherwise the two clocks would race or inherit 24 Hz.
+    if (backgroundDrawWorker) return;
+    const now = performance.now();
+    const nextAt = getRenderSchedulerNextAt() || now;
+    if (now + 1 < nextAt) return;
+    draw(now);
+  }
+
+  try { windowRef.__ledPreviewProjectionTick = onDetachedProjectionTick; } catch {}
+
+  function renderDeadlineLeadMs() {
+    // The Pixel Big Worker can only wake the main thread in small timer
+    // quanta. Refusing a pulse that arrives 1–3 ms before its deadline makes
+    // it wait an entire additional quantum and aliases a 60 Hz clock to
+    // roughly 40–50 FPS. This is intentionally local to the detached window;
+    // regular in-page rendering remains aligned to the browser paint clock.
+    return detachedProjectionClockActive() ? 4 : 1;
   }
 
   function currentTargetFrameMs() {
@@ -423,6 +487,15 @@ export function createRenderPipeline(deps) {
   }
 
   function markPreviewConsumer(reason = "preview-draw", packet = null) {
+    const markNow = performance.now();
+    // Consumer accounting is diagnostic only. Rebuilding/freeze-cloning its
+    // object graph at video cadence creates avoidable GC jitter in Pixel Big.
+    // Four samples per second retain health/age visibility without touching
+    // every frame on the direct presentation hot path.
+    if (cachedPreviewConsumerStats && markNow - lastPreviewConsumerMarkAt < 250) {
+      return cachedPreviewConsumerStats;
+    }
+    lastPreviewConsumerMarkAt = markNow;
     const latest = packet || frameBus.peekLatestFrame?.() || frameBus.getLatestFrame?.({ consumer: "preview-consumer", reason });
     const stats = frameBus.markConsumerRead?.("preview-consumer", {
       reason,
@@ -444,8 +517,9 @@ export function createRenderPipeline(deps) {
       reads: Number(stats?.reads || 0),
       skippedFrames: Number(stats?.skippedFrames || 0),
       duplicateReads: Number(stats?.duplicateReads || 0),
-      updatedAt: performance.now()
+      updatedAt: markNow
     };
+    cachedPreviewConsumerStats = stats;
     return stats;
   }
 
@@ -655,6 +729,9 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
   }
 
   function shellMonitorRenderGapMs() {
+    // The selected pixel preview needs fresh frames at its configured cadence,
+    // not the legacy 20 Hz auxiliary-monitor budget.
+    if (String(getPreviewMode?.() || "").startsWith("pixel")) return currentPreviewFrameMs();
     try {
       const fps = readStoredLiveMonitorFps(2);
       const safeFps = Math.max(1, Math.min(20, Math.round(Number.isFinite(fps) ? fps : 2)));
@@ -680,23 +757,21 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     }
     const previewFrameMs = currentPreviewFrameMs();
     const scheduledAt = getRenderSchedulerNextAt() || now;
-    if (now + 0.25 < scheduledAt) {
+    if (now + renderDeadlineLeadMs() < scheduledAt) {
       scheduleNextDraw(now);
       return;
     }
-
-    if (now - lastPreviewFrameAt < previewFrameMs) {
-      scheduleNextDraw(now);
-      return;
-    }
-    lastPreviewFrameAt = now;
 
     let previewDrawMs = 0;
     try {
       let frame = latestComposedFrame;
       const previewMode = getPreviewMode();
       const pixelPreviewActive = String(previewMode || "").startsWith("pixel");
-      const shaderOnlyPreview = previewMode === "shader"
+      // The visible Performance transport owns the server master stream.
+      // It must compose RGB even when a runner monitor packet or a shader
+      // canvas is available; neither publishes this window's FrameBus.
+      const performanceArtNetProducer = windowRef.__ledArtNetPerformanceTransportV1?.enabled === true;
+      const shaderOnlyPreview = !performanceArtNetProducer && previewMode === "shader"
         && documentRef?.body?.dataset?.shaderPreviewSize !== "led";
       const previewStartedAt = performance.now();
       // STEP38X: never suppress the first composed frame on the visible shell.
@@ -707,8 +782,8 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       const physicalOutputActive = Boolean(isOutputEnabled());
       const liveOutputClockActive = physicalOutputActive && !shellViewOnly;
       const previewBudgetPressured = isPreviewBudgetUnderPressure(now);
-      const shellLiveMonitorOnly = shellViewOnly && physicalOutputActive;
-      const shellMonitorRenderDue = !shellLiveMonitorOnly || (now - lastShellMonitorRenderAt >= shellMonitorRenderGapMs());
+      const shellLiveMonitorOnly = shellViewOnly && physicalOutputActive && !performanceArtNetProducer;
+      const shellMonitorRenderDue = !shellLiveMonitorOnly || (now - lastShellMonitorRenderAt + 1 >= shellMonitorRenderGapMs());
       const fadeTransitionActive = hasActiveFadeTransition();
       const fadeTransitionFinished = fadeTransitionWasActive && !fadeTransitionActive;
       fadeTransitionWasActive = fadeTransitionActive;
@@ -720,28 +795,44 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       // center preview showed the same animation but at a different time than
       // the LEDs. Preview is now a consumer of the output frame; only when live
       // output is not active does preview render its own fresh frame.
+      let acceptedAuthoritativeFrame = false;
       if (liveOutputClockActive || shellLiveMonitorOnly) {
-        const packet = getAuthoritativeFramePacket();
+        const remoteAgeMs = remotePreviewPacket?.timestamp
+          ? Math.max(0, performance.now() - Number(remotePreviewPacket.timestamp))
+          : Number.POSITIVE_INFINITY;
+        const packet = remoteAgeMs <= Math.max(250, previewFrameMs * 6)
+          ? remotePreviewPacket
+          : getAuthoritativeFramePacket({ trackConsumer: false });
         // During Fade ON the output path can publish one transient empty
         // packet while ownership moves back to the CPU compositor. Never let
         // that packet overwrite a valid Pixel preview frame.
         if (isUsableFramePacket(packet) && (!pixelPreviewActive || hasVisibleFrame(packet.frame))) {
+          const packetAgeMs = packet.timestamp
+            ? Math.max(0, performance.now() - Number(packet.timestamp))
+            : 0;
           frame = packet.frame;
           updateLatestComposedFrame(frame);
+          // A shell-view popup is only a monitor. When the output runner has
+          // supplied a current frame, composing the same two layers again in
+          // this window doubles the hot-path work and is especially costly
+          // during fades. A stale packet still falls through to local render.
+          acceptedAuthoritativeFrame = !shellLiveMonitorOnly
+            || packetAgeMs <= Math.max(100, previewFrameMs * 3);
           schedulerDebugState.previewClockSource = String(packet.source || "output-authority");
           schedulerDebugState.previewOutputFrameId = Number(packet.frameId || 0);
-          schedulerDebugState.previewOutputFrameAgeMs = packet.timestamp ? Math.max(0, Math.round(performance.now() - Number(packet.timestamp))) : 0;
+          schedulerDebugState.previewOutputFrameAgeMs = Math.round(packetAgeMs);
         }
       }
 
       const needsFreshFrame = !shaderOnlyPreview
         && !quietShellMount
         && (!liveOutputClockActive || (pixelPreviewActive && previewFrameInvalidated))
+        && (!shellLiveMonitorOnly || !acceptedAuthoritativeFrame)
         && (!shellLiveMonitorOnly || shellMonitorRenderDue)
         // A fade is itself a continuously changing frame. Without this gate
         // the preview kept the pre-switch frame until the transition ended,
         // then invalidated once and visibly jumped to the final module.
-        && (previewFrameInvalidated || fadeTransitionActive || !frame || shouldRefreshPreviewFrame?.() === true || (!shellViewOnly && physicalOutputActive))
+        && (previewFrameInvalidated || fadeTransitionActive || !frame || shouldRefreshPreviewFrame?.() === true || (!shellViewOnly && physicalOutputActive) || (shellViewOnly && physicalOutputActive))
         // Shader preview normally consumes the authoritative output frame, but
         // that packet does not exist yet during boot or immediately after an
         // output hand-off. Without this bootstrap the fallback canvas receives
@@ -754,19 +845,23 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         updateLatestComposedFrame(frame);
         previewFrameInvalidated = false;
         if (shellLiveMonitorOnly) lastShellMonitorRenderAt = now;
-        // STEP22OE: shell-view is monitor-only. Publishing its preview frames
-        // into Frame Authority lets the visible UI compete with the headless
-        // output runner and can create extra ArtNet mirror attempts. The hidden
-        // runner remains the only live master-frame publisher.
-        if (!shellViewOnly && !shellLiveMonitorOnly) {
-          publishComposedFrame(frame, { source: FRAME_PRODUCERS.PREVIEW_RENDER, renderMs: rendered.renderMs });
-        }
+        // STEP37CK: the visible shell Performance frame is the proven
+        // non-zero source in the live application. The shell intentionally
+        // reports `isOutputEnabled() === false` because the hidden runner owns
+        // the output clock, but that must not suppress the frame hand-off.
+        // Publish while the engine is ON; the shell mirror then feeds the
+        // runner/server master frame store.
+        // A shell iframe may temporarily keep a stale private state while the
+        // visible Performance control is ON. A freshly rendered frame is the
+        // authoritative source; publish it regardless of that transient flag.
+        publishComposedFrame(frame, { source: FRAME_PRODUCERS.PREVIEW_RENDER, renderMs: rendered.renderMs });
       }
       if (!frame) {
         const { width: W, height: H } = getDimensions();
         frame = new Uint8Array(Math.max(0, W * H * 3));
         updateLatestComposedFrame(frame);
       }
+
 
       if (quietShellMount) {
         setLastPreviewRenderer("shell-quiet");
@@ -778,16 +873,17 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         const { width: W, height: H } = getDimensions();
         previewRenderer?.draw?.(frame, W, H, isPreviewFrameEnabled());
         resizeShaderPreviewCanvas();
-        // Paint a valid fallback first. A cold WebGL canvas can be resized or
-        // compiled one tick later; leaving it untouched makes the upper DUAL
-        // pane appear as an empty black rectangle while Pixel still updates.
-        drawShaderPreview(frame, null);
         const gpuScene = now >= getForceCpuPreviewUntil() ? createGpuScene() : null;
+        let shaderDrawn = false;
         if (gpuScene && shaderPreviewRenderer?.drawShaderScene) {
-          const drawn = shaderPreviewRenderer.drawShaderScene(gpuScene) !== false;
-          if (!drawn) onGpuDrawFailed?.("dual-shader-preview");
+          shaderDrawn = shaderPreviewRenderer.drawShaderScene(gpuScene) !== false;
+          if (!shaderDrawn) onGpuDrawFailed?.("dual-shader-preview");
         }
-        setLastPreviewRenderer(gpuScene ? "dual-small" : "dual-small-cpu");
+        // Only upload the CPU frame when the GPU scene is unavailable. Drawing
+        // it before every successful shader draw doubled the DUAL canvas work
+        // and immediately overwrote the fallback in the same paint.
+        if (!shaderDrawn) drawShaderPreview(frame, null);
+        setLastPreviewRenderer(shaderDrawn ? "dual-small" : "dual-small-cpu");
         lastShaderPreviewAt = now;
       } else if (previewMode === "stage") {
         const { width: W, height: H } = getDimensions();
@@ -886,7 +982,6 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       }
 
       markPreviewConsumer(`preview:${previewMode}`);
-      reportShellPreviewFrame(now);
       reportOutputFrame();
       if (!quietShellMount) {
         // STEP22NS: when physical output is active, the raw side previews are
@@ -895,7 +990,14 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         // shows up as ArtNet jitter even when average FPS looks acceptable.
         // Keep them alive, but throttle them hard while live output owns timing.
         const liveOutputActiveForRawPreview = physicalOutputActive;
-        const shellRawPreviewAllowed = (!previewBudgetPressured)
+        // The detached Pixel/Shader window collapses the source panel and is
+        // the only preview the operator can see. Do not keep evaluating and
+        // painting the two hidden layer thumbnails behind it; complex shader
+        // modules made that invisible work consume several milliseconds on
+        // every source frame.
+        const projectionActive = detachedProjectionClockActive();
+        const shellRawPreviewAllowed = !projectionActive
+          && (!previewBudgetPressured)
           && (!shellViewOnly || !liveOutputActiveForRawPreview || allowShellRawPreviewDuringLiveOutput());
         const shellRawPreviewFps = readStoredLayerPreviewFps(outputPriorityPreviewActive() ? 8 : 60);
         const rawPreviewMinGapMs = headless
@@ -919,6 +1021,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       }
       updateStartupOverlayHealth(now);
       previewDrawMs = Math.max(0, performance.now() - previewStartedAt);
+      reportShellPreviewFrame(now, previewFrameMs, previewDrawMs);
     } catch (error) {
       console.warn("draw loop error", error);
     } finally {
@@ -930,7 +1033,9 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       schedulerDebugState.previewBudgetPressured = Boolean(isPreviewBudgetUnderPressure(finishedAt));
       const lateBy = finishedAt - scheduledAt;
       if (lateBy > previewFrameMs) {
-        setRenderSchedulerNextAt(finishedAt + previewFrameMs);
+        // Keep phase with the requested clock; skip missed slots instead of
+        // adding render time to every subsequent deadline.
+        setRenderSchedulerNextAt(scheduledAt + (Math.floor(lateBy / previewFrameMs) + 1) * previewFrameMs);
         schedulerDebugState.skipped += 1;
       } else {
         setRenderSchedulerNextAt(scheduledAt + previewFrameMs);
@@ -960,16 +1065,25 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
   }
 
   function renderFreshFrame() {
+    let gpuRendered = null;
     try {
-      const gpuRendered = renderGpuFrame?.();
-      if (gpuRendered?.frame instanceof Uint8Array) return gpuRendered;
+      gpuRendered = renderGpuFrame?.();
+      // A WebGL readback can be correctly sized while still containing only
+      // zeros during shader startup/context recovery. Do not publish that
+      // buffer as the authoritative live frame when the CPU compositor can
+      // produce visible pixels in the same tick.
+      if (gpuRendered?.frame instanceof Uint8Array && hasVisibleFrame(gpuRendered.frame)) return gpuRendered;
     } catch (error) {
       console.warn("GPU frame render failed, using CPU compatibility path", error);
     }
     const cpuRendered = renderCpuFrame();
+    if (hasVisibleFrame(cpuRendered.frame)) return cpuRendered;
     if (!hasVisibleFrame(cpuRendered.frame) && hasVisibleFrame(latestComposedFrame)) {
       return { ...cpuRendered, frame: latestComposedFrame };
     }
+    // Preserve an intentional black scene when both renderers agree, while
+    // retaining the GPU metadata for diagnostics.
+    if (gpuRendered?.frame instanceof Uint8Array) return gpuRendered;
     return cpuRendered;
   }
 
@@ -1119,6 +1233,16 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     if (force) setRenderSchedulerNextAt(now);
     else if (!getRenderSchedulerNextAt()) setRenderSchedulerNextAt(now + previewFrameMs);
     const delay = Math.max(0, getRenderSchedulerNextAt() - now);
+    // The popup's RAF may be capped below the configured frame rate. A Worker
+    // timer keeps the source canvas on the requested cadence; popup RAF is
+    // only a fallback when Worker construction failed.
+    if (detachedProjectionClockActive()) {
+      if (backgroundDrawWorker) {
+        armBackgroundDrawWorker(delay);
+        return;
+      }
+      return;
+    }
     if (workerPreferred() && backgroundDrawWorker) {
       armBackgroundDrawWorker(delay);
       return;
@@ -1138,7 +1262,6 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
 
   function requestFreshPreviewFrame() {
     previewFrameInvalidated = true;
-    lastPreviewFrameAt = 0;
     scheduleNextDraw(performance.now(), true);
   }
 
@@ -1195,6 +1318,24 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       renderer: getLastPreviewRenderer?.() || "unknown"
     });
     getNextEngineShadowAdapter().observeAuthoritativeFrame(packet);
+    if (headless && previewMonitorRequested && packet?.frame instanceof Uint8Array) {
+      // This is a monitor-only copy of the output-owned frame. It never feeds
+      // back into Frame Authority or transport, so physical output ownership
+      // remains exclusively in this headless runner.
+      try {
+        windowRef.parent?.postMessage({
+          type: "led-preview-monitor-frame",
+          detail: {
+            frame: packet.frame,
+            width: W,
+            height: H,
+            frameId: Number(packet.frameId || 0),
+            timestamp: Number(packet.timestamp || performance.now()),
+            source: String(packet.source || "output-authority")
+          }
+        }, "*");
+      } catch {}
+    }
     if (packet) {
       schedulerDebugState.frameBusPublish = {
         step: "13BT-B",
@@ -1326,11 +1467,14 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
 
 
 
-  function getAuthoritativeFramePacket() {
+  function getAuthoritativeFramePacket(options = {}) {
     // STEP 8J: output-side frame reads go through Frame Authority instead of
     // reading frame_bus directly. The frame_bus remains the low-level transport
     // and telemetry source, but output selection now uses the same authority
     // boundary as publishing.
+    if (options.trackConsumer === false && frameAuthority.peekLatestFrame) {
+      return frameAuthority.peekLatestFrame();
+    }
     return frameAuthority.getLatestFrame({ consumer: FRAME_CONSUMERS.OUTPUT_LOOP });
   }
 
@@ -1446,6 +1590,10 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     try {
       const src = `
         let timer = 0;
+        function clearAll() {
+          if (timer) clearTimeout(timer);
+          timer = 0;
+        }
         self.onmessage = (event) => {
           const data = event?.data || {};
           if (data.cmd === "arm") {
@@ -1457,9 +1605,27 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
             }, delay);
             return;
           }
+          if (data.cmd === "pulse") {
+            clearAll();
+            // Keep the cadence inside the Worker instead of waking the main
+            // thread every 4 ms and discarding most of those messages. The
+            // lead absorbs normal Worker/main-thread hand-off jitter; draw()
+            // still owns the actual frame deadline and output cadence.
+            const period = Math.max(1, Number(data.period) || (1000 / 60));
+            const lead = Math.max(0, Math.min(8, Number(data.lead) || 4));
+            let nextAt = Math.max(performance.now(), Number(data.deadline) || performance.now());
+            const tick = () => {
+              self.postMessage({ type: "tick" });
+              const now = performance.now();
+              nextAt += period;
+              if (nextAt < now) nextAt = now + period;
+              timer = setTimeout(tick, Math.max(0, nextAt - performance.now() - lead));
+            };
+            timer = setTimeout(tick, Math.max(0, nextAt - performance.now() - lead));
+            return;
+          }
           if (data.cmd === "stop") {
-            if (timer) clearTimeout(timer);
-            timer = 0;
+            clearAll();
           }
         };
       `;
@@ -1467,7 +1633,15 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       backgroundDrawWorker = new Worker(URL.createObjectURL(blob));
       backgroundDrawWorker.onmessage = (event) => {
         if (event?.data?.type !== "tick") return;
-        backgroundDrawWorkerArmed = false;
+        // Closing the detached window must release its short worker pulse and
+        // resume the normal foreground scheduler. Otherwise the source keeps
+        // receiving 250 idle ticks per second after Pixel Big is gone.
+        if (backgroundDrawWorkerPulseActive && !detachedProjectionClockActive()) {
+          stopBackgroundDrawWorker();
+          scheduleNextDraw(performance.now());
+          return;
+        }
+        if (!backgroundDrawWorkerPulseActive) backgroundDrawWorkerArmed = false;
         if (workerPreferred()) draw(performance.now());
       };
     } catch (error) {
@@ -1531,6 +1705,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
 
   function stopBackgroundDrawWorker() {
     backgroundDrawWorkerArmed = false;
+    backgroundDrawWorkerPulseActive = false;
     if (!backgroundDrawWorker) return;
     backgroundDrawWorker.postMessage({ cmd: "stop" });
   }
@@ -1552,6 +1727,12 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     backgroundDrawWorker = null;
     try { settingsChannel?.close?.(); } catch {}
     settingsChannel = null;
+    try { windowRef.removeEventListener?.("message", onPreviewMonitorMessage); } catch {}
+    try {
+      if (windowRef.__ledPreviewProjectionTick === onDetachedProjectionTick) {
+        delete windowRef.__ledPreviewProjectionTick;
+      }
+    } catch {}
   }
 
   try { windowRef.addEventListener?.("pagehide", dispose, { once: true }); } catch {}
@@ -1566,11 +1747,11 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     // configured FPS value is 60. Keep timer/worker scheduling for hidden and
     // headless contexts only.
     if (!headless && !documentRef.hidden && typeof windowRef.requestAnimationFrame === "function") {
-      const targetAt = performance.now() + Math.max(0, Number(delay) || 0);
+      const targetAt = getRenderSchedulerNextAt() || performance.now() + Math.max(0, Number(delay) || 0);
       const waitForPaint = (timestamp) => {
         drawTimerId = 0;
         const now = Number(timestamp) || performance.now();
-        if (now + 0.25 < targetAt || (getRenderSchedulerNextAt() && now + 0.25 < getRenderSchedulerNextAt())) {
+        if (now + 1 < targetAt || (getRenderSchedulerNextAt() && now + 1 < getRenderSchedulerNextAt())) {
           drawTimerId = windowRef.requestAnimationFrame(waitForPaint);
           return;
         }
@@ -1590,15 +1771,37 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       armFrameTimer(delay);
       return;
     }
+    if (detachedProjectionClockActive()) {
+      if (!backgroundDrawWorkerPulseActive) {
+        backgroundDrawWorkerPulseActive = true;
+        backgroundDrawWorkerArmed = false;
+        backgroundDrawWorker.postMessage({
+          cmd: "pulse",
+          period: currentPreviewFrameMs(),
+          lead: renderDeadlineLeadMs(),
+          deadline: getRenderSchedulerNextAt() || performance.now()
+        });
+      }
+      return;
+    }
+    if (backgroundDrawWorkerPulseActive) {
+      backgroundDrawWorkerPulseActive = false;
+      backgroundDrawWorker.postMessage({ cmd: "stop" });
+    }
     if (!backgroundDrawWorkerArmed) backgroundDrawWorkerArmed = true;
-    backgroundDrawWorker.postMessage({ cmd: "arm", delay: Math.max(0, Math.round(delay)) });
+    // Wake just before the fractional deadline. draw() already has a 1 ms
+    // early-arrival tolerance; rounding 16.6 ms up to 17 repeatedly otherwise
+    // turns a requested 60 Hz worker clock into roughly 56-58 Hz.
+    backgroundDrawWorker.postMessage({ cmd: "arm", delay: Math.max(0, Math.floor(delay)) });
   }
 
-  function reportShellPreviewFrame(now) {
+  function reportShellPreviewFrame(now, previewFrameMs = currentPreviewFrameMs(), renderMs = 0) {
     if (headless) return;
     const detail = {
       renderer: getLastPreviewRenderer?.() || "--",
-      timestamp: now
+      timestamp: now,
+      renderMs: Math.max(0, Number(renderMs) || 0),
+      targetFps: previewFrameMs > 0 ? 1000 / previewFrameMs : 0
     };
     // The local topbar needs the real preview cadence. Only the cross-frame
     // shell relay is throttled; throttling this local event made PREVIEW FPS

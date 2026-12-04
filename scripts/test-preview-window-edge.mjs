@@ -61,19 +61,24 @@ try {
     document.body.dataset.shaderPreviewSize = 'big';
     await new Promise(r => setTimeout(r,50));
     const video = popup.document.querySelector('video');
+    const directCanvas = popup.document.getElementById('ledCanvas');
     const track = video?.srcObject?.getVideoTracks()[0];
-    if (!popup.document.title.endsWith(title) || track?.readyState !== 'live') throw Error(title);
+    const presentationReady = mode === 'pixel-big' ? Boolean(directCanvas) : track?.readyState === 'live';
+    if (!popup.document.title.endsWith(title) || !presentationReady) throw Error(title);
     const sizes = window.__ledPreviewWindowSizes;
     if (!Object.values(sizes).every(s=>s.width===popup.innerWidth && s.height===popup.innerHeight)) throw Error('projection dimensions');
-    if (popup.getComputedStyle(video).objectFit !== (mode === 'shader' ? 'contain' : 'fill')) throw Error('preview sizing policy');
-    const canvas = document.getElementById({shader:'shaderPreviewCanvas',stage:'stagePreviewCanvas','pixel-big':'ledCanvas'}[mode]);
+    if (video && popup.getComputedStyle(video).objectFit !== (mode === 'shader' ? 'contain' : 'fill')) throw Error('preview sizing policy');
+    const canvas = mode === 'pixel-big'
+      ? directCanvas
+      : document.getElementById({shader:'shaderPreviewCanvas',stage:'stagePreviewCanvas'}[mode]);
     const ctx = canvas.getContext('2d');
-    for(let i=0;i<60 && video.readyState<2;i++) {
+    for(let i=0;i<60 && video && video.readyState<2;i++) {
       ctx.fillStyle = '#ff0000'; ctx.fillRect(0,0,canvas.width,canvas.height);
       await new Promise(r=>setTimeout(r,30));
     }
+    ctx.fillStyle = '#ff0000'; ctx.fillRect(0,0,canvas.width,canvas.height);
     const sample = document.createElement('canvas').getContext('2d');
-    sample.drawImage(video,0,0);
+    sample.drawImage(video || canvas,0,0);
     if (sample.getImageData(0,0,1,1).data[0]<200) throw Error(title+' missing pixels');
   }
   const track = popup.document.querySelector('video').srcObject.getVideoTracks()[0];

@@ -416,11 +416,11 @@ function renderFpsFromRuntime(detail = null) {
     const settings = JSON.parse(localStorage.getItem("led-engine-settings-v1") || "{}");
     const shaderMode = String(source.previewMode || "").toLowerCase() === "shader";
     const configured = shaderMode
-      ? Number(settings.shaderPreviewFps || 24)
-      : Number(settings.previewFps || 30);
-    return Number.isFinite(configured) && configured > 0 ? configured : (shaderMode ? 24 : 30);
+      ? Number(settings.shaderPreviewFps || 60)
+      : Number(settings.previewFps || 60);
+    return Number.isFinite(configured) && configured > 0 ? configured : 60;
   } catch {
-    return 30;
+    return 60;
   }
 }
 

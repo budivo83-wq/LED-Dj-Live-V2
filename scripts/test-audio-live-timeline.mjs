@@ -8,6 +8,7 @@ const end = source.indexOf('function renderImportedAnalysis(', start);
 assert.ok(start >= 0 && end > start);
 const colors = ['#ffad65', '#9d7cff', '#f3d36b', '#e77cff', '#36d9e8', '#ff5a78'];
 const context = vm.createContext({
+  isAudioUiVisible: () => true,
   eventKinds: ['kick', 'snare', 'clap', 'tom', 'hihat', 'drop'],
   eventColors: colors,
   eventHistoryValues: [], eventHistoryColors: [],
@@ -39,4 +40,12 @@ for (let i = 0; i < 150; i += 1) {
   values[i % 6] = (i % 10 + 1) / 10;
   check(values);
 }
-console.log('Audio live timeline: PASS (silence, ties, all events and history rollover).');
+const previousMarkers = JSON.stringify(context.eventMarkers);
+context.isAudioUiVisible = () => false;
+for (let i = 0; i < 80; i++) context.updateEventTimeline(0, 0, 0.7, 0, 0, 0);
+assert.equal(JSON.stringify(context.eventMarkers), previousMarkers, 'hidden timeline must not write DOM');
+assert.ok(context.eventHistoryValues.every(value => value === 0.7), 'hidden history must keep recording');
+context.isAudioUiVisible = () => true;
+context.updateEventTimeline(0, 0, 0.7, 0, 0, 0);
+assert.ok(context.eventMarkers.every(marker => marker.style.background === colors[2]), 'show must render current history');
+console.log('Audio live timeline: PASS (silence, ties, rollover, hidden history and restoration).');

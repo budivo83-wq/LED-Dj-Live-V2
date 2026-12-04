@@ -16,7 +16,8 @@ expect(/function armPreviewBudgetPressure\(now, previewFrameMs, previewDrawMs, r
 expect(/const previewBudgetPressured = isPreviewBudgetUnderPressure\(now\);/, "draw loop should sample the preview pressure state");
 expect(/const pixelPreviewActive = String\(previewMode \|\| ""\)\.startsWith\("pixel"\);/, "pixel BIG/SMALL modes should be recognized as pixel previews");
 expect(/\|\| \(previewBudgetPressured && !pixelPreviewActive\);/, "non-pixel center previews should skip blits under pressure while pixel preview remains visible");
-expect(/const shellRawPreviewAllowed = \(\!previewBudgetPressured\)/, "raw preview should stop during preview pressure");
+expect(/const shellRawPreviewAllowed = !projectionActive[\s\S]{0,80}&& \(!previewBudgetPressured\)/,
+  "raw preview should stop during projection or preview pressure");
 expect(/schedulerDebugState\.previewBudgetPressureUntil = Math\.max\(0, Math\.round\(previewBudgetPressureUntil\)\);/, "scheduler debug state should expose the pressure deadline");
 
 if (failures.length) {

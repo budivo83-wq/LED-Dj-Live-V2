@@ -236,7 +236,8 @@ export function registerArtNetMasterFrameRoutes22EJ(app, { expressRef, store = a
         res.status(202).end();
         return;
       }
-      try { liveSender22DQ?.sendLatestMasterEvent?.({ frameId: clampInt(q.frameId, 0, 2147483647, 0), publishResult }); } catch {}
+      if (publishResult?.ok === false) return res.status(400).json(publishResult);
+      try { liveSender22DQ?.sendLatestMasterEvent?.({ frameId: clampInt(q.frameId, 0, 2147483647, 0), latest: store.getLatest(), publishResult }); } catch {}
       res.status(204).end();
     } catch (error) {
       res.status(400).json({ ok: false, version: STEP22EJ_ARTNET_MASTER_FRAME_VERSION, error: error.message });
@@ -258,7 +259,10 @@ export function registerArtNetMasterFrameRoutes22EJ(app, { expressRef, store = a
         format: body.format || 'rgb8',
         colorOrder: body.colorOrder || 'rgb'
       });
-      res.json(result);
+      if (result?.ok !== false && result?.dropped !== true && result?.accepted !== false) {
+        liveSender22DQ?.sendLatestMasterEvent?.({ frameId: clampInt(body.frameId, 0, 2147483647, 0), latest: store.getLatest(), publishResult: result });
+      }
+      res.status(result?.ok === false ? 400 : 200).json(result);
     } catch (error) {
       res.status(400).json({ ok: false, version: STEP22EJ_ARTNET_MASTER_FRAME_VERSION, error: error.message });
     }

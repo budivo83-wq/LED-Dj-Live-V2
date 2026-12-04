@@ -42,17 +42,17 @@ function sanitizeConfig(input = {}) {
   const mode = (value, allowed, fallback) => allowed.includes(s(value)) ? s(value) : fallback;
   const boolMode = (value, fallback) => ALLOWED_BINARY_MODES.includes(s(value).toLowerCase()) ? s(value).toLowerCase() : fallback;
   return {
-    outputIp: s(input.outputIp || input.host, DEFAULT_CONFIG.outputIp),
+    outputIp: s(input.outputIp ?? input.host, DEFAULT_CONFIG.outputIp),
     bindIp: s(input.bindIp || input.localAddress, DEFAULT_CONFIG.bindIp),
     targetMode: mode(input.targetMode, ALLOWED_TARGET_MODES, DEFAULT_CONFIG.targetMode),
     port: n(input.port, 1, 65535, DEFAULT_CONFIG.port),
     fps: n(input.fps, 1, 120, DEFAULT_CONFIG.fps),
     maxLiveFps: n(input.maxLiveFps, 1, 120, DEFAULT_CONFIG.maxLiveFps),
     bpm: n(input.bpm, 40, 240, DEFAULT_CONFIG.bpm),
-    stripCount: n(input.stripCount, 1, 64, DEFAULT_CONFIG.stripCount),
-    pixelsPerStrip: n(input.pixelsPerStrip, 1, 1000, DEFAULT_CONFIG.pixelsPerStrip),
-    universeStart: n(input.universeStart ?? input.startUniverse, 0, 32767, DEFAULT_CONFIG.universeStart),
-    pixelsPerUniverse: n(input.pixelsPerUniverse, 1, 170, DEFAULT_CONFIG.pixelsPerUniverse),
+    stripCount: n(input.stripCount, 0, 64, DEFAULT_CONFIG.stripCount),
+    pixelsPerStrip: n(input.pixelsPerStrip, 0, 1000, DEFAULT_CONFIG.pixelsPerStrip),
+    universeStart: input.universeStart ?? input.startUniverse ?? DEFAULT_CONFIG.universeStart,
+    pixelsPerUniverse: n(input.pixelsPerUniverse, 0, 170, DEFAULT_CONFIG.pixelsPerUniverse),
     packetPaceMs: n(input.packetPaceMs, 0, 25, DEFAULT_CONFIG.packetPaceMs),
     packetsPerBurst: n(input.packetsPerBurst, 1, 32, DEFAULT_CONFIG.packetsPerBurst),
     maxPendingBatchMs: n(input.maxPendingBatchMs, 50, 2000, DEFAULT_CONFIG.maxPendingBatchMs),
@@ -61,9 +61,11 @@ function sanitizeConfig(input = {}) {
     adaptiveFloorFps: n(input.adaptiveFloorFps, 1, 60, DEFAULT_CONFIG.adaptiveFloorFps),
     packetOrder: mode(input.packetOrder, ALLOWED_PACKET_ORDERS, DEFAULT_CONFIG.packetOrder),
     artSyncMode: mode(input.artSyncMode, ALLOWED_ARTSYNC_MODES, DEFAULT_CONFIG.artSyncMode),
+    artSyncEveryN: n(input.artSyncEveryN, 1, 120, DEFAULT_CONFIG.artSyncEveryN),
+    masterDriven: boolMode(input.masterDriven, DEFAULT_CONFIG.masterDriven),
     masterMaxAgeMs: n(input.masterMaxAgeMs, 100, 30000, DEFAULT_CONFIG.masterMaxAgeMs),
     lastGoodHoldMs: n(input.lastGoodHoldMs, 0, 60000, DEFAULT_CONFIG.lastGoodHoldMs),
-    blackoutAfterHold: Boolean(input.blackoutAfterHold ?? DEFAULT_CONFIG.blackoutAfterHold),
+    blackoutAfterHold: input.blackoutAfterHold == null ? DEFAULT_CONFIG.blackoutAfterHold : ['true', 'on', '1'].includes(String(input.blackoutAfterHold).toLowerCase()),
     visualPattern: ALLOWED_VISUAL_PATTERNS.includes(s(input.visualPattern || input.pattern)) ? s(input.visualPattern || input.pattern) : DEFAULT_CONFIG.visualPattern,
     sourceMode: ALLOWED_SOURCE_MODES.includes(s(input.sourceMode)) ? s(input.sourceMode) : DEFAULT_CONFIG.sourceMode
   };
@@ -104,9 +106,16 @@ export function registerArtNetLiveConfigRoutes22DX(app, { expressRef, rootDir = 
   });
 
   app.post('/api/artnet/live-config/apply', jsonParser, (req, res) => {
-    const config = sanitizeConfig(req.body || readConfig(configFile));
+    const config = sanitizeConfig({ ...readConfig(configFile), ...(req.body || {}) });
+    if (liveSender22DQ?.status?.().running) {
+      return res.status(409).json({ ok: false, saved: false, applied: false, reason: 'STOP_REQUIRED_BEFORE_CONFIG_APPLY' });
+    }
+    if (typeof liveSender22DQ?.configure !== 'function') {
+      return res.status(503).json({ ok: false, saved: false, applied: false, reason: 'SENDER_UNAVAILABLE' });
+    }
+    const status = liveSender22DQ.configure(config);
+    if (status?.ok === false) return res.status(409).json({ ...status, saved: false, applied: false });
     writeConfig(configFile, config);
-    const status = liveSender22DQ?.status?.() || null;
-    res.json({ ok: true, version: STEP22DX_ARTNET_LIVE_CONFIG_VERSION, saved: true, config, senderStatus: status });
+    res.json({ ok: true, version: STEP22DX_ARTNET_LIVE_CONFIG_VERSION, saved: true, applied: true, config, senderStatus: status });
   });
 }

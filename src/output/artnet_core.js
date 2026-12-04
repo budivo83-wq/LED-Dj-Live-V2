@@ -8,7 +8,7 @@ export function buildDefaultEightStripUniverseMap({
   pixelsPerStrip = 300,
   pixelsPerUniverse = 170,
   startUniverse = 0,
-  outputIp = "2.1.1.30",
+  outputIp = "",
   enabled = true
 } = {}) {
   const totalPixels = stripCount * pixelsPerStrip;

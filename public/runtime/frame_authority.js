@@ -28,7 +28,7 @@ export const FRAME_AUTHORITY_VERSION = "STEP22NI_FRAME_EVENT_FASTPATH";
 
 const ARTNET_MASTER_MIRROR_FLAG = "budilightArtNetMasterMirror22EJ";
 const ARTNET_MASTER_MIRROR_FPS_KEY = "budilightArtNetMasterMirrorFps22EJ";
-const DEFAULT_ARTNET_MASTER_MIRROR_FPS = 30;
+const DEFAULT_ARTNET_MASTER_MIRROR_FPS = 60;
 const DEFAULT_AUTHORITY_STATS_PUBLISH_MS = 250;
 const DEFAULT_AUTHORITY_FRAME_EVENT_MS = 0;
 
@@ -68,11 +68,23 @@ function artnetMirrorTargetFps() {
   }
 }
 
+function hasDirectArtNetPerformanceTransport() {
+  const transport = globalThis.__ledArtNetPerformanceTransportV1;
+  const consumers = globalThis.__ledFrameBusDirectConsumers;
+  return transport?.enabled === true
+    && Array.isArray(consumers)
+    && consumers.some((consumer) => consumer?.name === "artnet-performance-transport-v1");
+}
+
 function mirrorPacketToArtnetMaster(packet) {
   const runtime = getArtnetMirrorRuntime();
   if (!runtime) return;
   if (globalThis.__budilightArtNetMasterMirror22EJ) return;
   if (!artnetMirrorEnabled()) return;
+  if (hasDirectArtNetPerformanceTransport()) {
+    runtime.skipped += 1;
+    return;
+  }
   if (!packet || !(packet.frame instanceof Uint8Array)) return;
   if (typeof fetch !== "function") return;
   const frameId = Number(packet.frameId || 0);
@@ -175,7 +187,7 @@ function makeMeta(options = {}, dimensions, frame, producerStats) {
     policyVersion: FRAME_AUTHORITY_POLICY_VERSION,
     policyDecision: options.policy?.decision || "unknown",
     policyReason: options.policy?.reason || "unknown",
-    producer: normalizeSource(options.source),
+    producer: normalizeFrameSource(options.source),
     producerPublishCount: producerStats?.publishCount || 0,
     outputEnabled: Boolean(options.outputEnabled),
     serialPipelineEnabled: Boolean(options.serialPipelineEnabled),
@@ -291,7 +303,7 @@ export function createFrameAuthority(options = {}) {
   }
 
   function getMutableProducerStats(source) {
-    const producer = normalizeSource(source);
+    const producer = normalizeFrameSource(source);
     if (!producerStats.has(producer)) producerStats.set(producer, makeProducerStats());
     return producerStats.get(producer);
   }
@@ -392,9 +404,11 @@ export function createFrameAuthority(options = {}) {
       producerPublishCount: stats.publishCount
     };
     globalThis.__ledRenderCoreLastPublish = detail;
-    // STEP22MB: ArtNet MASTER upload is owned only by runtime/artnet_master_framebus_mirror_22ej.js.
-    // Do not upload here; otherwise Performance preview can produce two browser writers.
-    // mirrorPacketToArtnetMaster(packet);
+    // Performance is the master source when Generator is off. Send its
+    // authoritative frame through the same HTTP master endpoint that the
+    // proven Generator path uses. This keeps the transport independent of
+    // shell iframe timing and FrameBus DOM events.
+    if (source === FRAME_PRODUCERS.PREVIEW_RENDER) mirrorPacketToArtnetMaster(packet);
     dispatchFramePublishEvent(detail);
     publishAuthorityStatsNow();
     return packet;
@@ -423,6 +437,12 @@ export function createFrameAuthority(options = {}) {
     stats.lastFrameAgeMs = packet?.timestamp ? Math.max(0, now - Number(packet.timestamp)) : 0;
     stats.lastSource = String(packet?.source || "none");
     return packet;
+  }
+
+  function peekLatestFrame() {
+    // Read-only hot path for visual consumers. Unlike getLatestFrame(), this
+    // does not mutate output-consumer diagnostics on every preview repaint.
+    return frameBus.peekLatestFrame?.() || frameBus.getLatestFrame();
   }
 
   function recordConsumerPush(consumer, packet) {
@@ -482,6 +502,7 @@ export function createFrameAuthority(options = {}) {
     publishFrame,
     publishComposedFrame,
     getLatestFrame,
+    peekLatestFrame,
     subscribe,
     getLatestFrameId,
     getProducerStats,

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { artnetMasterFrameStore22EJ } from '../output/artnet_master_frame_store_22ej.js';
 import { ARTNET_LIVE_DEFAULTS } from '../../shared/artnet_live_defaults.js';
 import { freezeUniqueList } from './live_output_common.js';
 import {

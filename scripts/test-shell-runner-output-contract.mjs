@@ -62,6 +62,21 @@ const requiredPatterns = [
     pattern: /message\.type === "led-runner-heartbeat"/,
     note: "shell message contract must recognize heartbeat event type",
   },
+  {
+    file: "public/runtime/shell_message_contract.js",
+    pattern: /RUNNER_PREVIEW_MONITOR_FRAME: "runner:preview-monitor-frame"/,
+    note: "shell message contract must classify output-owned preview frames",
+  },
+  {
+    file: "public/output_runner.js",
+    pattern: /message\.type === "led-preview-monitor-frame"/,
+    note: "output runner must relay monitor frames without treating them as telemetry",
+  },
+  {
+    file: "public/shell.js",
+    pattern: /SHELL_MESSAGE_ACTIONS\.RUNNER_PREVIEW_MONITOR_FRAME/,
+    note: "shell must route monitor frames to the cached Performance view",
+  },
 ];
 
 const failures = [];

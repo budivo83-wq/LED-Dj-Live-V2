@@ -1,3 +1,5 @@
+import { createAudioAnalysisScheduler } from './runtime/audio_analysis_scheduler.js';
+
 const $ = (id) => document.getElementById(id);
 const startButton = $('startBtn');
 const status = $('status');
@@ -38,6 +40,10 @@ window.addEventListener('message', (event) => {
   document.body.classList.remove('audio-ui-hidden');
   try { window.focus?.(); } catch {}
 });
+function isAudioUiVisible() {
+  return !document.hidden && !document.body.classList.contains('audio-ui-hidden');
+}
+
 const bpmNode = $('bpm');
 if (bpmNode) bpmNode.innerHTML = '<strong data-bpm-number>—</strong><span class="muted" data-bpm-label>BPM · waiting</span>';
 const bpmNumberNode = bpmNode?.querySelector('[data-bpm-number]');
@@ -601,8 +607,18 @@ let frequencyData = null;
 let transientFrequencyData = null;
 let previousSpectrum = null;
 let previousTransientSpectrum = null;
-let rafId = 0;
-let lastPaintAt = 0;
+const analysisScheduler = createAudioAnalysisScheduler({
+  tick: paint,
+  intervalMs: 1000 / 30,
+  onError(error) {
+    console.warn('[audio-analysis] analysis tick failed', error);
+    stopAudioAnalysis().then(() => {
+      status.textContent = 'AUDIO ERROR · RESTART MICROPHONE';
+      startButton.title = String(error?.message || error);
+    }).catch(cleanupError => console.warn('[audio-analysis] cleanup failed', cleanupError));
+  }
+});
+let audioStartBusy = false;
 let lastBeatAt = 0;
 let beatPeriodMs = 0;
 let beatTimes = [];
@@ -769,12 +785,13 @@ const paintControls = {
 };
 
 function renderBeat128(state = {}) {
+  phraseLockConfidence = clamp01(tempoConfidence * 0.58 + downbeatConfidence * 0.42);
+  if (!isAudioUiVisible()) return;
   const cycleBars = Math.max(1, cycleLength / 4);
   $('cycleBeat').textContent = state.beat ? `Beat ${state.beat} / ${cycleLength}` : '—';
   $('cycleBar').textContent = state.beat ? `bar ${state.bar} / ${cycleBars} · beat ${state.beatInBar} / 4` : `bar — / ${cycleBars} · beat — / 4`;
   $('cycleProgress').style.width = `${state.beat ? Math.round(state.beat / cycleLength * 100) : 0}%`;
   $('downbeatConfidence').textContent = `downbeat confidence ${Math.round(clamp01(state.confidence) * 100)}%`;
-  phraseLockConfidence = clamp01(tempoConfidence * 0.58 + downbeatConfidence * 0.42);
   phraseSummary.textContent = state.beat ? `Phrase ${Math.floor((state.beat - 1) / 16) + 1}/${Math.max(1, Math.ceil(cycleLength / 16))} · ${state.beatInBar === 1 ? 'downbeat' : `beat ${state.beatInBar}`} · ${phraseLockConfirmed ? 'LOCKED' : 'SEARCHING'} ${Math.round(phraseLockConfidence * 100)}% · boundary ${Math.round(phraseBoundaryConfidence * 100)}%` : 'Phrase 1/4 · čekám na první beat';
   for (let index = 0; index < beatMeter.children.length; index += 1) {
     const bar = beatMeter.children[index];
@@ -806,13 +823,14 @@ function updateStructure(now, energy, kick, motion, brightness) {
       sectionState = next;
       lastSectionChangeAt = now;
       sectionCandidateCount = 0;
-      structureEvent.textContent = `Structure history · ${sectionState} confirmed`;
     }
   } else {
     sectionCandidate = sectionState;
     sectionCandidateCount = 0;
   }
+  if (!isAudioUiVisible()) return;
   const structureConfidence = clamp01(sectionCandidateCount / 6);
+  if (lastSectionChangeAt > 0) structureEvent.textContent = `Structure history · ${sectionState} confirmed`;
   structureSummary.textContent = `Structure · ${sectionState} · energy ${Math.round(recent * 100)}% · novelty ${Math.round(novelty * 100)}%${structureConfidence > 0 ? ` · next ${sectionCandidate} ${Math.round(structureConfidence * 100)}%` : ''}`;
   const buckets = 32;
   for (let index = 0; index < structureBars.length; index += 1) {
@@ -843,6 +861,7 @@ function updateEventTimeline(kick, snare, clap, tom, hihat, drop) {
     eventHistoryValues.shift();
     eventHistoryColors.shift();
   }
+  if (!isAudioUiVisible()) return;
   for (let index = 0; index < eventMarkers.length; index += 1) {
     const marker = eventMarkers[index];
     const value = eventHistoryValues[index];
@@ -903,7 +922,7 @@ function advanceBeat(now, confidence = 0.5, updateTempo = true, downbeat = false
         candidateCounts.set(rounded, (candidateCounts.get(rounded) || 0) + 1);
       });
       const candidates = [...candidateCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([bpm]) => `${bpm} BPM`);
-      tempoCandidatesSummary.textContent = `Tempo candidates · ${candidates.join(' · ') || 'waiting'}`;
+      if (isAudioUiVisible()) tempoCandidatesSummary.textContent = `Tempo candidates · ${candidates.join(' · ') || 'waiting'}`;
       const sorted = [...beatTimes, normalizedInterval].filter((value) => value >= 350 && value <= 900).sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
       const deviations = sorted.map((value) => Math.abs(value - median)).sort((a, b) => a - b);
@@ -1114,6 +1133,7 @@ function updateAutocorrelationTempo(now, onset) {
 }
 
 function updateValue(name, value) {
+  if (!isAudioUiVisible()) return;
   const normalized = clamp01(value);
   const ui = signalUi[name];
   if (!ui) return;
@@ -1147,6 +1167,7 @@ function updateBandUi(values, floors) {
     const previous = bandDisplayValues[name] || 0;
     const displayValue = smooth(previous, target, target >= previous ? 0.16 : 0.075);
     bandDisplayValues[name] = displayValue;
+    if (!isAudioUiVisible()) continue;
     ui.bar.style.width = `${Math.round(displayValue * 100)}%`;
     ui.energy.textContent = value.toFixed(2);
     ui.floor.textContent = (floors[name] || 0).toFixed(2);
@@ -1156,6 +1177,7 @@ function updateBandUi(values, floors) {
 function updateDiagnostics(now, rmsDb, confidence, analysisCost = 0) {
   diagnosticFrameCount += 1;
   if (now - diagnosticLastAt < 500) return;
+  if (!isAudioUiVisible()) { diagnosticLastAt = now; diagnosticFrameCount = 0; return; }
   const seconds = Math.max(0.001, (now - diagnosticLastAt) / 1000);
   diagnosticValues.fps.textContent = `${Math.round(diagnosticFrameCount / seconds)} FPS`;
   diagnosticValues.sampleRate.textContent = audioContext ? `${audioContext.sampleRate} Hz` : '—';
@@ -1187,6 +1209,7 @@ function updateStableEventValue(name, value) {
 }
 
 function renderEventConfidence(confidence) {
+  if (!isAudioUiVisible()) return;
   const pct = (value) => `${Math.round(clamp01(value) * 100)}%`;
   eventConfidenceSummary.textContent = `Confidence · kick ${pct(confidence.kick)} · snare ${pct(confidence.snare)} · clap ${pct(confidence.clap)} · tom ${pct(confidence.tom)} · hi-hat ${pct(confidence.hihat)}`;
 }
@@ -1283,7 +1306,7 @@ function applyMappings(now, signals, analysis = {}) {
     const value = smooth(previous, targetValue, 1 - smoothing * 0.9);
     mappedSmoothingState[target] = value;
     mapped[target] = value;
-    if (controls?.output) controls.output.textContent = value.toFixed(2);
+    if (isAudioUiVisible() && controls?.output) controls.output.textContent = value.toFixed(2);
   });
   window.leddjMappedAudioState = Object.freeze({ timestamp: now, ...mapped });
   publishAudioBridge(now, mapped, false, analysis);
@@ -1421,12 +1444,11 @@ function registerBeat(now, confidence, downbeat = false) {
   }
   advanceBeat(now, confidence, false, downbeat);
   phraseBeat = (phraseBeat + 1) % 16;
-  $('beatState').textContent = 'LOCKED';
+  if (isAudioUiVisible()) $('beatState').textContent = 'LOCKED';
 }
 
 async function stopAudioAnalysis() {
-  cancelAnimationFrame(rafId);
-  rafId = 0;
+  analysisScheduler.stop();
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   sourceNode?.disconnect();
@@ -1529,39 +1551,21 @@ async function switchAudioInput() {
 }
 
 function paint(now) {
-  if (!analyser) return;
-  rafId = requestAnimationFrame(paint);
-  if (now - lastPaintAt < 33) return;
-  lastPaintAt = now;
+  if (!analyser) { analysisScheduler.stop(); return; }
   const analysisStartedAt = performance.now();
   analyser.getFloatTimeDomainData(timeData);
   analyser.getByteFrequencyData(frequencyData);
   transientAnalyser?.getByteFrequencyData(transientFrequencyData);
   ensureBandRanges();
 
-  const width = waveCanvas.clientWidth;
-  const height = waveCanvas.clientHeight;
-  if (width !== waveformWidth || timeData.length !== waveformSampleCount) {
-    waveformWidth = width;
-    waveformSampleCount = timeData.length;
-    waveformXScale = width / Math.max(1, timeData.length - 1);
-  }
-  wave.fillStyle = '#091321';
-  wave.fillRect(0, 0, width, height);
-  wave.strokeStyle = '#36d9e8';
-  wave.lineWidth = 1.5;
-  wave.beginPath();
   let sum = 0;
   let peak = 0;
   for (let i = 0; i < timeData.length; i += 1) {
     const value = timeData[i];
     sum += value * value;
     peak = Math.max(peak, Math.abs(value));
-    const x = i * waveformXScale;
-    const y = height / 2 - value * height * 0.42;
-    if (i === 0) wave.moveTo(x, y); else wave.lineTo(x, y);
   }
-  wave.stroke();
+  renderAudioWaveform();
 
   const rms = Math.sqrt(sum / timeData.length) || 1e-6;
   const rmsDb = Math.max(-60, 20 * Math.log10(rms));
@@ -1749,12 +1753,6 @@ function paint(now) {
   lastEnergy = smooth(lastEnergy, energy, 0.25);
   if (breakdownActive && likelyDownbeat && autoReanchor) { breakdownActive = false; if (paintControls.cycleState) paintControls.cycleState.textContent = 'RE-ANCHORED AFTER DROP'; }
 
-  if (paintControls.rms) paintControls.rms.textContent = rmsDb.toFixed(1);
-  if (paintControls.peak) paintControls.peak.textContent = Math.max(-60, 20 * Math.log10(peak || 1e-6)).toFixed(1);
-  if (paintControls.lufs) paintControls.lufs.textContent = Math.max(-60, rmsDb - 5).toFixed(1);
-  if (paintControls.clip) paintControls.clip.textContent = peak > 0.98 ? '1' : '0';
-  updateValue('energy', signalState.energy); updateValue('motion', signalState.motion); updateValue('brightness', signalState.brightness); updateValue('pulse', signalState.pulse);
-  updateStableEventValue('kick', kick); updateStableEventValue('snare', snare); updateStableEventValue('clap', clap); updateStableEventValue('tom', tom); updateStableEventValue('hihat', hihat); updateStableEventValue('vocal', vocal); updateStableEventValue('drop', drop);
   const bpm = beatPeriodMs ? Math.round(60000 / beatPeriodMs * 10) / 10 : 0;
   publishAudioBpm(now, bpm, tempoConfidence);
   applyMappings(now, signalState, { bpm, tempoConfidence });
@@ -1762,6 +1760,17 @@ function paint(now) {
   updateDiagnostics(now, rmsDb, analysisConfidence, performance.now() - analysisStartedAt);
   recordAnalysisSample(now, { bpm, kick, snare, clap, tom, hihat, drop, rawKick, rawSnare, rawClap, rawTom, rawHihat });
   publishAnalysisState(now, { bpm, kick, snare, clap, tom, hihat, vocal, drop, confidence: analysisConfidence, eventConfidence });
+  renderAudioMeters(now, rmsDb, peak, bpm, onset, kick, snare, clap, tom, hihat, vocal, drop);
+}
+
+function renderAudioMeters(now, rmsDb, peak, bpm, onset, kick, snare, clap, tom, hihat, vocal, drop) {
+  if (!isAudioUiVisible()) return;
+  if (paintControls.rms) paintControls.rms.textContent = rmsDb.toFixed(1);
+  if (paintControls.peak) paintControls.peak.textContent = Math.max(-60, 20 * Math.log10(peak || 1e-6)).toFixed(1);
+  if (paintControls.lufs) paintControls.lufs.textContent = Math.max(-60, rmsDb - 5).toFixed(1);
+  if (paintControls.clip) paintControls.clip.textContent = peak > 0.98 ? '1' : '0';
+  updateValue('energy', signalState.energy); updateValue('motion', signalState.motion); updateValue('brightness', signalState.brightness); updateValue('pulse', signalState.pulse);
+  updateStableEventValue('kick', kick); updateStableEventValue('snare', snare); updateStableEventValue('clap', clap); updateStableEventValue('tom', tom); updateStableEventValue('hihat', hihat); updateStableEventValue('vocal', vocal); updateStableEventValue('drop', drop);
   if (bpmNumberNode) bpmNumberNode.textContent = bpm ? String(bpm) : '—';
   if (bpmLabelNode) bpmLabelNode.textContent = bpm ? `BPM · LOCKED ${Math.round(tempoConfidence * 100)}%` : 'BPM · waiting';
   if (paintControls.beatConfidence) paintControls.beatConfidence.textContent = `${Math.round(clamp01(onset + 0.35) * 100)}%`;
@@ -1773,11 +1782,35 @@ function paint(now) {
   }
 }
 
+function renderAudioWaveform() {
+  if (!isAudioUiVisible()) return;
+  const width = waveCanvas.clientWidth;
+  const height = waveCanvas.clientHeight;
+  if (width !== waveformWidth || timeData.length !== waveformSampleCount) {
+    waveformWidth = width;
+    waveformSampleCount = timeData.length;
+    waveformXScale = width / Math.max(1, timeData.length - 1);
+  }
+  wave.fillStyle = '#091321';
+  wave.fillRect(0, 0, width, height);
+  wave.strokeStyle = '#36d9e8';
+  wave.lineWidth = 1.5;
+  wave.beginPath();
+  for (let i = 0; i < timeData.length; i += 1) {
+    const x = i * waveformXScale;
+    const y = height / 2 - timeData[i] * height * 0.42;
+    if (i === 0) wave.moveTo(x, y); else wave.lineTo(x, y);
+  }
+  wave.stroke();
+}
+
 startButton.addEventListener('pointerdown', () => {
   if (!analyser && status) status.textContent = 'MICROPHONE · REQUESTING…';
 });
 
 startButton.addEventListener('click', async () => {
+  if (audioStartBusy) return;
+  audioStartBusy = true;
   try {
     if (analyser) {
       await stopAudioAnalysis();
@@ -1837,8 +1870,7 @@ startButton.addEventListener('click', async () => {
     startButton.disabled = false;
     inputSelect.disabled = false;
     await refreshAudioInputs();
-    cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(paint);
+    if (analyser && audioContext?.state !== 'closed') analysisScheduler.start();
   } catch (error) {
     const reason = error?.name || error?.message || 'unknown error';
     status.textContent = `MICROPHONE ERROR · ${reason}`;
@@ -1847,6 +1879,8 @@ startButton.addEventListener('click', async () => {
     startButton.textContent = 'Retry microphone';
     startButton.title = String(error?.message || reason);
     console.warn('[audio-analysis] microphone start failed', error);
+  } finally {
+    audioStartBusy = false;
   }
 });
 

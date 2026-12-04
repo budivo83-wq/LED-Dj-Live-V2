@@ -416,6 +416,15 @@ armLoadTimeout();
 startRunnerWatchdog();
 
 window.addEventListener("message", (event) => {
+  const monitorControl = event?.data;
+  if (monitorControl?.type === "led-preview-monitor-active") {
+    const knownUiSource = Array.from(uiFramesByView.values())
+      .some((frame) => frame?.contentWindow === event.source);
+    if (knownUiSource) {
+      try { runnerFrame.contentWindow?.postMessage(monitorControl, "*"); } catch {}
+      return;
+    }
+  }
   if (event.data?.type === "leddj-main-navigate" && isView(String(event.data.view || "")) && event.data.view !== "audio-analysis.html") {
     navigateToView(event.data.view);
     return;
@@ -493,6 +502,47 @@ window.addEventListener("message", (event) => {
     runnerLoadingStartedAt = 0;
     lastRunnerReadyAt = performance.now();
     recordBootEvent("runner", "ready", formatReadyDetail(classification.detail));
+    // The hidden runner can finish booting before the visible Performance
+    // iframe emits its first state-sync message.  In that race it keeps the
+    // default state (and, with ledStartOff, produces no authoritative master
+    // frame), while the visible preview still shows the operator's ON state.
+    // Seed the runner from the same-origin persisted Performance state as
+    // soon as it announces readiness; later live UI messages still override
+    // this snapshot normally.
+    try {
+      const rawState = window.localStorage?.getItem("led-engine-state-v3");
+      const persistedState = rawState ? JSON.parse(rawState) : null;
+      if (persistedState && typeof persistedState === "object") {
+        runnerFrame.contentWindow?.postMessage({
+          type: "led-state-sync",
+          state: persistedState,
+          reason: "shell-runner-bootstrap"
+        }, "*");
+      }
+    } catch {
+      // Runner bootstrap state is best-effort; normal UI relay remains active.
+    }
+    try {
+      uiFrame.contentWindow?.postMessage({
+        type: "led-state-sync-request",
+        reason: "shell-runner-ready"
+      }, "*");
+    } catch {
+      // The persisted snapshot above remains the fallback bootstrap path.
+    }
+    // Power is also maintained as a live in-memory toggle. If the operator
+    // has Performance visibly ON, relay that edge explicitly as a final
+    // bootstrap guard; this covers sessions where the state commit was
+    // coalesced or never persisted before the runner loaded.
+    try {
+      const powerButton = uiFrame.contentDocument?.getElementById("onoff");
+      const powerText = String(powerButton?.textContent || "").trim().toUpperCase();
+      if (powerText === "ON") {
+        runnerFrame.contentWindow?.postMessage({ type: "led-power", enabled: true }, "*");
+      }
+    } catch {
+      // State-sync request remains the primary path.
+    }
     updateBootDiag();
     maybeShowUi();
     return;
@@ -501,6 +551,18 @@ window.addEventListener("message", (event) => {
     touchRunnerSignal();
     lastRunnerHeartbeatAt = performance.now();
     lastRunnerHeartbeatDetail = classification.detail || null;
+    return;
+  }
+  if (classification.action === SHELL_MESSAGE_ACTIONS.RUNNER_PREVIEW_MONITOR_FRAME) {
+    // The operator's Pixel Big popup belongs to Performance even if the shell
+    // is currently displaying another cached view. Forward the already
+    // composed RGB frame directly; do not make the monitor compose it again.
+    try {
+      const performanceFrame = uiFramesByView.get(DEFAULT_VIEW);
+      performanceFrame?.contentWindow?.postMessage({ ...event.data }, "*");
+    } catch {
+      recordBootEvent("shell", "relay-failed", "led-preview-monitor-frame");
+    }
     return;
   }
   if (classification.action === SHELL_MESSAGE_ACTIONS.RUNNER_OUTPUT_FRAME) {

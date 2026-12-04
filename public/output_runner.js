@@ -48,7 +48,7 @@ function bindHostRelay() {
     if (event.source !== window.parent) return;
     const message = event.data;
     if (!message || typeof message !== "object") return;
-    if (message.type !== "led-power" && message.type !== "led-state-sync") return;
+    if (message.type !== "led-power" && message.type !== "led-state-sync" && message.type !== "led-preview-monitor-active") return;
     forwardToFrame(message);
     bus?.post(message);
   });
@@ -61,6 +61,11 @@ function handleRunnerMessage(event) {
 
   if (message.type === "led-runner-loading" || message.type === "led-runner-ready") {
     if (message.type === "led-runner-ready") lastRunnerReadyAt = performance.now();
+    relayToParent(message);
+    return;
+  }
+
+  if (message.type === "led-preview-monitor-frame") {
     relayToParent(message);
     return;
   }

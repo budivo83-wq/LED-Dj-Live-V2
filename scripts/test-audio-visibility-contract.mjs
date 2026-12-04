@@ -11,7 +11,7 @@ assert.ok(hideStart >= 0 && hideEnd > hideStart, 'hide handler boundary must exi
 const hide = source.slice(hideStart, hideEnd);
 assert.match(hide, /document\.body\.classList\.add\('audio-ui-hidden'\)/, 'hide must only apply the UI hidden state');
 assert.doesNotMatch(hide, /stopAudioAnalysis\(\)/, 'hide must not stop the audio session');
-assert.doesNotMatch(hide, /cancelAnimationFrame/, 'hide must not cancel the render loop');
+assert.doesNotMatch(hide, /analysisScheduler\.stop/, 'hide must not stop the analysis scheduler');
 assert.match(hide, /window\.opener\?\.focus/, 'hide must return focus to the owner window');
 
 const showStart = source.indexOf("window.addEventListener('message'");
@@ -21,4 +21,4 @@ assert.match(show, /event\.data\?\.type !== 'audio-analysis-show'/, 'show handle
 assert.match(show, /document\.body\.classList\.remove\('audio-ui-hidden'\)/, 'show must restore the UI');
 assert.match(show, /window\.focus/, 'show must restore window focus');
 
-console.log('Audio visibility contract: PASS (hide UI only, preserve session/RAF, restore on show message).');
+console.log('Audio visibility contract: PASS (hide UI only, preserve session/scheduler, restore on show message).');

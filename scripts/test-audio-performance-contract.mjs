@@ -6,13 +6,12 @@ const paintStart = source.indexOf('function paint(now)');
 const paintEnd = source.indexOf("startButton.addEventListener('pointerdown'", paintStart);
 assert.ok(paintStart >= 0 && paintEnd > paintStart, 'paint boundary must exist');
 const paint = source.slice(paintStart, paintEnd);
+assert.match(source, /intervalMs: 1000 \/ 30/, 'analysis must target 30 Hz');
 
-assert.match(paint, /now - lastPaintAt < 33/, 'analysis must be throttled near 30 FPS');
-assert.match(paint, /lastPaintAt = now/, 'paint throttle timestamp must be updated');
 assert.match(paint, /const analysisStartedAt = performance\.now\(\)/, 'analysis work must have a start timestamp');
 assert.match(paint, /performance\.now\(\) - analysisStartedAt/, 'analysis work cost must be measured');
 assert.match(paint, /updateDiagnostics\(now, rmsDb, analysisConfidence/, 'measured cost must reach diagnostics');
-assert.match(paint, /requestAnimationFrame\(paint\)/, 'throttling must preserve the RAF loop');
+assert.doesNotMatch(paint, /requestAnimationFrame/, 'analysis must not depend on RAF');
 assert.match(source, /const spectrumBars = \[\.\.\.spectrum\.children\]/, 'spectrum bars must be cached outside the paint loop');
 assert.match(source, /const signalUi = Object\.fromEntries/, 'signal UI nodes must be cached outside the paint loop');
 assert.match(source, /if \(ui\.lastWidth !== width\)/, 'signal bar writes must be change-gated');

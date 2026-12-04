@@ -1,8 +1,22 @@
 try{const r=await fetch("/api/runtime-profile");window.RUNTIME_PROFILE=await r.json();}catch{window.RUNTIME_PROFILE={};}
+const PREVIEW_DEFAULTS_60_MIGRATION_KEY = 'led-preview-defaults-60-v2';
 function applyLocalPreviewRuntimeProfile(profile){
   const out = { ...(profile || {}) };
   try {
     const settings = JSON.parse(localStorage.getItem('led-engine-settings-v1') || '{}');
+    // Existing installations can retain the historical NORMAL-PC 24/30 FPS
+    // values even though every current UI/default says 60. Migrate once at
+    // Performance boot so the fix does not depend on opening Settings first.
+    if (localStorage.getItem(PREVIEW_DEFAULTS_60_MIGRATION_KEY) !== '1') {
+      settings.previewFps = 60;
+      settings.layerPreviewFps = 60;
+      settings.shaderPreviewFps = 60;
+      localStorage.setItem('led-engine-settings-v1', JSON.stringify(settings));
+      localStorage.setItem('budilightLivePreviewFpsCap', '60');
+      localStorage.setItem('budilightShellLivePreviewFpsCap', '60');
+      localStorage.setItem('budilightShellLiveMonitorRenderFps', '60');
+      localStorage.setItem(PREVIEW_DEFAULTS_60_MIGRATION_KEY, '1');
+    }
     const previewFps = Number(settings.previewFps || localStorage.getItem('budilightLivePreviewFpsCap') || localStorage.getItem('budilightShellLivePreviewFpsCap') || 0);
     if (Number.isFinite(previewFps) && previewFps > 0) {
       out.previewFps = Math.max(1, Math.min(60, Math.round(previewFps)));
@@ -122,10 +136,10 @@ import {
   rememberShaderWarmupSceneRuntime,
   rememberShaderModuleWarmupRuntime
 } from "./runtime/shader_warmup_cache.js";
-import { createRenderPipeline } from "./runtime/render_pipeline.js?v=37ee-original-shader-preview";
+import { createRenderPipeline } from "./runtime/render_pipeline.js?v=37el-shell-active-frame-source";
 import { createFpsGovernor, FPS_DOMAINS } from "./runtime/fps_governor.js";
 import { getRuntimeFrameBus } from "./runtime/frame_bus.js";
-import { getRuntimeFrameAuthority } from "./runtime/frame_authority.js";
+import { getRuntimeFrameAuthority } from "./runtime/frame_authority.js?v=performance-http-master-direct";
 import { installRuntimeDebugHook } from "./runtime/runtime_debug.js";
 import { createFrameComposer } from "./runtime/frame_composer.js";
 import { createPreviewModeRuntime } from "./runtime/preview_mode_runtime.js";
@@ -1811,13 +1825,12 @@ function renderGpuFrame() {
   if (!scene) return null;
   const transitionScene = Boolean(scene.blendTransition)
     || scene.layers?.some((layer) => Boolean(layer?.transition));
-  // The GPU scene can compile and publish the new program before the output
-  // frame observes the transition uniforms, which makes simultaneous Step
-  // Sequencer changes appear as a hard jump. During a fade use the authoritative
-  // CPU compositor: it mixes the captured previous layer state and the current
-  // state for every pixel, including animation, palette, params, flip and FX.
-  // This path is intentionally limited to the short transition window.
-  if (transitionScene) return null;
+  // Layer and blend transitions are part of the scene shader itself. Falling
+  // back to the per-pixel CPU compositor here made a two-layer fade roughly
+  // twice as expensive and caused the large-preview clock to collapse after
+  // consecutive sequencer changes. Keep the transition on the GPU; the scene
+  // payload already contains the captured previous animation, palette, params,
+  // flip and FX state and the shader mixes it using the same eased progress.
   const blendMode = String(scene.blendMode || "");
   gpuOutputBlendMode = blendMode;
   gpuOutputRenderer.resize?.(W, H);
@@ -1829,7 +1842,7 @@ function renderGpuFrame() {
   return {
     frame,
     renderMs,
-    renderer: "gpu-readback"
+    renderer: transitionScene ? "gpu-transition-readback" : "gpu-readback"
   };
 }
 

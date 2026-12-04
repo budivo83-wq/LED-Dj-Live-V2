@@ -2025,7 +2025,8 @@ function options(list, selected) {
 }
 
 function formatRouteSegments(physical = {}) {
-  const parts = Array.isArray(physical?.routeSegments) ? physical.routeSegments : [];
+  const explicit = Array.isArray(physical?.routeSegments) ? physical.routeSegments : [];
+  const parts = explicit.length ? explicit : buildPreviewRouteParts({ physical });
   if (!parts.length) return '';
   return parts.map((part) => `U${part.universe}:${part.startAddress}:${part.pixelCount}`).join(' | ');
 }
@@ -2148,7 +2149,7 @@ async function sendProbeFrame(kind = 'part') {
       host: cfg.outputIp || '2.1.1.30',
       port: Number(cfg.port || 6454),
       startUniverse: Number(cfg.universeStart || 0),
-      fps: Number(cfg.fps || 30),
+      fps: Number(cfg.fps || 60),
       stripCount: Number(cfg.stripCount || mapping.virtual.height || 8),
       pixelsPerStrip: Number(cfg.pixelsPerStrip || mapping.virtual.width || 300),
       pixelsPerUniverse: Number(cfg.pixelsPerUniverse || 170),

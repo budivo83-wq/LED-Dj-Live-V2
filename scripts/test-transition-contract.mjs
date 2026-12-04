@@ -46,5 +46,9 @@ assert.match(quickStepSource, /beginLayerTransition\(layer, \{ transition: true 
 const appBridgeSource = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 assert.match(appBridgeSource, /const beginLayerTransition\s*=\s*\(layer, options = \{\}\)/);
 assert.match(appBridgeSource, /beginLayerTransition, randomizeParams/);
-assert.match(appBridgeSource, /if \(transitionScene\) return null/);
-console.log('Transition contract: PASS (manual layer/blend transitions and Step Sequencer fades enabled).');
+assert.doesNotMatch(appBridgeSource, /if \(transitionScene\) return null/);
+assert.match(appBridgeSource, /renderer:\s*transitionScene\s*\?\s*"gpu-transition-readback"/);
+assert.match(renderPipelineSource, /acceptedAuthoritativeFrame/);
+assert.match(renderPipelineSource, /!shellLiveMonitorOnly\s*\|\|\s*!acceptedAuthoritativeFrame/);
+assert.match(renderPipelineSource, /const projectionActive = detachedProjectionClockActive\(\)/);
+console.log('Transition contract: PASS (GPU fades enabled and shell preview reuses authoritative frames).');

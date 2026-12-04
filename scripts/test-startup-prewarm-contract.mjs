@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { runStartupWarmupFlow } from "../public/runtime/startup_warmup.js";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const startup = read("public/runtime/startup_warmup.js");
@@ -17,4 +18,41 @@ assert.match(queue, /if \(gpuWarmupQueue\.length && isTransitionActive\(\)\)/);
 assert.match(queue, /setTimeout\(processGpuWarmupQueue, 180\)/);
 assert.match(app, /isTransitionActive: \(\) => Object\.values\(transitions\)\.some\(\(entry\) =>/);
 
-console.log("Startup prewarm contract passed (thumbnail boot cache + fade-safe GPU warmup).");
+async function runWarmup({ outputActive, shellViewOnly, strictStartupPrewarm = false }) {
+  const calls = { thumbnails: 0, shaders: 0, fullPrewarm: 0 };
+  const windowRef = {
+    __ledOutputPipelineStatus: { enabled: outputActive },
+    setTimeout(callback) {
+      callback();
+      return 1;
+    }
+  };
+  await runStartupWarmupFlow({
+    runtimeProfile: { startupThumbPreload: true },
+    headless: false,
+    shellViewOnly,
+    skipStartupLoading: false,
+    strictStartupPrewarm,
+    embeddedRuntime: false,
+    startupStep() {},
+    preloadShellViewStartup: async () => {},
+    preloadThumbnailCache: async () => { calls.thumbnails += 1; },
+    preloadNeighborShaders: () => { calls.shaders += 1; },
+    warmupStoredShaderScenes: async () => { calls.shaders += 1; },
+    warmupStoredShaderModules: async () => { calls.shaders += 1; },
+    preloadEverythingForStartup: async () => { calls.fullPrewarm += 1; },
+    lists: {},
+    state: {},
+    windowRef
+  });
+  return calls;
+}
+
+assert.equal((await runWarmup({ outputActive: true, shellViewOnly: true })).thumbnails, 0);
+assert.equal((await runWarmup({ outputActive: false, shellViewOnly: true })).thumbnails, 1);
+assert.deepEqual(
+  await runWarmup({ outputActive: true, shellViewOnly: false, strictStartupPrewarm: true }),
+  { thumbnails: 0, shaders: 0, fullPrewarm: 0 }
+);
+
+console.log("Startup prewarm contract passed (live-output warmups are deferred).");

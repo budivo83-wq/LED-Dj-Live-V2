@@ -167,8 +167,8 @@ function presetDefaults(preset, raspi) {
     debugHiddenRefreshMs: raspi ? 7000 : 9000,
     hardwareStatsCacheMs: raspi ? 3000 : 2500,
     hardwareStatsPollMs: raspi ? 6000 : 5000,
-    previewFps: raspi ? 16 : 30,
-    shaderPreviewFps: raspi ? 10 : 24,
+    previewFps: raspi ? 16 : 60,
+    shaderPreviewFps: raspi ? 10 : 60,
     galleryFps: raspi ? 8 : 12,
     thumbnailFps: raspi ? 3 : 6,
     thumbnailCacheEntries: raspi ? 256 : 192,
@@ -258,7 +258,7 @@ export function createRuntimeProfile() {
     outputPipelineStatsMs: selectInt("LED_OUTPUT_PIPELINE_STATS_MS", 750),
     // Main visible preview cadence is operator-configurable. Keep the legacy
     // live monitor fallback at a normal-PC rate instead of silently forcing 6 FPS.
-    livePreviewFpsCap: selectInt("LED_LIVE_PREVIEW_FPS_CAP", raspi ? 4 : 30),
+    livePreviewFpsCap: selectInt("LED_LIVE_PREVIEW_FPS_CAP", raspi ? 4 : 60),
     liveRawPreviewGapMs: selectInt("LED_LIVE_RAW_PREVIEW_GAP_MS", 900),
     // STEP37AI: cosmetic/operator UI is deliberately slower while live output
     // is active. These can be overridden from env if design work needs faster

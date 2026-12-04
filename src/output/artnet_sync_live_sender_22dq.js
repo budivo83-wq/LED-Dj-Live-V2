@@ -184,7 +184,7 @@ function subnetBroadcastFromIp(value) {
 function resolveTargetAddress(options = {}, stateOptions = {}) {
   const targetMode = String(options.targetMode || stateOptions.targetMode || 'unicast').trim();
   const bindIp = String(options.bindIp || options.localAddress || stateOptions.bindIp || stateOptions.localAddress || '').trim();
-  const configured = String(options.outputIp || options.host || stateOptions.outputIp || stateOptions.host || '2.1.1.30').trim();
+  const configured = String(options.outputIp ?? options.host ?? stateOptions.outputIp ?? stateOptions.host ?? '').trim();
   if (targetMode === 'global-broadcast') return { targetIp: '255.255.255.255', targetMode, broadcast: true, configuredOutputIp: configured };
   if (targetMode === 'subnet-broadcast') return { targetIp: subnetBroadcastFromIp(bindIp), targetMode, broadcast: true, configuredOutputIp: configured };
   if (configured.endsWith('.255') || configured === '255.255.255.255') return { targetIp: configured, targetMode: 'broadcast-ip', broadcast: true, configuredOutputIp: configured };
@@ -339,10 +339,18 @@ function summarizePackets(packets = []) {
   let bytes = 0;
   let universeMin = null;
   let universeMax = null;
+  let dmxPayloadBytes = 0;
+  let dmxNonZeroBytes = 0;
   const universeSet = new Set();
   for (const packet of packets) {
     if (!packet) continue;
     bytes += Number(packet.packetBytes || packet.packet?.length || 0);
+    const raw = packet.packet instanceof Uint8Array ? packet.packet : null;
+    const payloadLength = Math.max(0, Math.min(raw?.length || 0, Number(packet.dmxBytes || 0)));
+    if (raw && payloadLength) {
+      dmxPayloadBytes += payloadLength;
+      for (let i = 0; i < payloadLength; i += 1) if (raw[18 + i] !== 0) dmxNonZeroBytes += 1;
+    }
     if (packet.universe == null) continue;
     const universe = Number(packet.universe);
     if (!Number.isFinite(universe)) continue;
@@ -364,7 +372,10 @@ function summarizePackets(packets = []) {
     universeMin,
     universeMax,
     missingUniverses: missing,
-    bytes
+    bytes,
+    dmxPayloadBytes,
+    dmxNonZeroBytes,
+    dmxAllZero: dmxPayloadBytes > 0 && dmxNonZeroBytes === 0
   });
 }
 
@@ -710,7 +721,7 @@ export function buildStep22DqLivePlan(options = {}) {
   const stripCount = clampInt(options.stripCount, 1, 64, 8);
   const pixelsPerStrip = clampInt(options.pixelsPerStrip, 1, 1000, 300);
   const pixelsPerUniverse = clampInt(options.pixelsPerUniverse, 1, 170, 170);
-  const outputIp = String(options.outputIp || options.host || '2.1.1.30');
+  const outputIp = String(options.outputIp ?? options.host ?? '');
   const bindIp = String(options.bindIp || options.localAddress || '');
   const artnet = buildStep22DoPlan({ ...options, bpm, fps, stripCount, pixelsPerStrip, pixelsPerUniverse, outputIp });
   const clock = buildSyncClockSnapshot({ ...options, bpm, fps, stripCount, pixelsPerStrip, pixelsPerUniverse });
@@ -939,7 +950,7 @@ export function createStep22DqLiveSender(defaults = {}) {
         sourceMode: normalizeSourceMode(state.options.sourceMode, 'performance-master-only'),
         visualPattern: normalizeVisualPattern(state.options.visualPattern, 'master-framebus')
       },
-      network: { bindIp: state.options.bindIp || state.options.localAddress || '', outputIp: state.options.outputIp || state.options.host || '2.1.1.30', targetMode: state.options.targetMode || 'unicast', resolvedTarget: resolveTargetAddress({}, state.options), port: state.options.port || 6454, socketReady: state.socketReady, socketBindIp: state.socketBindIp, socketBindStartedAt: state.socketBindStartedAt || null, socketAddress: (() => { try { return state.socket?.address?.() || null; } catch { return null; } })() },
+      network: { bindIp: state.options.bindIp || state.options.localAddress || '', outputIp: state.options.outputIp || state.options.host || '', targetMode: state.options.targetMode || '', resolvedTarget: resolveTargetAddress({}, state.options), port: state.options.port || 0, socketReady: state.socketReady, socketBindIp: state.socketBindIp, socketBindStartedAt: state.socketBindStartedAt || null, socketAddress: (() => { try { return state.socket?.address?.() || null; } catch { return null; } })() },
       udpTruth37CP: { last: state.lastUdpTruth37CP || null, recent: Object.freeze([...(state.udpTruthLog37CP || [])]) }
     };
   }
@@ -953,8 +964,13 @@ export function createStep22DqLiveSender(defaults = {}) {
     state.stopTimer = null;
     state.startInProgress = false;
     state.tickBusy = false;
-    if (state.socket) state.socket.close();
+    const closingSocket = state.socket;
     state.socket = null;
+    if (closingSocket) {
+      try { closingSocket.close(); } catch (error) {
+        if (error.code !== 'ERR_SOCKET_DGRAM_NOT_RUNNING') state.lastError = error.message;
+      }
+    }
     state.socketReady = false;
     if (state.lastUdpBatch && state.lastUdpBatch.callbackDone === false) {
       state.lastUdpBatch.cancelled = true;
@@ -980,29 +996,37 @@ export function createStep22DqLiveSender(defaults = {}) {
 
   function primeSocket(options = {}) {
     const bindIp = String(options.bindIp || options.localAddress || state.options.bindIp || state.options.localAddress || '').trim();
+    if (!bindIp) throw new Error('BIND_IP_REQUIRED_NO_AUTO_SOCKET_BIND');
+    assertValidArtNetIp37CN(bindIp, 'BIND_IP');
     if (state.socket && state.socketBindIp === bindIp) return status();
-    if (state.socket) state.socket.close();
+    if (state.socket) {
+      try { state.socket.close(); } catch (error) {
+        if (error.code !== 'ERR_SOCKET_DGRAM_NOT_RUNNING') throw error;
+      }
+    }
     state.socketAddressSnapshot = null;
     state.socket = dgram.createSocket('udp4');
     state.socketReady = false;
     state.lastUdpBatch = null;
     state.socketBindIp = bindIp;
     state.socketBindStartedAt = Date.now();
-    state.socket.on('error', (error) => {
+    const socket = state.socket;
+    socket.on('error', (error) => {
+      if (state.socket !== socket) return;
       state.socketReady = false;
       state.lastError = error?.message || String(error);
       state.lastSendResult = { sent: false, reason: 'socket-error', error: state.lastError, bindIp };
       state.lastUdpCallbackError = state.lastError;
+      stop();
     });
-    state.socket.on('listening', () => {
+    socket.on('listening', () => {
+      if (state.socket !== socket) return;
       state.socketReady = true;
       try { state.socket.setBroadcast(true); } catch {}
       try { state.socketAddressSnapshot = state.socket?.address?.() || null; } catch { state.socketAddressSnapshot = null; }
       state.lastSendResult = { sent: false, reason: 'socket-ready', bindIp, broadcastEnabled: true, socketAddress: state.socketAddressSnapshot };
     });
-    if (!bindIp) throw new Error('BIND_IP_REQUIRED_NO_AUTO_SOCKET_BIND');
-    assertValidArtNetIp37CN(bindIp, 'BIND_IP');
-    state.socket.bind({ address: bindIp, port: 0, exclusive: false });
+    socket.bind({ address: bindIp, port: 0, exclusive: false });
     return status();
   }
 
@@ -1427,8 +1451,18 @@ export function createStep22DqLiveSender(defaults = {}) {
       universeMin: dry.summary?.firstUniverse ?? null,
       universeMax: dry.summary?.lastUniverse ?? null,
       missingUniverses: [],
-      bytes: packetBytes
+      bytes: packetBytes,
+      dmxPayloadBytes: packets.reduce((sum, packet) => sum + Number(packet.dmxBytes || 0), 0),
+      dmxNonZeroBytes: packets.reduce((sum, packet) => {
+        const raw = packet.packet instanceof Uint8Array ? packet.packet : null;
+        if (!raw) return sum;
+        const length = Math.min(Math.max(0, raw.length - 18), Number(packet.dmxBytes || 0));
+        let count = sum;
+        for (let i = 0; i < length; i += 1) if (raw[18 + i] !== 0) count += 1;
+        return count;
+      }, 0)
     };
+    state.lastPacketSummary.dmxAllZero = state.lastPacketSummary.dmxPayloadBytes > 0 && state.lastPacketSummary.dmxNonZeroBytes === 0;
     }
     // Brightness tracing is diagnostics only and scans the complete frame plus
     // routed packet payloads. Do not put that O(pixels + packet payload) work
@@ -1595,6 +1629,10 @@ export function createStep22DqLiveSender(defaults = {}) {
       const requestedOutputIp37CN = String(state.options.outputIp || state.options.host || '').trim();
       if (state.mode === 'udp-armed' || options.mode === 'udp-armed') {
         if (!requestedBindIp37CN) throw new Error('BIND_IP_REQUIRED_NO_AUTO_WINDOWS_ROUTE');
+        if (!requestedOutputIp37CN) throw new Error('OUTPUT_IP_REQUIRED_NO_DEFAULT_TARGET');
+        if (!Number.isInteger(Number(state.options.port)) || Number(state.options.port) < 1) throw new Error('PORT_REQUIRED_NO_DEFAULT');
+        const explicitPatch = options.artnetPatch || state.options.artnetPatch || latestPatch37CK(null, null);
+        if (!Array.isArray(explicitPatch?.routes) || !explicitPatch.routes.length) throw new Error('MAPPING_REQUIRED_NO_DEFAULT_PATCH');
         assertValidArtNetIp37CN(requestedBindIp37CN, 'BIND_IP');
         assertValidArtNetIp37CN(requestedOutputIp37CN, 'OUTPUT_IP');
       }
@@ -1712,7 +1750,7 @@ export function createStep22DqLiveSender(defaults = {}) {
       state.masterDriven.actualFps = 0;
       state.frameClock.adaptiveEnabled = !masterDrivenRequested && String(options.adaptiveFrameClock ?? state.options.adaptiveFrameClock ?? ARTNET_LIVE_DEFAULTS.adaptiveFrameClock).toLowerCase() !== 'off';
       state.frameClock.adaptiveFloorFps = clampInt(options.adaptiveFloorFps ?? state.options.adaptiveFloorFps, 1, 60, ARTNET_LIVE_DEFAULTS.adaptiveFloorFps);
-      state.frameClock.blackoutAfterHold = String(options.blackoutAfterHold ?? state.options.blackoutAfterHold ?? 'off').toLowerCase() === 'on';
+      state.frameClock.blackoutAfterHold = ['on', 'true'].includes(String(options.blackoutAfterHold ?? state.options.blackoutAfterHold ?? 'off').toLowerCase());
       state.options.ultraSafe = ultraSafe;
       state.options.liveLoop = ultraSafe ? 'ultra-safe-setTimeout' : 'safe-setTimeout';
       let intervalMs = state.frameClock.sendIntervalMs;
@@ -1834,12 +1872,31 @@ export function createStep22DqLiveSender(defaults = {}) {
       }
       if (state.masterDriven.enabled && state.mode === 'udp-armed' && String(state.options.visualPattern || '').toLowerCase() === 'master-framebus') {
         state.lastSendResult = { sent: false, reason: 'master-driven-waiting-for-frame', note: 'ArtNet send is triggered directly by each incoming Performance master frame instead of a second server timer.' };
+        // Incoming events stop when the browser disappears. Keep a separate,
+        // low-frequency loss-of-source check without replaying fresh frames.
+        const checkSource = () => {
+          if (!state.running) return;
+          const ageLimit = clampInt(state.options.masterMaxAgeMs, 100, 30000, 2500);
+          const hold = state.options.sourceMode === 'master-with-cache'
+            ? clampInt(state.options.lastGoodHoldMs, 0, 60000, 0) : 0;
+          const lastInput = state.masterDriven.lastTriggerAt || state.startedAt;
+          if (state.frameClock.blackoutAfterHold && state.socketReady && Date.now() - lastInput > ageLimit + hold) {
+            try { blackout({ source: 'master-source-timeout' }); }
+            catch (error) { state.lastError = error.message; }
+          }
+          state.timer = setTimeout(checkSource, 100);
+        };
+        state.timer = setTimeout(checkSource, 100);
       } else if (options.sendImmediately !== false) {
         const delayMs = state.mode === 'udp-armed' ? clampInt(options.firstFrameDelayMs, 0, 1500, 50) : 0;
-        if (delayMs > 0) setTimeout(() => { if (state.running) tick(); }, delayMs);
+        if (delayMs > 0) state.timer = setTimeout(() => { if (state.running) tick(); }, delayMs);
         else tick();
       }
       return status();
+    } catch (error) {
+      state.lastError = error.message;
+      stop();
+      throw error;
     } finally {
       state.startInProgress = false;
     }
@@ -1993,5 +2050,12 @@ export function createStep22DqLiveSender(defaults = {}) {
     };
   }
 
-  return { status, start, stop, sendOneFrame, sendLatestMasterEvent, primeSocket, blackout, watchdog, resetProfiler, longRunReport, stabilityGate };
+  function configure(options = {}) {
+    if (state.running) return { ok: false, reason: 'STOP_REQUIRED_BEFORE_CONFIG_APPLY' };
+    if (state.socket) stop();
+    state.options = { ...state.options, ...options };
+    return status();
+  }
+
+  return { status, configure, start, stop, sendOneFrame, sendLatestMasterEvent, primeSocket, blackout, watchdog, resetProfiler, longRunReport, stabilityGate };
 }

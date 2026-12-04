@@ -59,7 +59,9 @@ export function attachWsController({
   function routeMasterFrameWsPacket(msg) {
     if (!artnetMasterFrameStore || !Buffer.isBuffer(msg)) return false;
     if (msg.length < 24) return false;
-    if (msg[0] !== MASTER_FRAME_WS_MAGIC[0] || msg[1] !== MASTER_FRAME_WS_MAGIC[1] || msg[2] !== MASTER_FRAME_WS_MAGIC[2] || msg[3] !== MASTER_FRAME_WS_MAGIC[3]) return false;
+    const isLegacyMasterFrame = msg[0] === MASTER_FRAME_WS_MAGIC[0] && msg[1] === MASTER_FRAME_WS_MAGIC[1] && msg[2] === MASTER_FRAME_WS_MAGIC[2] && msg[3] === MASTER_FRAME_WS_MAGIC[3];
+    const isDirectPerformanceV1 = msg[0] === 0x41 && msg[1] === 0x50 && msg[2] === 0x46 && msg[3] === 0x31;
+    if (!isLegacyMasterFrame && !isDirectPerformanceV1) return false;
     try {
       const frameId = msg.readUInt32LE(4);
       const width = msg.readUInt16LE(8);
@@ -85,7 +87,7 @@ export function attachWsController({
       const expectedFrameBytes = resolvedStripCount * resolvedPixelsPerStrip * 3;
       const publishResult = (artnetMasterFrameStore.publishFast || artnetMasterFrameStore.publish)({
         frame,
-        source: "performance-framebus-artnet-master-ws",
+        source: isDirectPerformanceV1 ? "performance-artnet-transport-v1" : "performance-framebus-artnet-master-ws",
         frameId,
         stripCount: resolvedStripCount,
         pixelsPerStrip: resolvedPixelsPerStrip,

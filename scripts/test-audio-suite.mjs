@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
 
 const checks = [
+  'scripts/test-audio-scheduler.mjs',
+  'scripts/test-audio-hidden-render.mjs',
+  'scripts/test-audio-visibility-contract.mjs',
   'scripts/test-audio-bpm-publisher.mjs',
   'scripts/test-audio-live-timeline.mjs',
   'scripts/test-audio-import-render.mjs',

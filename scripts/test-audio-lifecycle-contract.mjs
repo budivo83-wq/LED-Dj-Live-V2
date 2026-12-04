@@ -7,8 +7,7 @@ const stopEnd = source.indexOf('async function switchAudioInput()', stopStart);
 assert.ok(stopStart >= 0 && stopEnd > stopStart, 'stop function boundary must exist');
 const stop = source.slice(stopStart, stopEnd);
 
-assert.match(stop, /cancelAnimationFrame\(rafId\)/, 'stop must cancel the active paint loop');
-assert.match(stop, /rafId = 0/, 'stop must clear the animation handle');
+assert.match(stop, /analysisScheduler\.stop\(\)/, 'stop must cancel the analysis scheduler');
 assert.match(stop, /stream\?\.getTracks\(\)\.forEach\(\(track\) => track\.stop\(\)\)/, 'stop must release microphone tracks');
 assert.match(stop, /sourceNode\?\.disconnect\(\)/, 'stop must disconnect the source node');
 assert.match(stop, /audioContext\.close\(\)/, 'stop must close the audio context');
@@ -31,6 +30,6 @@ const startBlock = source.slice(start, start + 1800);
 assert.match(startBlock, /timeData = new Float32Array\(analyser\.fftSize\)/, 'start must allocate fresh waveform data');
 assert.match(startBlock, /frequencyData = new Uint8Array\(analyser\.frequencyBinCount\)/, 'start must allocate fresh FFT data');
 assert.match(startBlock, /previousSpectrum = new Float32Array\(analyser\.frequencyBinCount\)/, 'start must reset FFT history');
-assert.match(source.slice(start), /requestAnimationFrame\(paint\)/, 'start must resume graph rendering');
+assert.match(source.slice(start), /analysisScheduler\.start\(\)/, 'start must resume analysis');
 
 console.log('Audio lifecycle contract: PASS (stop cleanup, state reset, fresh analyser buffers, restart loop).');

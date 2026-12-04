@@ -352,7 +352,11 @@ function getCanvasPaintState(canvas, width, height) {
   if (!state || state.width !== width || state.height !== height) {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return null;
-    state = { width, height, ctx, image: ctx.createImageData(width, height) };
+    const image = ctx.createImageData(width, height);
+    // Alpha is constant for the lifetime of this backing image. Initialize it
+    // once so the animation hot path only copies the changing RGB channels.
+    for (let dst = 3; dst < image.data.length; dst += 4) image.data[dst] = 255;
+    state = { width, height, ctx, image };
     canvasPaintStates.set(canvas, state);
   }
   return state;

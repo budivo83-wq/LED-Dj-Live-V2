@@ -1,5 +1,5 @@
 import { GENERATOR_DEFAULT_PATCH, normalizeGeneratorPatch } from './generator_engine.js';
-import { createDefaultGeneratorGraph, normalizeGeneratorGraph, updateGeneratorGraphNode, graphToModuleFlags } from './generator_graph.js';
+import { createDefaultGeneratorGraph, normalizeGeneratorGraph, graphToModuleFlags } from './generator_graph.js';
 import { createDefaultGeneratorCurves, normalizeGeneratorCurves, patchValuesToMacros } from './generator_curves.js';
 import { findGeneratorPreset, normalizeGeneratorPresetBank } from './generator_presets.js';
 import { applyGeneratorMusicMode, getGeneratorMusicMode, listGeneratorMusicModes, normalizeGeneratorMusicModeId } from './generator_music_modes.js';
@@ -43,28 +43,19 @@ function ease(t, curve = 'smooth') {
   return x * x * (3 - 2 * x);
 }
 
-function graphNodeMap(graph) {
-  return new Map(normalizeGeneratorGraph(graph).nodes.map((node) => [node.id, node]));
-}
-
-function mergeNodeIds(a, b) {
-  const ids = new Set();
-  for (const node of normalizeGeneratorGraph(a).nodes) ids.add(node.id);
-  for (const node of normalizeGeneratorGraph(b).nodes) ids.add(node.id);
-  return Array.from(ids);
-}
-
 function blendGraph(fromGraph, toGraph, tRaw) {
   const t = clamp01(tRaw, 0);
-  const fromMap = graphNodeMap(fromGraph || createDefaultGeneratorGraph());
-  const toMap = graphNodeMap(toGraph || createDefaultGeneratorGraph());
-  let graph = normalizeGeneratorGraph(fromGraph || createDefaultGeneratorGraph());
-  for (const id of mergeNodeIds(fromGraph, toGraph)) {
+  const from = normalizeGeneratorGraph(fromGraph || createDefaultGeneratorGraph());
+  const to = normalizeGeneratorGraph(toGraph || createDefaultGeneratorGraph());
+  const fromMap = new Map(from.nodes.map(node => [node.id, node]));
+  const toMap = new Map(to.nodes.map(node => [node.id, node]));
+  let graph = from;
+  for (const id of new Set([...fromMap.keys(), ...toMap.keys()])) {
     const a = fromMap.get(id) || toMap.get(id);
     const b = toMap.get(id) || fromMap.get(id);
     if (!a || !b) continue;
     const enabled = Boolean((a.enabled !== false && t < 0.98) || (b.enabled !== false && t > 0.02));
-    graph = updateGeneratorGraphNode(graph, id, {
+    const patch = {
       enabled: b.locked ? true : enabled,
       mix: clamp01(lerp(a.mix, b.mix, t), b.mix ?? a.mix ?? 0.65),
       intensity: clamp01(lerp(a.intensity, b.intensity, t), b.intensity ?? a.intensity ?? 0.7),
@@ -72,9 +63,16 @@ function blendGraph(fromGraph, toGraph, tRaw) {
       name: b.name || a.name,
       type: b.type || a.type,
       description: b.description || a.description
+    };
+    // Every iteration already produces a normalized graph. Preserve the
+    // sequential sort/reindex: batching all orders would change morph output.
+    graph = normalizeGeneratorGraph({
+      ...graph,
+      nodes: graph.nodes.map(node => node.id === id ? { ...node, ...patch, id: node.id, locked: node.locked } : node),
+      updatedAt: Date.now()
     });
   }
-  return normalizeGeneratorGraph(graph);
+  return graph;
 }
 
 function curveLaneMap(curves) {

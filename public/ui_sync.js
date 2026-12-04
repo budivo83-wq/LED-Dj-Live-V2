@@ -40,7 +40,7 @@ export function createUiSync(deps) {
 
   function syncSettingsControls() {
     if (controls.fps) controls.fps.value = settings.fps;
-    if (controls.previewFps) controls.previewFps.value = settings.previewFps || 30;
+    if (controls.previewFps) controls.previewFps.value = settings.previewFps || 60;
     if (controls.gamma) controls.gamma.value = settings.gamma;
     if (controls.contrast) controls.contrast.value = settings.contrast;
     if (controls.gpuMode) controls.gpuMode.value = settings.gpuMode || "auto";

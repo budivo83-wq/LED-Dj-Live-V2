@@ -150,8 +150,8 @@ export function buildStep22DoPlan(options = {}) {
     map,
     budget,
     liveRules: Object.freeze([
-      'ArtNet TX uses 150 pixels per universe for clean 450-byte DMX payloads.',
-      'Default 8x300 layout maps to 16 ArtDmx packets plus one ArtSync packet per frame.',
+      'Default packing uses 170 RGB pixels per universe (510 DMX channels).',
+      'Continuous 8x300 packing uses 15 ArtDmx packets; explicit Mapping routes determine live packet counts.',
       'UDP ArtNet is the preferred 60 FPS path for full 8x300; raw serial 4x300 stays capped by baudrate.',
       'Live send should stay behind arm gate until node target and universe mapping are verified.'
     ])

@@ -59,6 +59,7 @@ export function createAppPreviewCanvasResize({
 
   function isShellViewActive37BT() {
     try {
+      if (window.__ledPreviewProjectionActive === true) return true;
       const activity = window.__ledShellViewActivity;
       return !shellViewOnly37BT || activity?.active !== false;
     } catch {
@@ -217,8 +218,16 @@ export function createAppPreviewCanvasResize({
     }
     const { width: matrixWidth, height: matrixHeight } = getDimensions();
     const cellSize = getCellSize();
-    const width = Math.max(1, matrixWidth * cellSize);
-    const height = Math.max(1, matrixHeight * cellSize);
+    // Pixel Big's direct canvas path is scaled once by the projection window.
+    // Keep its backing store at the true LED matrix size; rasterizing 8x cells
+    // first (2400x128 for 300x16) cost ~24 ms/frame before the popup applied a
+    // second fullscreen scale. This branch is deliberately limited to the
+    // direct popup path, never the older captureStream/video path.
+    const directPixelProjection = window.__ledPreviewProjectionActive === true
+      && window.__ledPreviewWindowSizes?.ledCanvas;
+    const renderCellSize = directPixelProjection ? 1 : cellSize;
+    const width = Math.max(1, matrixWidth * renderCellSize);
+    const height = Math.max(1, matrixHeight * renderCellSize);
     const samePreview = width === lastPreviewWidth
       && height === lastPreviewHeight
       && matrixWidth === lastPreviewMatrixWidth

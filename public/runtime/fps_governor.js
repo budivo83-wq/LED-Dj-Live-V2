@@ -132,14 +132,14 @@ export function createFpsGovernor({ settings = {}, runtimeProfile = {}, document
   function previewFps() {
     const hidden = documentRef?.hidden === true;
     if (hidden) return constrained ? 5 : 10;
-    const cap = readStoredPreviewFps(runtimeProfile, constrained ? 24 : 30);
+    const cap = readStoredPreviewFps(runtimeProfile, constrained ? Number(runtimeProfile.previewFps || 24) : 60);
     // Preview cadence is owned only by Settings. Do not apply output,
     // adaptive, pressure, or runtime-profile caps here.
     return cap;
   }
 
   function shaderPreviewFps() {
-    const cap = readStoredShaderPreviewFps(runtimeProfile, constrained ? 18 : 30);
+    const cap = readStoredShaderPreviewFps(runtimeProfile, constrained ? Number(runtimeProfile.shaderPreviewFps || 18) : 60);
     // Shader Big/Small is its own Settings-owned cadence.
     return cap;
   }

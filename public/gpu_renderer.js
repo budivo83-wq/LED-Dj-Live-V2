@@ -2,6 +2,26 @@ import { gpuCatalog } from "./shader_anim_engine.js?v=20260512r1";
 const EMPTY_MANUAL_COLORS = new Float32Array(9);
 const DEFAULT_PARAMS = new Float32Array([0.5, 0.5, 0.5, 0.5]);
 const FAILED_SHADER = Symbol("FAILED_SHADER");
+const PALETTE_IDS = Object.freeze({
+  aurora: 1, candy: 2, deep_ocean: 3, ember: 4, fire: 5, lava: 6, magma: 7,
+  neon: 8, neonlight: 9, purple_fire: 10, rainbow: 11, sunset: 12, toxic: 13,
+  ice: 14, laser_rgb: 15, gold_violet: 16, arctic_sunrise: 17, blacklight: 18,
+  brass_teal: 19, cherry_mint: 20, cobalt_gold: 21, coral_reef: 22, cyber_lime: 23,
+  dusty_rose: 24, emerald_ruby: 25, moonlit: 26, synthvawe: 27, synthwave: 27,
+  desert_sky: 28, ember_ice: 29, mint_heat: 30, ocean_glow: 31, polar_night: 32,
+  retro_arcade: 33, rose_gold: 34, solar_flare: 35, ultraviolet: 36, voltage: 37
+});
+const BLEND_MODE_IDS = Object.freeze({
+  screen: 1, multiply: 2, mix: 3, max: 4, difference: 5, overlay: 6, darken: 7,
+  subtract: 8, lumaMask: 9, strobeGate: 10, beatCut: 11, glitchMix: 12,
+  softlight: 13, colorDodge: 14, hardLight: 15, exclusion: 16, colorBurn: 17,
+  linearLight: 18, chromatic: 19
+});
+const FX_MODE_IDS = Object.freeze({
+  pulse: 1, strobe: 2, shimmer: 3, spark: 4, gate: 5, wave: 6, crush: 7,
+  invert: 8, strobeGate: 9, beatCut: 10, glitchMix: 11
+});
+const paletteIdCache = new Map();
 // Five moderately sized banks cover the current library. Prewarming every
 // one-to-three-bank set then covers normal scenes and individual transitions
 // with fewer programs than the old ordered 8x8 matrix.
@@ -37,7 +57,7 @@ export function resetGpuShaderStats() {
 }
 
 export function createLedRenderer(canvas, cellSize, options = {}) {
-  if (options?.force2d) return createCanvas2dRenderer(canvas, cellSize);
+  if (options?.force2d) return createCanvas2dRenderer(canvas, cellSize, options);
   const glRenderer = createWebGlRenderer(canvas, cellSize, options);
   if (glRenderer) return glRenderer;
   return createCanvas2dRenderer(canvas, cellSize, options);
@@ -544,6 +564,9 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
 
 function createCanvas2dRenderer(canvas, cellSize, options = {}) {
   const context = canvas.getContext("2d");
+  const pixels = canvas.ownerDocument.createElement("canvas");
+  const pixelContext = pixels.getContext("2d", { alpha: false });
+  let image = null;
   return {
     kind: "2d",
     resize() {},
@@ -554,17 +577,47 @@ function createCanvas2dRenderer(canvas, cellSize, options = {}) {
       return null;
     },
     draw(frame, matrixWidth, matrixHeight, enabled) {
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      if (!enabled || !frame?.length) return;
-
+      if (!enabled || !frame?.length) {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      if (!image || pixels.width !== matrixWidth || pixels.height !== matrixHeight) {
+        pixels.width = matrixWidth;
+        pixels.height = matrixHeight;
+        image = pixelContext.createImageData(matrixWidth, matrixHeight);
+        for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
+      }
+      let target = 0;
       for (let y = 0; y < matrixHeight; y += 1) {
+        const sourceY = options.flipY ? matrixHeight - 1 - y : y;
         for (let x = 0; x < matrixWidth; x += 1) {
-          const sourceY = options.flipY ? matrixHeight - 1 - y : y;
           const offset = (sourceY * matrixWidth + x) * 3;
-          context.fillStyle = `rgb(${frame[offset]},${frame[offset + 1]},${frame[offset + 2]})`;
-          context.fillRect(x * cellSize + 1, y * cellSize + 1, cellSize - 2, cellSize - 2);
+          image.data[target] = frame[offset];
+          image.data[target + 1] = frame[offset + 1];
+          image.data[target + 2] = frame[offset + 2];
+          target += 4;
         }
       }
+      // Pixel Big's direct projection keeps the destination at the native
+      // matrix dimensions. Avoid an otherwise redundant offscreen upload plus
+      // drawImage copy; CSS performs the one visible fullscreen scale.
+      if (canvas.width === matrixWidth && canvas.height === matrixHeight) {
+        context.putImageData(image, 0, 0);
+        return;
+      }
+      pixelContext.putImageData(image, 0, 0);
+      const targetWidth = Math.max(1, canvas.width || matrixWidth * cellSize);
+      const targetHeight = Math.max(1, canvas.height || matrixHeight * cellSize);
+      if (targetWidth !== matrixWidth * cellSize || targetHeight !== matrixHeight * cellSize) {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      context.imageSmoothingEnabled = false;
+      // Direct Pixel Big keeps a matrix-sized backing canvas and is enlarged
+      // once by CSS in its popup. The old fixed cell-size destination (8x)
+      // overflowed that 300x16 backing store and clipped almost the entire
+      // frame. Normal embedded preview still has the same 8x dimensions, so
+      // it follows this exact path without a visual change.
+      context.drawImage(pixels, 0, 0, targetWidth, targetHeight);
     }
   };
 }
@@ -1193,100 +1246,33 @@ function setUniforms(gl, uniforms, scene) {
   gl.uniform1f(uniforms.u_l2PrevFlip, l2Previous.flip ? 1 : 0);
   gl.uniform1f(uniforms.u_l1Transition, l1.transition?.progress ?? 1);
   gl.uniform1f(uniforms.u_l2Transition, l2.transition?.progress ?? 1);
-  setFxUniforms(gl, uniforms, "u_fx1", scene.fx1);
-  setFxUniforms(gl, uniforms, "u_fx2", scene.fx2);
-  setFxUniforms(gl, uniforms, "u_fxMaster", scene.fxMaster);
+  setFxUniforms(gl, uniforms.u_fx1Mode, uniforms.u_fx1Amount, uniforms.u_fx1Rate, scene.fx1);
+  setFxUniforms(gl, uniforms.u_fx2Mode, uniforms.u_fx2Amount, uniforms.u_fx2Rate, scene.fx2);
+  setFxUniforms(gl, uniforms.u_fxMasterMode, uniforms.u_fxMasterAmount, uniforms.u_fxMasterRate, scene.fxMaster);
 }
 
-function setFxUniforms(gl, uniforms, prefix, fx) {
-  gl.uniform1i(uniforms[`${prefix}Mode`], fxModeId(fx));
-  gl.uniform1f(uniforms[`${prefix}Amount`], fx?.amount ?? 0);
-  gl.uniform1f(uniforms[`${prefix}Rate`], fx?.rate ?? 0.5);
+function setFxUniforms(gl, modeLocation, amountLocation, rateLocation, fx) {
+  gl.uniform1i(modeLocation, fxModeId(fx));
+  gl.uniform1f(amountLocation, fx?.amount ?? 0);
+  gl.uniform1f(rateLocation, fx?.rate ?? 0.5);
 }
 
 function paletteId(file) {
-  const name = String(file || "").replace(/\.js$/i, "").toLowerCase();
-  return {
-    aurora: 1,
-    candy: 2,
-    deep_ocean: 3,
-    ember: 4,
-    fire: 5,
-    lava: 6,
-    magma: 7,
-    neon: 8,
-    neonlight: 9,
-    purple_fire: 10,
-    rainbow: 11,
-    sunset: 12,
-    toxic: 13,
-    ice: 14,
-    laser_rgb: 15,
-    gold_violet: 16,
-    arctic_sunrise: 17,
-    blacklight: 18,
-    brass_teal: 19,
-    cherry_mint: 20,
-    cobalt_gold: 21,
-    coral_reef: 22,
-    cyber_lime: 23,
-    dusty_rose: 24,
-    emerald_ruby: 25,
-    moonlit: 26,
-    synthvawe: 27,
-    synthwave: 27,
-    desert_sky: 28,
-    ember_ice: 29,
-    mint_heat: 30,
-    ocean_glow: 31,
-    polar_night: 32,
-    retro_arcade: 33,
-    rose_gold: 34,
-    solar_flare: 35,
-    ultraviolet: 36,
-    voltage: 37
-  }[name] ?? 0;
+  const key = String(file || "");
+  if (paletteIdCache.has(key)) return paletteIdCache.get(key);
+  const name = key.replace(/\.js$/i, "").toLowerCase();
+  const id = PALETTE_IDS[name] ?? 0;
+  paletteIdCache.set(key, id);
+  return id;
 }
 
 function blendModeId(mode) {
-  return {
-    screen: 1,
-    multiply: 2,
-    mix: 3,
-    max: 4,
-    difference: 5,
-    overlay: 6,
-    darken: 7,
-    subtract: 8,
-    lumaMask: 9,
-    strobeGate: 10,
-    beatCut: 11,
-    glitchMix: 12,
-    softlight: 13,
-    colorDodge: 14,
-    hardLight: 15,
-    exclusion: 16,
-    colorBurn: 17,
-    linearLight: 18,
-    chromatic: 19
-  }[mode] ?? 0;
+  return BLEND_MODE_IDS[mode] ?? 0;
 }
 
 function fxModeId(fx) {
   if (!fx?.flash || fx.mode === "none" || fx.amount <= 0) return 0;
-  return {
-    pulse: 1,
-    strobe: 2,
-    shimmer: 3,
-    spark: 4,
-    gate: 5,
-    wave: 6,
-    crush: 7,
-    invert: 8,
-    strobeGate: 9,
-    beatCut: 10,
-    glitchMix: 11
-  }[fx.mode] ?? 0;
+  return FX_MODE_IDS[fx.mode] ?? 0;
 }
 
 function buildLedPositions(width, height, matrixWidth, matrixHeight, cellSize, options = {}) {
@@ -1296,10 +1282,10 @@ function buildLedPositions(width, height, matrixWidth, matrixHeight, cellSize, o
   for (let y = 0; y < matrixHeight; y += 1) {
     const displayY = options.flipY ? matrixHeight - 1 - y : y;
     for (let x = 0; x < matrixWidth; x += 1) {
-      const left = toClipX(x * cellSize + 1, width);
-      const right = toClipX((x + 1) * cellSize - 1, width);
-      const top = toClipY(displayY * cellSize + 1, height);
-      const bottom = toClipY((displayY + 1) * cellSize - 1, height);
+      const left = toClipX(x * cellSize, width);
+      const right = toClipX((x + 1) * cellSize, width);
+      const top = toClipY(displayY * cellSize, height);
+      const bottom = toClipY((displayY + 1) * cellSize, height);
 
       offset = writeQuad(positions, offset, left, top, right, bottom);
     }

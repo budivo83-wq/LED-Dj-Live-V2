@@ -1,3 +1,21 @@
+const EMPTY_MANUAL_PALETTE = Object.freeze({ enabled: false, count: 0, colors: new Float32Array(9) });
+const normalizedParamsCache = new WeakMap();
+
+function cachedNormalizedParams(params, normalize) {
+  if (!params || (typeof params !== "object" && typeof params !== "function")) return normalize(params);
+  const cached = normalizedParamsCache.get(params);
+  if (cached && cached.source.length === params.length) {
+    let unchanged = true;
+    for (let index = 0; index < params.length; index += 1) {
+      if (!Object.is(cached.source[index], params[index])) { unchanged = false; break; }
+    }
+    if (unchanged) return cached.normalized;
+  }
+  const normalized = normalize(params);
+  normalizedParamsCache.set(params, { source: Array.from(params), normalized });
+  return normalized;
+}
+
 export function createGpuSceneCandidateRuntime(deps, options = {}) {
   const {
     forceCpuRender,
@@ -142,7 +160,7 @@ function gpuLayerScene(layerKey, crossMix, forceFullMix, transition, deps) {
   const layerState = state[layerKey];
   return {
     gpu: modules[layerKey].anim.gpu,
-    params: normalizedParams(layerState.params),
+    params: cachedNormalizedParams(layerState.params, normalizedParams),
     // GPU rendering must use the live render tick. layerTime() is also used
     // by the CPU compositor and may contain a cached frame timestamp.
     time: layerState.beatSync ? Math.floor(time) : time,
@@ -170,7 +188,7 @@ function gpuLayerTransitionScene(layerKey, deps) {
 
   return {
     gpu: transition.modules.anim.gpu,
-    params: normalizedParams(transition.state.params),
+    params: cachedNormalizedParams(transition.state.params, normalizedParams),
     time: transition.state.beatSync ? Math.floor(time) : time,
     paletteFile: transition.state.paletteFile,
     manualPalette: manualPalette(transition.state.manualPalette),
@@ -190,9 +208,9 @@ function gpuManualPalettePayload(palette, deps) {
     clamp01,
     clampInt
   } = deps;
-  const colors = new Float32Array(9);
   const enabled = Boolean(palette?.enabled);
-  if (!enabled) return { enabled: false, count: 0, colors };
+  if (!enabled) return EMPTY_MANUAL_PALETTE;
+  const colors = new Float32Array(9);
 
   const normalized = normalizeManualPalette(palette);
   const active = normalizeManualPaletteActive(palette);

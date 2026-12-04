@@ -30,7 +30,7 @@ try {
 } catch {}
 const $ = (id) => document.getElementById(id);
 function num(id){ return Number($(id).value || 0); }
-function payload(){ return { bindIp: $('bindIp').value.trim(), port:num('port'), stripCount:num('stripCount'), pixelsPerStrip:num('pixelsPerStrip'), startUniverse:num('startUniverse'), pixelsPerUniverse:num('pixelsPerUniverse'), outputIp:$('outputIp').value.trim() || '2.1.1.30', fps:num('fps') || 30 }; }
+function payload(){ return { bindIp: $('bindIp').value.trim(), port:num('port'), stripCount:num('stripCount'), pixelsPerStrip:num('pixelsPerStrip'), startUniverse:num('startUniverse'), pixelsPerUniverse:num('pixelsPerUniverse'), outputIp:$('outputIp').value.trim() || '2.1.1.30', fps:num('fps') || 60 }; }
 async function api(path, body){ const res=await fetch(path,{method:body?'POST':'GET',headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined}); return res.json(); }
 function metric(k,v,cls=''){ return `<div class="metric"><b>${k}</b><span class="${cls}">${v ?? '—'}</span></div>`; }
 function render(s){
