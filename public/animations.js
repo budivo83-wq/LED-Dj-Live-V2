@@ -355,7 +355,10 @@ const galleryPreviewMetrics = {
   cpuFrames: 0,
   gpuFailures: 0,
   gpuThumbnailFrames: 0,
-  cpuThumbnailFrames: 0
+  cpuThumbnailFrames: 0,
+  moduleLoadsQueued: 0,
+  moduleLoadsActive: 0,
+  moduleLoadPeak: 0
 };
 window.__ledGalleryPerf = galleryPreviewMetrics;
 let activeFilters = new Set(['all']);
@@ -717,14 +720,14 @@ async function toggleGalleryCompare() {
     if (comparePreviewStatus) comparePreviewStatus.textContent = `A set: ${selected.name} · select B`;
     return;
   }
-  await ensureGalleryModule(compareItem);
-  await ensureGalleryModule(selected);
+  await ensureGalleryModule(compareItem, { priority: 90 });
+  await ensureGalleryModule(selected, { priority: 100 });
   updateCompareUi();
 }
 
 async function sendSelectedToGenerator() {
   if (!selected) return;
-  await ensureGalleryModule(selected);
+  await ensureGalleryModule(selected, { priority: 100 });
   const draft = {
     version: 1,
     id: selected.id,
@@ -813,7 +816,7 @@ function hydrateGalleryCard(card, t = 1.25) {
   const item = findLibraryItem(card.dataset.id);
   const canvas = card.querySelector('canvas');
   if (!item || !canvas) return;
-  ensureGalleryModule(item).then((mod) => {
+  ensureGalleryModule(item, { priority: 50 }).then((mod) => {
     if (!mod || !card.isConnected || !resolvePreviewRender(mod)) return;
     galleryThumbQueue.push({ canvas, mod, item });
     if (!galleryThumbQueueTimer && !galleryThumbQueueRaf) scheduleGalleryThumbPump(t);
@@ -915,18 +918,59 @@ async function loadManifestItems() {
 }
 
 const galleryModulePromises = new Map();
-async function ensureGalleryModule(item) {
+const galleryModuleQueue = [];
+const galleryModuleTasks = new Map();
+let galleryModuleActive = 0;
+let galleryModuleQueueSequence = 0;
+const GALLERY_MODULE_CONCURRENCY = 2;
+
+function pumpGalleryModuleQueue() {
+  while (galleryModuleActive < GALLERY_MODULE_CONCURRENCY && galleryModuleQueue.length) {
+    const task = galleryModuleQueue.shift();
+    galleryModuleTasks.delete(task.source);
+    galleryModuleActive += 1;
+    galleryPreviewMetrics.moduleLoadsActive = galleryModuleActive;
+    galleryPreviewMetrics.moduleLoadPeak = Math.max(galleryPreviewMetrics.moduleLoadPeak, galleryModuleActive);
+    loader.loadModule(task.source)
+      .then(task.resolve)
+      .catch(() => task.resolve(null))
+      .finally(() => {
+        galleryModuleActive -= 1;
+        galleryPreviewMetrics.moduleLoadsActive = galleryModuleActive;
+        galleryPreviewMetrics.moduleLoadsQueued = galleryModuleQueue.length;
+        pumpGalleryModuleQueue();
+      });
+  }
+}
+
+function enqueueGalleryModule(source, priority = 10) {
+  if (galleryModulePromises.has(source)) {
+    const queued = galleryModuleTasks.get(source);
+    if (queued && Number(priority) > queued.priority) {
+      queued.priority = Number(priority);
+      galleryModuleQueue.sort((a, b) => (b.priority - a.priority) || (a.sequence - b.sequence));
+    }
+    return galleryModulePromises.get(source);
+  }
+  const promise = new Promise((resolve) => {
+    const task = { source, priority: Number(priority) || 0, sequence: galleryModuleQueueSequence++, resolve };
+    galleryModuleTasks.set(source, task);
+    galleryModuleQueue.push(task);
+    galleryModuleQueue.sort((a, b) => (b.priority - a.priority) || (a.sequence - b.sequence));
+    galleryPreviewMetrics.moduleLoadsQueued = galleryModuleQueue.length;
+    pumpGalleryModuleQueue();
+  });
+  galleryModulePromises.set(source, promise);
+  return promise;
+}
+
+async function ensureGalleryModule(item, options = {}) {
   if (!item || item.mod) return item?.mod || null;
   const source = String(item.source || '').trim();
   if (!source) return null;
-  if (!galleryModulePromises.has(source)) {
-    galleryModulePromises.set(source, loader.loadModule(source).catch((error) => {
-      galleryModulePromises.delete(source);
-      throw error;
-    }));
-  }
+  const promise = enqueueGalleryModule(source, options.priority ?? 10);
   try {
-    const mod = await galleryModulePromises.get(source);
+    const mod = await promise;
     item.mod = mod;
     item._galleryIndex = {
       ...(item._galleryIndex || {}),
@@ -1805,7 +1849,8 @@ function idlePrewarmGalleryNeighbors(item) {
   const run = () => {
     targets.forEach((source, n) => {
       managedTimeout37CF(`gallery:module-prewarm-${n}`, () => {
-        loader.loadModule(source).catch((error) => console.warn('Gallery module prewarm failed', source, error));
+        const neighbor = sorted.find((entry) => entry.source === source);
+        ensureGalleryModule(neighbor, { priority: 1 }).catch((error) => console.warn('Gallery module prewarm failed', source, error));
       }, n * 90, { liveFactor: 2, hiddenFactor: 4, maxMs: 3000 });
     });
   };
@@ -2646,7 +2691,7 @@ async function selectAnim(id) {
   syncParamLabels(selected);
   syncAssignButtons();
   const selectedAtStart = selected;
-  await ensureGalleryModule(selectedAtStart);
+  await ensureGalleryModule(selectedAtStart, { priority: 100 });
   if (selected !== selectedAtStart) return;
   if (!selectedAtStart.description && selectedAtStart.mod?.meta?.description) {
     selectedAtStart.description = selectedAtStart.mod.meta.description;
