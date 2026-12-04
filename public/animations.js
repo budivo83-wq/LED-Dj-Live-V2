@@ -379,6 +379,34 @@ function findLibraryItem(key) {
   return libraryById.get(value) || libraryByFile.get(value) || null;
 }
 
+function galleryRuntimeLabel(status) {
+  return ({
+    lazy: 'LAZY',
+    ready: 'READY',
+    fallback: 'FALLBACK',
+    'compile-error': 'COMPILE ERROR',
+    missing: 'MISSING'
+  })[status] || 'LAZY';
+}
+
+function setGalleryRuntimeStatus(item, status) {
+  if (!item) return;
+  item.runtimeStatus = status;
+  const card = item._galleryCard;
+  const badge = card?.isConnected ? card.querySelector('.thumb-badge') : null;
+  if (badge) {
+    badge.textContent = galleryRuntimeLabel(status);
+    badge.dataset.runtimeStatus = status;
+  }
+}
+
+function updateGalleryRuntimeStatusAfterRender(item) {
+  if (!item?.mod) return setGalleryRuntimeStatus(item, 'missing');
+  if (typeof item.mod.render !== 'function') return setGalleryRuntimeStatus(item, 'compile-error');
+  if (item.mod.gpu && item.mod.__galleryGpuFallback) return setGalleryRuntimeStatus(item, 'fallback');
+  setGalleryRuntimeStatus(item, 'ready');
+}
+
 function indexLibraryItems(items) {
   libraryById = new Map(items.map((item) => [String(item.id || ''), item]).filter(([key]) => key));
   libraryByFile = new Map(items.map((item) => [String(item.file || ''), item]).filter(([key]) => key));
@@ -626,6 +654,7 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
       params: p
     });
     if (gpuRendered) {
+      mod.__galleryGpuFallback = false;
       galleryPreviewMetrics.backend = 'webgl';
       if (thumbnail) galleryPreviewMetrics.gpuThumbnailFrames += 1;
       else galleryPreviewMetrics.gpuFrames += 1;
@@ -636,6 +665,7 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
       }
       return true;
     }
+    mod.__galleryGpuFallback = true;
     galleryPreviewMetrics.gpuFailures += 1;
   }
   galleryPreviewMetrics.backend = 'cpu';
@@ -791,6 +821,7 @@ function pumpSelectorThumbQueue() {
       if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(task.item) })) {
         storeGalleryThumbToCacheWithRuntime(task.canvas, task.item);
       }
+      updateGalleryRuntimeStatusAfterRender(task.item);
       painted += 1;
     }
   }
@@ -840,6 +871,7 @@ function pumpGalleryThumbQueue(t = 1.25) {
       if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(item) })) {
         storeGalleryThumbToCacheWithRuntime(canvas, item);
       }
+      updateGalleryRuntimeStatusAfterRender(item);
     }
     count += 1;
   }
@@ -969,7 +1001,10 @@ function enqueueGalleryModule(source, priority = 10) {
 async function ensureGalleryModule(item, options = {}) {
   if (!item || item.mod) return item?.mod || null;
   const source = String(item.source || '').trim();
-  if (!source) return null;
+  if (!source) {
+    setGalleryRuntimeStatus(item, 'missing');
+    return null;
+  }
   const promise = enqueueGalleryModule(source, options.priority ?? 10);
   try {
     const mod = await promise;
@@ -978,9 +1013,11 @@ async function ensureGalleryModule(item, options = {}) {
       ...(item._galleryIndex || {}),
       hasRender: typeof mod?.render === 'function'
     };
+    setGalleryRuntimeStatus(item, !mod ? 'missing' : (typeof mod.render === 'function' ? 'ready' : 'compile-error'));
     return mod;
   } catch (error) {
     item.loadError = String(error?.message || error || 'module load failed');
+    setGalleryRuntimeStatus(item, 'missing');
     return null;
   }
 }
@@ -2652,8 +2689,9 @@ function renderGallery() {
     btn.type = 'button';
     btn.dataset.id = item.id;
     btn.draggable = true;
+    item._galleryCard = btn;
     const favoriteActive = isFavorite(item.id);
-    btn.innerHTML = `<canvas width="288" height="144" aria-label="Animation thumbnail"></canvas><input class="anim-card-batch-toggle" type="checkbox" title="Batch select" ${batchSelectedIds.has(item.id) ? 'checked' : ''} /><div class="thumb-badge">THUMB</div><button class="favorite-toggle${favoriteActive ? ' is-favorite' : ''}" type="button" title="${favoriteActive ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${favoriteActive ? 'true' : 'false'}">★</button><div class="anim-card-body"><div class="anim-card-title"></div><div class="anim-card-tags"></div><div class="anim-card-actions"><button class="gallery-save-copy" type="button" title="Save editable copy from gallery">Save</button><button class="gallery-prewarm-mark" type="button" title="Prioritize prewarm">Warm</button></div></div>${canRemoveFromAlbum ? '<button class="album-remove-from-card" type="button" title="Remove from album">×</button>' : ''}`;
+    btn.innerHTML = `<canvas width="288" height="144" aria-label="Animation thumbnail"></canvas><input class="anim-card-batch-toggle" type="checkbox" title="Batch select" ${batchSelectedIds.has(item.id) ? 'checked' : ''} /><div class="thumb-badge" data-runtime-status="${item.runtimeStatus || 'lazy'}">${galleryRuntimeLabel(item.runtimeStatus || 'lazy')}</div><button class="favorite-toggle${favoriteActive ? ' is-favorite' : ''}" type="button" title="${favoriteActive ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${favoriteActive ? 'true' : 'false'}">★</button><div class="anim-card-body"><div class="anim-card-title"></div><div class="anim-card-tags"></div><div class="anim-card-actions"><button class="gallery-save-copy" type="button" title="Save editable copy from gallery">Save</button><button class="gallery-prewarm-mark" type="button" title="Prioritize prewarm">Warm</button></div></div>${canRemoveFromAlbum ? '<button class="album-remove-from-card" type="button" title="Remove from album">×</button>' : ''}`;
     btn.querySelector('.anim-card-title').textContent = item.name;
     const thumbCanvas = btn.querySelector('canvas');
     if (thumbCanvas) {

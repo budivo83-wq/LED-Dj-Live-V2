@@ -35,6 +35,10 @@
 .anim-card { position: relative; }
 .anim-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 178px 220px; }
 .selector-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 288px 176px; }
+.thumb-badge[data-runtime-status="ready"] { color: #8dffb0; border-color: rgba(91, 255, 142, .35); }
+.thumb-badge[data-runtime-status="fallback"] { color: #ffd27a; border-color: rgba(255, 189, 79, .45); }
+.thumb-badge[data-runtime-status="compile-error"],
+.thumb-badge[data-runtime-status="missing"] { color: #ff8e9c; border-color: rgba(255, 92, 113, .45); }
 .gallery-sort-label { display: inline-flex; align-items: center; gap: 5px; }
 .gallery-sort-label span { font-size: 10px; opacity: .7; text-transform: uppercase; }
 .gallery-sort-label select { min-height: 28px; }
