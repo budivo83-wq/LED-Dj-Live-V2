@@ -34,6 +34,7 @@
 }
 .anim-card { position: relative; }
 .anim-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 178px 220px; }
+.selector-card { content-visibility: auto; contain: layout paint style; contain-intrinsic-size: 288px 176px; }
 .gallery-sort-label { display: inline-flex; align-items: center; gap: 5px; }
 .gallery-sort-label span { font-size: 10px; opacity: .7; text-transform: uppercase; }
 .gallery-sort-label select { min-height: 28px; }
