@@ -75,6 +75,7 @@ import {
   buildGalleryHealth,
   galleryItemMatches
 } from './gallery_library_index.js';
+import { renderShaderLayerCanvas } from './gpu_renderer.js';
 
 
 // STEP 37BF: all gallery top navigation is routed through the shell when embedded.
@@ -500,6 +501,7 @@ function colorToRgb(color) {
 
 const previewRenderCache = new WeakMap();
 const previewImageCache = new WeakMap();
+const previewThumbBufferCache = new WeakMap();
 
 function resolvePreviewRender(mod) {
   if (!mod || (typeof mod !== 'object' && typeof mod !== 'function')) return null;
@@ -518,6 +520,17 @@ function reusablePreviewImageData(ctx, width, height) {
   const image = ctx.createImageData(width, height);
   previewImageCache.set(ctx, { width, height, image });
   return image;
+}
+
+function reusablePreviewThumbBuffer(mod, width, height) {
+  let buffer = previewThumbBufferCache.get(mod);
+  if (!buffer) {
+    buffer = document.createElement('canvas');
+    previewThumbBufferCache.set(mod, buffer);
+  }
+  if (buffer.width !== width) buffer.width = width;
+  if (buffer.height !== height) buffer.height = height;
+  return buffer;
 }
 
 function galleryThumbnailNeedsProbe(item) {
@@ -570,6 +583,23 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
     : (Number.isFinite(Number(t)) ? Number(t) : 1.25);
   const renderWidth = thumbnail ? Math.min(w, 144) : w;
   const renderHeight = thumbnail ? Math.max(1, Math.round(renderWidth * h / Math.max(1, w))) : h;
+  const gpuTarget = thumbnail && (renderWidth !== w || renderHeight !== h)
+    ? reusablePreviewThumbBuffer(mod, renderWidth, renderHeight)
+    : canvas;
+  if (mod?.gpu?.code && mod?.gpu?.functionName && options?.allowGpu !== false) {
+    const gpuRendered = renderShaderLayerCanvas(gpuTarget, mod.gpu, {
+      time: drawT,
+      params: p
+    });
+    if (gpuRendered) {
+      if (gpuTarget !== canvas) {
+        ctx.imageSmoothingEnabled = true;
+        if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'medium';
+        ctx.drawImage(gpuTarget, 0, 0, w, h);
+      }
+      return true;
+    }
+  }
   const image = reusablePreviewImageData(ctx, renderWidth, renderHeight);
   let okPixels = 0;
   let totalLum = 0;
@@ -597,16 +627,13 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
     }
   }
   if (thumbnail && (renderWidth !== w || renderHeight !== h)) {
-    const buffer = mod.__galleryThumbBuffer || document.createElement('canvas');
-    if (buffer.width !== renderWidth) buffer.width = renderWidth;
-    if (buffer.height !== renderHeight) buffer.height = renderHeight;
+    const buffer = gpuTarget;
     const bufferCtx = buffer.getContext('2d', { alpha: false });
     if (!bufferCtx) return false;
     bufferCtx.putImageData(image, 0, 0);
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(buffer, 0, 0, w, h);
-    mod.__galleryThumbBuffer = buffer;
   } else {
     ctx.putImageData(image, 0, 0);
   }
