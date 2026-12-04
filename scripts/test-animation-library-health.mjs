@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { LOCAL_MODULE_MANIFEST as clientManifest } from "../public/runtime/local_module_manifest.js";
 import { LOCAL_MODULE_MANIFEST as serverManifest } from "../src/server/local_module_manifest.js";
 import { buildGpuWarmupBankSets, createGpuPrewarmHelpers } from "../public/runtime/app_gpu_prewarm.js";
@@ -14,12 +14,18 @@ const clientL1 = clientManifest.l1_anims;
 const clientL2 = clientManifest.l2_anims;
 const serverL1 = serverManifest.l1_anims;
 const serverL2 = serverManifest.l2_anims;
+const dataLibrary = JSON.parse(await readFile(new URL("../data/animation-library.json", import.meta.url), "utf8"));
+const dataItems = Array.isArray(dataLibrary?.items) ? dataLibrary.items : [];
+const dataByFile = new Map(dataItems.map((item) => [item.file, item]));
 
 assert.equal(new Set(clientL1).size, clientL1.length, "client L1 manifest contains duplicates");
 assert.equal(new Set(clientL2).size, clientL2.length, "client L2 manifest contains duplicates");
 assert.deepEqual(new Set(clientL1), new Set(clientL2), "client layer manifests differ");
 assert.deepEqual(new Set(clientL1), new Set(serverL1), "client/server L1 manifests differ");
 assert.deepEqual(new Set(clientL2), new Set(serverL2), "client/server L2 manifests differ");
+assert.deepEqual(new Set(dataItems.map((item) => item.file)), new Set(clientL1), "data catalog and selector manifest differ");
+assert.ok(dataItems.every((item) => item.tags?.includes("gpu") && !item.tags?.includes("cpu")), "data catalog contains non-GPU animation tags");
+assert.ok(dataItems.every((item) => /^gpu-[0-9a-f]{12}$/.test(String(item.gallery?.cacheKey || ""))), "data catalog contains invalid shader cache fingerprints");
 
 const failures = [];
 const staticCpuAnimations = [];
@@ -32,6 +38,7 @@ for (const file of clientL1) {
     assert.ok(Array.isArray(animation.meta?.params), "missing parameter metadata");
     assert.equal(typeof animation.render, "function", "missing CPU render()");
     assert.ok(animation.gpu?.functionName && animation.gpu?.code, "missing GPU descriptor");
+    assert.equal(dataByFile.get(file)?.gallery?.cacheKey?.startsWith("gpu-"), true, "missing GPU cache fingerprint");
     let visible = 0;
     let changed = 0;
     for (const [x, y] of points) {
@@ -57,6 +64,8 @@ for (const file of clientL1) {
 
 assert.deepEqual(failures, [], failures.join("\n"));
 assert.deepEqual(staticCpuAnimations, [], "static CPU animation fallbacks: " + staticCpuAnimations.join(", "));
+const gpuNames = clientL1.map((file) => loadedModules.get("l1_anims/" + file)?.gpu?.functionName).filter(Boolean);
+assert.equal(new Set(gpuNames).size, gpuNames.length, "GPU catalog contains duplicate function names");
 const bankSets = buildGpuWarmupBankSets([0, 1, 2, 3, 4]);
 assert.equal(bankSets.length, 25, "five banks must produce all 1-3 bank transition programs");
 assert.ok(bankSets.some(set => set.join(",") === "0,1,2"), "three-bank fade program is missing");
