@@ -2538,16 +2538,16 @@ function renderGallery() {
   });
   populateEditorAnimationSelect();
   updateEditorCollectionLabel();
-  setGalleryCardDetails(galleryCardDetails);
   grid.innerHTML = '';
   const fragment = document.createDocumentFragment();
+  const activeAlbum = activeAlbumId === 'all' ? null : albums.find((album) => album.id === activeAlbumId);
+  const canRemoveFromAlbum = activeAlbumId !== 'all' && !activeAlbum?.system && !activeAlbum?.smart;
   for (const item of items) {
     const btn = document.createElement('button');
     btn.className = `anim-card${galleryCardDetails ? ' is-detail-card' : ' is-compact-card'}${selected?.id === item.id ? ' is-selected' : ''}${item.archived ? ' is-archived' : ''}${batchSelectedIds.has(item.id) ? ' is-batch-selected' : ''}`;
     btn.type = 'button';
     btn.dataset.id = item.id;
     btn.draggable = true;
-    const canRemoveFromAlbum = activeAlbumId !== 'all' && !albums.find((album) => album.id === activeAlbumId)?.system && !albums.find((album) => album.id === activeAlbumId)?.smart;
     const favoriteActive = isFavorite(item.id);
     btn.innerHTML = `<canvas width="288" height="144" aria-label="Animation thumbnail"></canvas><input class="anim-card-batch-toggle" type="checkbox" title="Batch select" ${batchSelectedIds.has(item.id) ? 'checked' : ''} /><div class="thumb-badge">THUMB</div><button class="favorite-toggle${favoriteActive ? ' is-favorite' : ''}" type="button" title="${favoriteActive ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${favoriteActive ? 'true' : 'false'}">★</button><div class="anim-card-body"><div class="anim-card-title"></div><div class="anim-card-tags"></div><div class="anim-card-actions"><button class="gallery-save-copy" type="button" title="Save editable copy from gallery">Save</button><button class="gallery-prewarm-mark" type="button" title="Prioritize prewarm">Warm</button></div></div>${canRemoveFromAlbum ? '<button class="album-remove-from-card" type="button" title="Remove from album">×</button>' : ''}`;
     btn.querySelector('.anim-card-title').textContent = item.name;
