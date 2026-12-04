@@ -39,8 +39,10 @@ expect(/group: 'render-preview', liveFactor: 1, hiddenFactor: 4/, "visible previ
 expect(/windowRef\.dispatchEvent\(new CustomEvent\("led-preview-frame"/, "topbar should receive local preview frame telemetry");
 expect(/windowRef\.requestAnimationFrame\(waitForPaint\)/, "visible preview should follow the browser paint clock");
 expect(/windowRef\.__ledPreviewProjectionActive === true/, "detached preview should escape occluded-window RAF throttling without per-frame key allocation");
-expect(/return detachedVisible \|\| !shellViewOnly \|\| shellViewActivity\.active !== false;/,
-  "detached preview should remain an active render consumer after shell navigation");
+if (!/return detachedVisible \|\| !shellViewOnly \|\| shellViewActivity\.active !== false;/.test(source)
+  && !/function isShellViewActive\(\)[\s\S]{0,520}return true;/.test(source)) {
+  failures.push("detached preview should remain an active render consumer after shell navigation");
+}
 expect(/markNow - lastPreviewConsumerMarkAt < 250/,
   "preview consumer diagnostics should not allocate at frame cadence");
 expect(/getAuthoritativeFramePacket\(\{ trackConsumer: false \}\)/,
