@@ -184,6 +184,8 @@ const galleryThumbMemoryCache = new Map();
 let galleryThumbQueue = [];
 let galleryThumbQueueTimer = 0;
 let galleryThumbQueueRaf = 0;
+let galleryCardObserver = null;
+let galleryObservedCardIds = new Set();
 let selectorThumbQueue = [];
 let selectorThumbQueueTimer = 0;
 let selectorThumbQueueRaf = 0;
@@ -292,6 +294,9 @@ const editorSourcePanel = document.getElementById('editorSourcePanel');
 const editorActiveCollectionLabel = document.getElementById('editorActiveCollectionLabel');
 const albumList = document.getElementById('albumList');
 const albumStatus = document.getElementById('albumStatus');
+const exportAlbumsBtn = document.getElementById('exportAlbumsBtn');
+const importAlbumsBtn = document.getElementById('importAlbumsBtn');
+const importAlbumsInput = document.getElementById('importAlbumsInput');
 const newAlbumBtn = document.getElementById('newAlbumBtn');
 const saveAlbumsBtn = document.getElementById('saveAlbumsBtn');
 const leaveGuardModal = document.getElementById('leaveGuardModal');
@@ -335,6 +340,7 @@ let activeTab = 'gallery';
 let library = [];
 let selected = null;
 let compareItem = null;
+const galleryPreviewMetrics = { frames: 0, startedAt: performance.now(), fps: 0, lastRenderMs: 0 };
 let activeFilters = new Set(['all']);
 let galleryCardDetails = true;
 let startedAt = performance.now();
@@ -692,6 +698,22 @@ function cancelGalleryThumbQueue() {
     galleryThumbQueueRaf = 0;
   }
   galleryThumbQueue = [];
+  galleryCardObserver?.disconnect?.();
+  galleryCardObserver = null;
+  galleryObservedCardIds = new Set();
+}
+
+function hydrateGalleryCard(card, t = 1.25) {
+  if (!card || galleryObservedCardIds.has(card.dataset.id)) return;
+  galleryObservedCardIds.add(card.dataset.id);
+  const item = library.find((entry) => entry.id === card.dataset.id);
+  const canvas = card.querySelector('canvas');
+  if (!item || !canvas) return;
+  ensureGalleryModule(item).then((mod) => {
+    if (!mod || !card.isConnected || !resolvePreviewRender(mod)) return;
+    galleryThumbQueue.push({ canvas, mod, item });
+    if (!galleryThumbQueueTimer && !galleryThumbQueueRaf) scheduleGalleryThumbPump(t);
+  });
 }
 
 function pumpGalleryThumbQueue(t = 1.25) {
@@ -737,19 +759,17 @@ function queueGalleryThumbnails(t = 1.25) {
     scheduleGalleryThumbPump(t);
   }, GALLERY_THUMB_START_DELAY_MS, { maxMs: 2200 });
   const cards = Array.from(grid.querySelectorAll('.anim-card'));
-  // Manifest-first startup: only hydrate the first viewport-sized batch. The
-  // selected item is hydrated separately; off-screen cards stay metadata-only
-  // until they become relevant.
-  cards.slice(0, 12).forEach((card) => {
-    const item = library.find((entry) => entry.id === card.dataset.id);
-    const canvas = card.querySelector('canvas');
-    if (!item || !canvas) return;
-    ensureGalleryModule(item).then((mod) => {
-      if (!mod || !card.isConnected || !resolvePreviewRender(mod)) return;
-      galleryThumbQueue.push({ canvas, mod, item });
-      if (!galleryThumbQueueTimer && !galleryThumbQueueRaf) scheduleGalleryThumbPump(t);
-    });
-  });
+  if (typeof IntersectionObserver === 'function') {
+    galleryCardObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) hydrateGalleryCard(entry.target, t);
+      });
+    }, { root: null, rootMargin: '720px 0px', threshold: 0.01 });
+    cards.forEach((card) => galleryCardObserver.observe(card));
+  } else {
+    // Deterministic fallback for older/headless browsers.
+    cards.slice(0, 12).forEach((card) => hydrateGalleryCard(card, t));
+  }
 }
 
 function redrawGalleryThumbnails(t) {
@@ -2017,6 +2037,53 @@ function saveAlbumDraft() {
   renderAlbums();
 }
 
+function exportAlbumDraft() {
+  if (!albums.length) loadAlbumDraft();
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    activeAlbumId,
+    albums: albums.map((album) => ({
+      id: album.id,
+      name: album.name,
+      system: album.system === true,
+      smart: album.smart || null,
+      ids: Array.isArray(album.ids) ? [...new Set(album.ids.map(String))] : []
+    }))
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `leddj-gallery-albums-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  if (albumStatus) albumStatus.textContent = 'albums exported';
+}
+
+async function importAlbumDraft(file) {
+  if (!file) return;
+  const payload = JSON.parse(await file.text());
+  const imported = Array.isArray(payload) ? payload : payload?.albums;
+  if (!Array.isArray(imported)) throw new Error('Invalid gallery album export.');
+  const defaults = new Map(DEFAULT_ALBUMS.map((album) => [album.id, album]));
+  const normalized = imported.map((album, index) => ({
+    id: String(album?.id || `album_import_${index}`),
+    name: String(album?.name || `Album ${index + 1}`).slice(0, 48),
+    system: album?.system === true,
+    smart: album?.smart ? String(album.smart) : null,
+    ids: Array.isArray(album?.ids) ? [...new Set(album.ids.map(String))] : []
+  }));
+  const byId = new Map(normalized.map((album) => [album.id, album]));
+  for (const [id, album] of defaults) if (!byId.has(id)) byId.set(id, { ...album, ids: [] });
+  albums = [...byId.values()];
+  activeAlbumId = albums.some((album) => album.id === payload?.activeAlbumId) ? payload.activeAlbumId : 'all';
+  albumDraftDirty = true;
+  renderAlbums();
+  renderGallery();
+  if (albumStatus) albumStatus.textContent = 'imported local album draft · save to persist';
+}
+
 function unsavedGalleryChanges() {
   return hasUnsavedGalleryChanges({
     albumDraftDirty,
@@ -2471,6 +2538,7 @@ function animate(now = performance.now()) {
   const t = ((now - startedAt) / 1000) * Number(speedInput.value || 1);
   const p = [Number(params[0].value), Number(params[1].value), Number(params[2].value), Number(params[2].value)];
   if (selected?.mod) {
+    const previewStartedAt = performance.now();
     if (previewRunning) {
       drawPreview(bigCanvas, selected.mod, t, p);
     }
@@ -2478,6 +2546,17 @@ function animate(now = performance.now()) {
       drawPreview(comparePreviewCanvas, compareItem.mod, t, p);
     }
     if (selected.id === '__editor_preview') drawPreview(editorPreviewCanvas, selected.mod, t, p);
+    galleryPreviewMetrics.frames += 1;
+    galleryPreviewMetrics.lastRenderMs = Math.max(0, performance.now() - previewStartedAt);
+    const elapsed = now - galleryPreviewMetrics.startedAt;
+    if (elapsed >= 1000) {
+      galleryPreviewMetrics.fps = galleryPreviewMetrics.frames * 1000 / elapsed;
+      galleryPreviewMetrics.frames = 0;
+      galleryPreviewMetrics.startedAt = now;
+      if (previewRunnerStatus && previewRunning) {
+        previewRunnerStatus.textContent = `isolated · ${galleryPreviewMetrics.fps.toFixed(1)} FPS · ${galleryPreviewMetrics.lastRenderMs.toFixed(1)} ms · output safe`;
+      }
+    }
   } else {
     drawFallback(bigCtx, bigCanvas.width, bigCanvas.height, t);
   }
@@ -2550,6 +2629,15 @@ saveSelectorBtn?.addEventListener('click', saveSelectorDraft);
 backToGalleryBtn?.addEventListener('click', () => setActiveTab('gallery'));
 newAlbumBtn?.addEventListener('click', createAlbum);
 saveAlbumsBtn?.addEventListener('click', saveAlbumDraft);
+exportAlbumsBtn?.addEventListener('click', exportAlbumDraft);
+importAlbumsBtn?.addEventListener('click', () => importAlbumsInput?.click());
+importAlbumsInput?.addEventListener('change', () => {
+  const file = importAlbumsInput.files?.[0];
+  importAlbumDraft(file).catch((error) => {
+    console.warn(error);
+    if (albumStatus) albumStatus.textContent = error.message || 'album import failed';
+  }).finally(() => { importAlbumsInput.value = ''; });
+});
 quickPrevBtn?.addEventListener('click', () => selectRelative(-1));
 quickNextBtn?.addEventListener('click', () => selectRelative(1));
 quickFocusSearchBtn?.addEventListener('click', () => searchInput?.focus());
