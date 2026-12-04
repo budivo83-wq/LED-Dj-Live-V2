@@ -2540,6 +2540,7 @@ function renderGallery() {
   updateEditorCollectionLabel();
   setGalleryCardDetails(galleryCardDetails);
   grid.innerHTML = '';
+  const fragment = document.createDocumentFragment();
   for (const item of items) {
     const btn = document.createElement('button');
     btn.className = `anim-card${galleryCardDetails ? ' is-detail-card' : ' is-compact-card'}${selected?.id === item.id ? ' is-selected' : ''}${item.archived ? ' is-archived' : ''}${batchSelectedIds.has(item.id) ? ' is-batch-selected' : ''}`;
@@ -2563,11 +2564,12 @@ function renderGallery() {
       span.textContent = tag;
       tagWrap.appendChild(span);
     });
-    grid.appendChild(btn);
+    fragment.appendChild(btn);
     // STEP 13M: thumbnails are drawn lazily in chunks after the gallery layout is mounted.
     // Drawing every card synchronously during navigation can stall the shared output runner.
 
   }
+  if (items.length) grid.appendChild(fragment);
   setGalleryCardDetails(galleryCardDetails);
   if (!items.length) {
     cancelGalleryThumbQueue();
