@@ -2353,12 +2353,18 @@ async function importAlbumDraft(file) {
   const imported = Array.isArray(payload) ? payload : payload?.albums;
   if (!Array.isArray(imported)) throw new Error('Invalid gallery album export.');
   const defaults = new Map(DEFAULT_ALBUMS.map((album) => [album.id, album]));
+  const availableIds = new Set(library.map((item) => item.id));
+  let skippedIds = 0;
   const normalized = imported.map((album, index) => ({
     id: String(album?.id || `album_import_${index}`),
     name: String(album?.name || `Album ${index + 1}`).slice(0, 48),
     system: album?.system === true,
     smart: album?.smart ? String(album.smart) : null,
-    ids: Array.isArray(album?.ids) ? [...new Set(album.ids.map(String))] : []
+    ids: Array.isArray(album?.ids) ? [...new Set(album.ids.map(String))].filter((id) => {
+      const valid = availableIds.has(id);
+      if (!valid) skippedIds += 1;
+      return valid;
+    }) : []
   }));
   const byId = new Map(normalized.map((album) => [album.id, album]));
   for (const [id, album] of defaults) if (!byId.has(id)) byId.set(id, { ...album, ids: [] });
@@ -2367,7 +2373,9 @@ async function importAlbumDraft(file) {
   albumDraftDirty = true;
   renderAlbums();
   renderGallery();
-  if (albumStatus) albumStatus.textContent = 'imported local album draft · save to persist';
+  if (albumStatus) albumStatus.textContent = skippedIds
+    ? `imported · ${skippedIds} stale shader IDs skipped · save to persist`
+    : 'imported local album draft · save to persist';
 }
 
 function unsavedGalleryChanges() {
