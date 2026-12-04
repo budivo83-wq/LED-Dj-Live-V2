@@ -340,6 +340,8 @@ const editorWorkspace = document.querySelector('.editor-workspace');
 let activeTab = 'gallery';
 
 let library = [];
+let libraryById = new Map();
+let libraryByFile = new Map();
 let selected = null;
 let compareItem = null;
 let gallerySortMode = 'order';
@@ -354,6 +356,16 @@ let previewRunning = false;
 let thumbnailFrame = 0;
 let lastThumbnailUpdate = 0;
 let thumbnailMotionEnabled = false;
+
+function findLibraryItem(key) {
+  const value = String(key || '');
+  return libraryById.get(value) || libraryByFile.get(value) || null;
+}
+
+function indexLibraryItems(items) {
+  libraryById = new Map(items.map((item) => [String(item.id || ''), item]).filter(([key]) => key));
+  libraryByFile = new Map(items.map((item) => [String(item.file || ''), item]).filter(([key]) => key));
+}
 
 const GALLERY_CARD_THUMB_SIZE_37ED = { width: 288, height: 144 };
 const SELECTOR_CARD_THUMB_SIZE_37ED = { width: 288, height: 176 };
@@ -471,7 +483,11 @@ async function saveMetadata() {
     const nextItem = payload.item || {};
     selected = { ...selected, ...nextItem, mod: selected.mod };
     const index = library.findIndex((item) => item.id === selected.id);
-    if (index >= 0) library[index] = selected;
+    if (index >= 0) {
+      library[index] = selected;
+      libraryById.set(String(selected.id), selected);
+      if (selected.file) libraryByFile.set(String(selected.file), selected);
+    }
     fillMetadataForm(selected);
     syncParamLabels(selected);
     syncAssignButtons();
@@ -775,7 +791,7 @@ function cancelGalleryThumbQueue() {
 function hydrateGalleryCard(card, t = 1.25) {
   if (!card || galleryObservedCardIds.has(card.dataset.id)) return;
   galleryObservedCardIds.add(card.dataset.id);
-  const item = library.find((entry) => entry.id === card.dataset.id);
+  const item = findLibraryItem(card.dataset.id);
   const canvas = card.querySelector('canvas');
   if (!item || !canvas) return;
   ensureGalleryModule(item).then((mod) => {
@@ -845,7 +861,7 @@ function redrawGalleryThumbnails(t) {
   const cards = Array.from(grid.querySelectorAll('.anim-card'));
   const maxCards = GALLERY_OUTPUT_SAFE_MODE ? 4 : (GALLERY_SHELL_VIEW ? 12 : cards.length);
   for (const card of cards.slice(0, maxCards)) {
-    const item = library.find((entry) => entry.id === card.dataset.id);
+    const item = findLibraryItem(card.dataset.id);
     const canvas = card.querySelector('canvas');
     if (item?.mod && canvas) drawPreview(canvas, item.mod, t, [0.52, 0.48, 0.58, 0.58]);
   }
@@ -1622,7 +1638,7 @@ async function saveEditorCode() {
 
 async function loadSelectedSourceToEditor() {
   const editorId = editorAnimSelect?.value || selected?.id;
-  const item = library.find((entry) => entry.id === editorId) || selected;
+    const item = findLibraryItem(editorId) || selected;
   if (!item?.source || item.source.startsWith('editor://')) return;
   try {
     if (item.id && selected?.id !== item.id) selectAnim(item.id);
@@ -1723,7 +1739,7 @@ async function saveSelectedFromGallery(id = selected?.id) {
   if (!id || id === '__editor_preview') return;
   try {
     assignStatus.textContent = 'Saving gallery copy…';
-    const source = library.find((item) => item.id === id);
+    const source = findLibraryItem(id);
     const payload = await postLibraryAction('/api/animations/save-from-gallery', { id, name: source?.name ? `${source.name} Saved` : '' });
     await loadLibrary({ keepSelection: payload.item?.id });
     assignStatus.textContent = 'Saved as editable gallery copy';
@@ -1743,7 +1759,11 @@ async function markSelectedForPrewarm(id = selected?.id, priority = 86) {
     });
     const item = payload.item || {};
     const index = library.findIndex((entry) => entry.id === id);
-    if (index >= 0) library[index] = { ...library[index], prewarm: item.prewarm || library[index].prewarm };
+    if (index >= 0) {
+      library[index] = { ...library[index], prewarm: item.prewarm || library[index].prewarm };
+      libraryById.set(String(id), library[index]);
+      if (library[index].file) libraryByFile.set(String(library[index].file), library[index]);
+    }
     if (selected?.id === id) selected = { ...selected, prewarm: item.prewarm || selected.prewarm };
     assignStatus.textContent = 'Prewarm hint saved';
   } catch (error) {
@@ -1891,6 +1911,7 @@ async function loadLibrary(options = {}) {
     });
   }
   library = buildGalleryLibraryIndex(manifestItems);
+  indexLibraryItems(library);
   batchSelectedIds = new Set([...batchSelectedIds].filter((id) => library.some((item) => item.id === id)));
   updateBatchStatus();
   count.textContent = String(library.length);
@@ -1914,7 +1935,7 @@ async function loadLibrary(options = {}) {
     }
   } catch {}
   const keepSelection = options.keepSelection || galleryDraftId || selected?.id;
-  if (keepSelection && library.some((item) => item.id === keepSelection)) selectAnim(keepSelection);
+  if (keepSelection && libraryById.has(String(keepSelection))) selectAnim(keepSelection);
   else if (library[0]) selectAnim(library[0].id);
 }
 
@@ -1952,7 +1973,7 @@ function selectorStatusText(items) {
 }
 
 function selectorLocalItem(item) {
-  return library.find((entry) => entry.id === item.id || entry.file === item.file) || item;
+  return findLibraryItem(item?.id) || findLibraryItem(item?.file) || item;
 }
 
 async function renderSelectorManager({ reload = false } = {}) {
@@ -2413,7 +2434,7 @@ function toggleEditorAnimPicker() {
 
 function syncEditorAnimPickerButton() {
   if (!editorAnimPickerBtn) return;
-  const item = library.find((entry) => entry.id === (editorAnimSelect?.value || selected?.id));
+  const item = findLibraryItem(editorAnimSelect?.value || selected?.id);
   const text = editorAnimPickerBtn.querySelector('.editor-picker-text');
   if (text) text.textContent = item ? item.name : 'Vyber animaci…';
   editorAnimPickerBtn.title = item ? `${item.name} · ${item.file || item.source || item.id}` : 'Vyber animaci z aktivní kolekce';
@@ -2590,7 +2611,7 @@ function syncSelectedGalleryCard() {
 }
 
 async function selectAnim(id) {
-  selected = library.find((item) => item.id === id) || null;
+  selected = findLibraryItem(id);
   if (!selected) return;
   selectedName.textContent = selected.file.replace(/\.js$/i, '').slice(0, 12).toUpperCase();
   if (editorAnimSelect && Array.from(editorAnimSelect.options).some((option) => option.value === selected.id)) editorAnimSelect.value = selected.id;
@@ -2723,7 +2744,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeEditorAnimPicker();
 });
 editorSaveMode?.addEventListener('change', () => {
-  const item = library.find((entry) => entry.id === (editorAnimSelect?.value || selected?.id));
+  const item = findLibraryItem(editorAnimSelect?.value || selected?.id);
   if (editorSaveMode.value === 'overwrite' && item?.readonly) {
     editorSaveMode.value = 'new';
     editorStatus.textContent = 'Builtin animace nejde přepsat. Ulož jako novou kopii.';
