@@ -212,9 +212,12 @@ export function createFrameBus(options = {}) {
       if (frameId > previous.lastFrameId + 1) previous.skippedFrames += frameId - previous.lastFrameId - 1;
     }
 
-    const next = {
-      ...previous,
-      ...extra,
+    // Keep one mutable counter per consumer. This function runs on the
+    // preview/output read path; spreading and freezing a new object for every
+    // frame created avoidable GC pressure. Public snapshots still clone and
+    // freeze their results in getConsumerStats().
+    const next = previous;
+    Object.assign(next, extra, {
       consumer,
       reads: previous.reads + 1,
       lastFrameId: frameId || previous.lastFrameId,
@@ -224,10 +227,10 @@ export function createFrameBus(options = {}) {
       lastSource: packet?.source || previous.lastSource || "none",
       lastReason: extra.reason || previous.lastReason || "read",
       health: healthFromAge(ageMs)
-    };
+    });
 
     consumerStats.set(consumer, next);
-    return Object.freeze({ ...next });
+    return next;
   }
 
   function makeRecorderSample(packet) {
