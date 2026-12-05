@@ -169,7 +169,9 @@
   const STEPSEQ_PERF_SLOW_MS_37BO = 8;
   const stepSeqPerf37BO = {
     version: "STEP37BO_STEPSEQ_RENDER_SAVE_PROFILER",
-    enabled: true,
+    // Profiling is opt-in. Keeping the HUD hidden must also keep sample
+    // objects and performance.now() calls out of the sequencer hot path.
+    enabled: false,
     visible: false,
     slowMs: STEPSEQ_PERF_SLOW_MS_37BO,
     samples: [],
@@ -192,6 +194,7 @@
 
   function setStepSeqPerfVisible37BO(visible) {
     stepSeqPerf37BO.visible = Boolean(visible);
+    stepSeqPerf37BO.enabled = stepSeqPerf37BO.visible;
     try { localStorage.setItem("budilightStepSeqProfilerVisible37BO", stepSeqPerf37BO.visible ? "1" : "0"); } catch {}
     updateProfilerHud37BO(true);
   }
@@ -256,6 +259,7 @@
   }
 
   stepSeqPerf37BO.visible = getStepSeqPerfVisible37BO();
+  stepSeqPerf37BO.enabled = stepSeqPerf37BO.visible;
   stepSeqPerf37BO.setVisible = setStepSeqPerfVisible37BO;
   publishStepSeqPerf37BO();
 
@@ -1856,9 +1860,9 @@
   function performAnim(layer, mode) {
     const api = fastApi();
     if (api && typeof api.stepModule === "function" && typeof api.randomModule === "function") {
-      if (mode === "prev") return api.stepModule(layer, "anim", -1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
-      if (mode === "next") return api.stepModule(layer, "anim", 1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
-      if (mode === "random") return api.randomModule(layer, "anim", { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
+      if (mode === "prev") return api.stepModule(layer, "anim", -1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
+      if (mode === "next") return api.stepModule(layer, "anim", 1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
+      if (mode === "random") return api.randomModule(layer, "anim", { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
     }
     if (mode === "prev") return clickControl(`l${layer}_anim_prev`);
     if (mode === "next") return clickControl(`l${layer}_anim_next`);
@@ -1869,9 +1873,9 @@
   function performPalette(layer, mode) {
     const api = fastApi();
     if (api && typeof api.stepModule === "function" && typeof api.randomModule === "function") {
-      if (mode === "prev") return api.stepModule(layer, "palette", -1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
-      if (mode === "next") return api.stepModule(layer, "palette", 1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
-      if (mode === "random") return api.randomModule(layer, "palette", { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }) !== false;
+      if (mode === "prev") return api.stepModule(layer, "palette", -1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
+      if (mode === "next") return api.stepModule(layer, "palette", 1, { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
+      if (mode === "random") return api.randomModule(layer, "palette", { delayMs: 0, ui: false, commit: false, warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 }) !== false;
     }
     if (mode === "prev") return clickControl(`l${layer}_palette_prev`);
     if (mode === "next") return clickControl(`l${layer}_palette_next`);
@@ -2113,20 +2117,8 @@
     for (const layer of [1, 2]) {
       const fxMode = rowMode(`fx${layer}`, step);
       const flipMode = rowMode(`flip${layer}`, step);
-      const stepTransitionApi = fastApi();
-      const hasLayerAction = [
-        rowMode(`anim${layer}`, step),
-        rowMode(`color${layer}`, step),
-        rowMode(`param${layer}`, step),
-        flipMode,
-        fxMode
-      ].some((mode) => mode && mode !== MODE_EMPTY);
-      // Capture one common origin before release/actions. Beat 1 can contain
-      // several rows for the same layer; starting a separate fade per row
-      // otherwise lets the later row replace the earlier origin.
-      if (hasLayerAction && stepTransitionApi?.beginLayerTransition) {
-        stepTransitionApi.beginLayerTransition(layer, { transition: true });
-      }
+      // Sequencer module/color changes are applied as one immediate batch;
+      // do not create a shared fade origin that can stack with row actions.
       releaseMomentaryState(layer, fxMode, flipMode);
       tRelease = performance.now();
       const actions = [

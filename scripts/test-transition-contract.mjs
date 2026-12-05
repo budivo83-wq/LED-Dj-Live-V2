@@ -11,7 +11,7 @@ const runtime = createLayerSwitching({
   blendModes: ['mix', 'add'], syncControls() {}, commitState() {}, now: () => clock
 });
 runtime.startLayerTransition('l1', modules.l1, { params: [0.2] });
-assert.equal(transitions.l1.duration, 1500);
+assert.equal(transitions.l1.duration, 350);
 assert.equal(transitions.l1.startedAt, 1000);
 const firstOrigin = transitions.l1.state;
 clock = 1100;
@@ -34,7 +34,7 @@ assert.doesNotMatch(uiStateSyncSource, /transitionSettings\?\.duration/);
 const navigationSource = fs.readFileSync(new URL('../public/runtime/layer_module_navigation.js', import.meta.url), 'utf8');
 assert.match(navigationSource, /queueAll\s*=\s*options\.queueAll\s*===\s*true/);
 assert.match(navigationSource, /lane\.queue\.push/);
-assert.match(quickStepSource, /queueAll:\s*true,\s*coalesce:\s*false,\s*debounceMs:\s*0/);
+assert.match(quickStepSource, /queueAll:\s*false,\s*coalesce:\s*true,\s*debounceMs:\s*12/);
 
 const renderPipelineSource = fs.readFileSync(new URL('../public/runtime/render_pipeline.js', import.meta.url), 'utf8');
 assert.match(renderPipelineSource, /previewFrameInvalidated\s*\|\|\s*fadeTransitionActive/);
@@ -42,7 +42,7 @@ const uiBindingsSource = fs.readFileSync(new URL('../public/ui_bindings.js', imp
 const stepperSection = uiBindingsSource.slice(uiBindingsSource.indexOf('function bindStepper'), uiBindingsSource.indexOf('function bindLayerTools'));
 assert.match(stepperSection, /transition:\s*true/);
 assert.match(stepperSection, /queueAll:\s*true/);
-assert.match(quickStepSource, /beginLayerTransition\(layer, \{ transition: true \}\)/);
+assert.doesNotMatch(quickStepSource, /beginLayerTransition\(layer, \{ transition: true \}\)/);
 const appBridgeSource = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 assert.match(appBridgeSource, /const beginLayerTransition\s*=\s*\(layer, options = \{\}\)/);
 assert.match(appBridgeSource, /beginLayerTransition, randomizeParams/);

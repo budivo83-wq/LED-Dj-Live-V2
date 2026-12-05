@@ -47,7 +47,7 @@ export function drawFallbackThumbnail(context, width, height, seedText) {
 }
 
 export function captureVisibleThumbnail(canvas, seedText) {
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
   if (imageHasVisibleColor(imageData)) return imageData;

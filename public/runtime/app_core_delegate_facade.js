@@ -30,7 +30,7 @@ export function createAppCoreDelegateFacade(deps = {}) {
     seekBeatPosition: (targetBeat = 0) => result(deps.getBpmEngine, "seekBeatPosition", [targetBeat], 0),
 
     stepBlend: (direction) => call(deps.getLayerSwitching, "stepBlend", [direction]),
-    startLayerTransition: (layer, previousModules, previousState) => call(deps.getLayerSwitching, "startLayerTransition", [layer, previousModules, previousState]),
+    startLayerTransition: (layer, previousModules, previousState, options) => call(deps.getLayerSwitching, "startLayerTransition", [layer, previousModules, previousState, options]),
     startBlendTransition: (previousMode) => call(deps.getLayerSwitching, "startBlendTransition", [previousMode]),
     captureLayerModules: (layer) => result(deps.getLayerSwitching, "captureLayerModules", [layer], { anim: null, palette: null }),
 

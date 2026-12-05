@@ -347,7 +347,7 @@ export function createLayerRuntime(deps) {
     }
     rawPreviewSignature[layer] = signature;
 
-    const previewContext = previewCanvas.getContext("2d");
+    const previewContext = previewCanvas.getContext("2d", { willReadFrequently: true });
     previewContext.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
     const cacheKey = `${layer}:${signature}`;
     const sessionCached = rawPreviewSessionCache.read(cacheKey);

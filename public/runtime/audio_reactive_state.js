@@ -4,6 +4,8 @@ const DEFAULT_AUDIO = Object.freeze({
 });
 
 let state = { ...DEFAULT_AUDIO };
+let lastStorageSyncAt = -Infinity;
+let lastAppliedPayloadAt = -Infinity;
 const clamp01 = value => Math.max(0, Math.min(1, Number(value) || 0));
 const smooth = (previous, next, attack = 0.28, release = 0.08) => {
   const amount = next >= previous ? attack : release;
@@ -11,13 +13,23 @@ const smooth = (previous, next, attack = 0.28, release = 0.08) => {
 };
 
 export function setAudioReactiveSnapshot(payload = {}) {
+  const payloadAt = Number(payload.at);
+  if (Number.isFinite(payloadAt) && payloadAt === lastAppliedPayloadAt) return state;
+  if (Number.isFinite(payloadAt)) lastAppliedPayloadAt = payloadAt;
   const values = payload.values && typeof payload.values === "object" ? payload.values : {};
+  // Normalize the bridge keys once per payload. The audio snapshot is read
+  // several times below; repeatedly scanning Object.keys(values) for every
+  // alias added avoidable work on the audio update path.
+  const normalizedValues = Object.create(null);
+  for (const [key, value] of Object.entries(values)) {
+    const normalized = String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (normalized && normalizedValues[normalized] == null) normalizedValues[normalized] = value;
+  }
   const read = (...keys) => {
     for (const key of keys) {
       if (values[key] != null) return values[key];
       const normalized = String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
-      const found = Object.keys(values).find(candidate => candidate.toLowerCase().replace(/[^a-z0-9]/g, '') === normalized);
-      if (found) return values[found];
+      if (normalizedValues[normalized] != null) return normalizedValues[normalized];
     }
     return 0;
   };
@@ -49,6 +61,35 @@ export function getAudioReactiveState(now = Date.now()) {
   return state;
 }
 
+function syncAudioReactiveStorage(now = Date.now()) {
+  if (now - lastStorageSyncAt < 250) return;
+  lastStorageSyncAt = now;
+  try {
+    const stored = globalThis.localStorage?.getItem('leddj.audioAnalysis.bridge.v1');
+    if (!stored) return;
+    const payload = JSON.parse(stored);
+    const at = Number(payload?.at);
+    if (Number.isFinite(at) && now - at <= 1500) setAudioReactiveSnapshot(payload);
+  } catch {}
+}
+
+if (typeof window !== 'undefined' && typeof globalThis.setInterval === 'function') {
+  syncAudioReactiveStorage();
+  // The audio page publishes through localStorage. React to that cross-window
+  // event immediately and keep a slower poll only as a recovery path for
+  // browsers that suppress storage events in embedded documents.
+  try {
+    window.addEventListener('storage', (event) => {
+      if (event?.key !== 'leddj.audioAnalysis.bridge.v1' || !event.newValue) return;
+      try {
+        const payload = JSON.parse(event.newValue);
+        if (Number.isFinite(Number(payload?.at))) setAudioReactiveSnapshot(payload);
+      } catch {}
+    });
+  } catch {}
+  globalThis.setInterval(syncAudioReactiveStorage, 500);
+}
+
 const AUDIO_MAPPINGS = {
   shader_sonic_spikes: { 3: ['bass', 0.72], 2: ['energy', 0.35] },
   shader_bass_pressure: { 2: ['beatPulse', 0.8], 3: ['bass', 0.8] },
@@ -70,6 +111,7 @@ const AUDIO_MAPPINGS = {
   shader_polyrhythm_ribbons: { 2: ['energy', 0.35] },
   shader_golden_arpeggio: { 3: ['treble', 0.35] }
 };
+const reactiveParamsCache = new WeakMap();
 
 export function registerAudioReactiveMapping(name, mapping) {
   const rawName = String(name || '').toLowerCase().replace(/^builtin:/, '').replace(/\.js$/, '');
@@ -84,10 +126,15 @@ export function audioReactiveParams(name, params, audio = state) {
   const normalizedName = rawName.startsWith('shader_') ? rawName : `shader_${rawName.replace(/[^a-z0-9]+/g, '_')}`;
   const mapping = AUDIO_MAPPINGS[normalizedName];
   if (!mapping || !audio?.enabled) return params;
+  if (params && typeof params === 'object') {
+    const cached = reactiveParamsCache.get(params);
+    if (cached?.audio === audio && cached.name === normalizedName) return cached.result;
+  }
   const result = Array.isArray(params) ? params.slice(0, 4) : [0.5, 0.5, 0.5, 0.5];
   for (const [index, [signal, amount]] of Object.entries(mapping)) {
     result[index] = clamp01((Number(result[index]) || 0) + clamp01(audio[signal]) * amount);
   }
+  if (params && typeof params === 'object') reactiveParamsCache.set(params, { audio, name: normalizedName, result });
   return result;
 }
 

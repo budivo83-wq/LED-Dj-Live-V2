@@ -1,7 +1,7 @@
 {
   "ok": true,
   "version": "STEP22DX_ARTNET_LIVE_REAL_OUTPUT_CONFIG",
-  "savedAt": "2026-12-04T22:39:53.394Z",
+  "savedAt": "2026-12-05T01:41:08.204Z",
   "config": {
     "outputIp": "192.168.0.101",
     "bindIp": "192.168.0.100",

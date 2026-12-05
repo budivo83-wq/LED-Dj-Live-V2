@@ -267,6 +267,11 @@ let gpuOutputRenderer = createShaderSceneRenderer(document.createElement("canvas
 let gpuTransitionFallbackUntil = 0;
 let gpuOutputBlendMode = null;
 let gpuReadbackFallbackUntil = 0;
+let gpuLastOutputFrame = null;
+let gpuFadeOriginFrame = null;
+let gpuPendingFadeOriginFrame = null;
+let gpuTransitionFrame = null;
+let gpuFadeStartedAt = 0;
 const isTypingTarget = isTypingTargetRuntime;
 const shaderSwitchCpuFallbackMs = createShaderSwitchCpuFallbackMs({ headless: HEADLESS, shellViewOnly: SHELL_VIEW_ONLY });
 function initPostLoginTransition() {
@@ -1255,7 +1260,7 @@ function bindPerformanceAudioBpm() {
           const latestBpm = localStorage.getItem("leddj.audioAnalysis.bpm.v1");
           if (latestBpm) accept(JSON.parse(latestBpm));
         } catch {}
-      }, 250);
+      }, 500);
     }
   } catch {}
 }
@@ -1802,7 +1807,7 @@ function createGpuScene() {
 }
 
 function renderGpuFrame() {
-  const outputActive = Boolean(isOutputEnabled());
+  const outputActive = Boolean(isProtocolOutputEnabled());
   const previewMode = String(document.body?.dataset?.previewMode || "").toLowerCase();
   const backend = decideRenderBackend({
     forceCpuRender: FORCE_CPU_RENDER,
@@ -1832,22 +1837,72 @@ function renderGpuFrame() {
   if (!scene) return null;
   const transitionScene = Boolean(scene.blendTransition)
     || scene.layers?.some((layer) => Boolean(layer?.transition));
-  // Layer and blend transitions are part of the scene shader itself. Falling
-  // back to the per-pixel CPU compositor here made a two-layer fade roughly
-  // twice as expensive and caused the large-preview clock to collapse after
-  // consecutive sequencer changes. Keep the transition on the GPU; the scene
-  // payload already contains the captured previous animation, palette, params,
-  // flip and FX state and the shader mixes it using the same eased progress.
   const blendMode = String(scene.blendMode || "");
   gpuOutputBlendMode = blendMode;
   gpuOutputRenderer.resize?.(W, H);
-  const drawn = gpuOutputRenderer.drawShaderScene(scene);
+  let drawScene = scene;
+  // The live/output renderer must never synchronously compile a cold
+  // transition program or fall back to the expensive per-pixel compositor.
+  // If the current scene is ready but its previous/fade program is not, show
+  // the current shader immediately and let idle prewarm prepare the next fade.
+  if (transitionScene) {
+    const immediateScene = {
+      ...scene,
+      blendTransition: null,
+      layers: scene.layers.map((layer) => ({ ...layer, transition: null }))
+    };
+    if (gpuOutputRenderer.canDrawShaderScene?.(immediateScene)) {
+      drawScene = immediateScene;
+    } else {
+      if (!gpuPendingFadeOriginFrame && gpuLastOutputFrame) gpuPendingFadeOriginFrame = gpuLastOutputFrame.slice();
+      if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
+        return { frame: gpuLastOutputFrame, renderMs: Math.max(0, performance.now() - gpuRenderStartedAt), renderer: "gpu-transition-hold" };
+      }
+      return null;
+    }
+  }
+  const drawn = gpuOutputRenderer.drawShaderScene(drawScene);
   if (drawn === false) return null;
   const frame = gpuOutputRenderer.readFrame();
   if (!(frame instanceof Uint8Array) || frame.byteLength !== W * H * 3) return null;
+  let outputFrame = frame;
+  if (transitionScene) {
+    if (gpuPendingFadeOriginFrame) {
+      gpuFadeOriginFrame = gpuPendingFadeOriginFrame;
+      gpuPendingFadeOriginFrame = null;
+      gpuFadeStartedAt = performance.now();
+    } else if (!gpuFadeOriginFrame) {
+      gpuFadeOriginFrame = gpuLastOutputFrame ? gpuLastOutputFrame.slice() : null;
+      gpuFadeStartedAt = performance.now();
+    }
+    const transitionProgressValue = Math.max(0, Math.min(1, (performance.now() - gpuFadeStartedAt) / 350));
+    if (gpuFadeOriginFrame && gpuFadeOriginFrame.length === frame.length && transitionProgressValue < 1) {
+      // Reuse the transition scratch buffer. This path can run for every
+      // output tick during a fade; allocating a full RGB frame here creates
+      // avoidable GC pauses exactly when a scene switch is most visible.
+      if (!(gpuTransitionFrame instanceof Uint8Array) || gpuTransitionFrame.length !== frame.length) {
+        gpuTransitionFrame = new Uint8Array(frame.length);
+      }
+      outputFrame = gpuTransitionFrame;
+      const amount = Math.min(256, Math.round(transitionProgressValue * 256));
+      const inverse = 256 - amount;
+      for (let index = 0; index < frame.length; index += 1) {
+        outputFrame[index] = (gpuFadeOriginFrame[index] * inverse + frame[index] * amount + 128) >> 8;
+      }
+    }
+  } else {
+    gpuFadeOriginFrame = null;
+    gpuPendingFadeOriginFrame = null;
+    gpuFadeStartedAt = 0;
+  }
+  // The WebGL readback renderer alternates its two internal buffers. Keep the
+  // latest buffer by reference; copying the full RGB frame every tick caused
+  // avoidable allocations and reduced steady-state FPS. A defensive copy is
+  // made only when a transition needs a stable fade origin.
+  gpuLastOutputFrame = outputFrame;
   const renderMs = Math.max(0, performance.now() - gpuRenderStartedAt);
   return {
-    frame,
+    frame: outputFrame,
     renderMs,
     renderer: transitionScene ? "gpu-transition-readback" : "gpu-readback"
   };
@@ -2270,7 +2325,7 @@ const stepSeqAutomationBridge = (() => {
     const key = layerKey(layer);
     if (!state?.[key] || typeof startLayerTransition !== "function") return false;
     try {
-      startLayerTransition(key, captureLayerModules?.(key), cloneLayerState?.(state[key]));
+      startLayerTransition(key, captureLayerModules?.(key), cloneLayerState?.(state[key]), options);
       return true;
     } catch {
       return false;

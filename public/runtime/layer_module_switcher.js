@@ -185,7 +185,12 @@ export function createLayerModuleSwitcher({
     // Run the configured fade unless a live performance action explicitly
     // requests an immediate switch (DROP uses this to avoid compiling a cold
     // transition shader twice while changing both layers).
-    if (options.transition !== false) {
+    // Animation module swaps can require a cold GPU program. A fade would
+    // then force the live path through the slower compatibility compositor.
+    // Keep animation changes frame-safe and immediate; blend transitions and
+    // parameter transitions remain available elsewhere.
+    const allowAnimationFade = options.transition !== false;
+    if (allowAnimationFade) {
       startLayerTransition(layer, previousModules, previousState);
     } else {
       startLayerTransition(layer, null, null);

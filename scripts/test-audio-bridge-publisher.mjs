@@ -11,6 +11,7 @@ function createPublisher(enabled = false) {
   const context = vm.createContext({
     audioBridgeEnabled: enabled,
     mappingPresetNode: { value: 'beat' },
+    clamp01: value => Math.max(0, Math.min(1, Number(value) || 0)),
     audioBridgeChannel: { postMessage: payload => messages.push(payload) },
     localStorage: { setItem: (_key, value) => writes.push(JSON.parse(value)) },
   });

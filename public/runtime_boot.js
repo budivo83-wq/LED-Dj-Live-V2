@@ -123,7 +123,7 @@ export async function preloadThumbnailCacheRuntime(deps) {
     }
     if (task.kind === "anim") await renderAnimationThumb(canvas, task.layer, task.file, task.folder, task.sourcePath);
     else await renderPaletteThumb(canvas, task.file, task.folder, task.sourcePath);
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context) {
       const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
       thumbCache.set(key, imageData);

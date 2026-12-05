@@ -10,7 +10,7 @@ export function createLayerSwitching(deps) {
     now
   } = deps;
 
-  function startLayerTransition(layer, previousModules, previousState) {
+  function startLayerTransition(layer, previousModules, previousState, options = {}) {
     // A performance action can explicitly cancel a pending fade before its
     // next module becomes active. This avoids carrying an old transition into
     // a DROP switch.
@@ -18,7 +18,7 @@ export function createLayerSwitching(deps) {
       transitions[layer] = null;
       return;
     }
-    if (!transitionSettings.enabled || transitionSettings.seconds <= 0) {
+    if ((!transitionSettings.enabled && options.force !== true) || transitionSettings.seconds <= 0) {
       transitions[layer] = null;
       return;
     }
@@ -36,9 +36,15 @@ export function createLayerSwitching(deps) {
     // palette and params). They share one layer transition slot. Keep the
     // first frame as the fade origin instead of letting the later row replace
     // it and causing the visible result to jump.
+    const durationMs = Number(options.durationMs) > 0
+      ? Number(options.durationMs)
+      : Math.min(transitionSettings.seconds * 1000, 350);
     transitions[layer] = {
       startedAt,
-      duration: transitionSettings.seconds * 1000,
+      // A cold GPU transition must never keep the live path on the slower
+      // compatibility compositor for the full user-selected fade. Keep the
+      // visual handoff short; warm transitions still render at GPU speed.
+      duration: durationMs,
       modules: mergeActiveTransition ? active.modules : previousModules,
       state: mergeActiveTransition ? active.state : previousState
     };
@@ -54,7 +60,7 @@ export function createLayerSwitching(deps) {
 
     transitions.blend = {
       startedAt: now(),
-      duration: transitionSettings.seconds * 1000,
+      duration: Math.min(transitionSettings.seconds * 1000, 350),
       mode: previousMode
     };
   }
