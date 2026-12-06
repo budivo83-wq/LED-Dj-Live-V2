@@ -1,6 +1,8 @@
 import { normalizeFrameInput } from "./frame_contract.js";
 
 export function createOutputPipeline(deps) {
+  const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
+  const round4 = (value) => Math.round((Number(value) || 0) * 10000) / 10000;
   const {
     getNow,
     isEnabled,
@@ -120,7 +122,7 @@ export function createOutputPipeline(deps) {
     metrics.windowDropped = windowDropped;
     metrics.windowLate = windowLate;
     const totalWindow = Math.max(1, windowSent + windowDropped);
-    metrics.windowDropRatio = Number((windowDropped / totalWindow).toFixed(4));
+    metrics.windowDropRatio = round4(windowDropped / totalWindow);
     windowSent = 0;
     windowDropped = 0;
     windowLate = 0;
@@ -135,15 +137,15 @@ export function createOutputPipeline(deps) {
     metrics.sending = Boolean(sending);
     metrics.timerArmed = Boolean(timerId);
     metrics.schedulerActive = Boolean(schedulerActive);
-    metrics.schedulerDelayMs = Number(Math.max(0, nextWakeAt - now).toFixed(2));
+    metrics.schedulerDelayMs = round2(Math.max(0, nextWakeAt - now));
     metrics.overloadCount = overloadCount;
     metrics.targetFps = targetFps;
-    metrics.intervalMs = Number(interval.toFixed(2));
+    metrics.intervalMs = round2(interval);
     metrics.nextInMs = Math.max(0, Math.round(nextAt - now));
     metrics.pauseRemainingMs = Math.max(0, Math.round(Number(getPauseUntil?.() || 0) - now));
-    metrics.sentFps = Number(lastSentFps.toFixed(2));
-    metrics.droppedFps = Number(lastDroppedFps.toFixed(2));
-    metrics.lateFps = Number(lastLateFps.toFixed(2));
+    metrics.sentFps = round2(lastSentFps);
+    metrics.droppedFps = round2(lastDroppedFps);
+    metrics.lateFps = round2(lastLateFps);
 
     const late = metrics.nextInMs === 0 && metrics.queueDepth > 0 && sending;
     if (!isEnabled()) metrics.health = "OFF";
@@ -338,7 +340,6 @@ export function createOutputPipeline(deps) {
     }
 
     sending = true;
-    updateLiveMetrics();
     const frame = queuedFrame;
     const frameMeta = queuedMeta || null;
     const packet = frameMeta || { frame };
@@ -359,27 +360,27 @@ export function createOutputPipeline(deps) {
       windowSent += 1;
       sendSamples += 1;
       latencySamples += 1;
-      metrics.lastSendMs = Number(sendMs.toFixed(2));
-      metrics.lastLatencyMs = Number(latencyMs.toFixed(2));
-      metrics.queueWaitMs = Number(Math.max(0, startedAt - enqueuedAt).toFixed(2));
-      metrics.serialDispatchMs = Number(sendMs.toFixed(2));
+      metrics.lastSendMs = round2(sendMs);
+      metrics.lastLatencyMs = round2(latencyMs);
+      metrics.queueWaitMs = round2(Math.max(0, startedAt - enqueuedAt));
+      metrics.serialDispatchMs = round2(sendMs);
       metrics.sourceFrameId = Number(frameMeta?.frameId || 0);
       metrics.sourceFrameSource = String(frameMeta?.source || "--");
       const sourceAgeMs = frameMeta?.timestamp ? Math.max(0, finishedAt - Number(frameMeta.timestamp)) : 0;
-      metrics.sourceFrameAgeMs = Number(sourceAgeMs.toFixed(2));
-      metrics.renderToOutputMs = Number(sourceAgeMs.toFixed(2));
-      metrics.estimatedEndToEndMs = Number((sourceAgeMs + sendMs).toFixed(2));
-      metrics.lateByMs = Number(lateByMs.toFixed(2));
+      metrics.sourceFrameAgeMs = round2(sourceAgeMs);
+      metrics.renderToOutputMs = round2(sourceAgeMs);
+      metrics.estimatedEndToEndMs = round2(sourceAgeMs + sendMs);
+      metrics.lateByMs = round2(lateByMs);
       metrics.maxSendMs = Math.max(metrics.maxSendMs, metrics.lastSendMs);
       metrics.maxLatencyMs = Math.max(metrics.maxLatencyMs, metrics.lastLatencyMs);
-      metrics.avgSendMs = Number(updateRollingAverage(metrics.avgSendMs, sendSamples - 1, sendMs).toFixed(2));
-      metrics.avgLatencyMs = Number(updateRollingAverage(metrics.avgLatencyMs, latencySamples - 1, latencyMs).toFixed(2));
+      metrics.avgSendMs = round2(updateRollingAverage(metrics.avgSendMs, sendSamples - 1, sendMs));
+      metrics.avgLatencyMs = round2(updateRollingAverage(metrics.avgLatencyMs, latencySamples - 1, latencyMs));
       if (lateByMs > budget * 0.5) {
         metrics.lateFrames += 1;
         windowLate += 1;
         lateSamples += 1;
         metrics.maxLateByMs = Math.max(metrics.maxLateByMs, metrics.lateByMs);
-        metrics.avgLateByMs = Number(updateRollingAverage(metrics.avgLateByMs, lateSamples - 1, lateByMs).toFixed(2));
+        metrics.avgLateByMs = round2(updateRollingAverage(metrics.avgLateByMs, lateSamples - 1, lateByMs));
       }
       metrics.lastError = null;
 
