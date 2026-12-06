@@ -249,6 +249,7 @@ export function createFrameAuthority(options = {}) {
   let lastStatsPublishAt = 0;
   let lastFrameEventAt = 0;
   let lastProducerMetaStoreAt = 0;
+  let lastPublishDetail = null;
 
   function publishAuthorityStatsNow(force = false) {
     try {
@@ -380,7 +381,10 @@ export function createFrameAuthority(options = {}) {
       lastProducerMetaStoreAt = metaNow;
     }
 
-    const detail = {
+    // This is diagnostic state only and is dispatched synchronously. Reuse it
+    // instead of allocating a fresh object for every authoritative frame.
+    const detail = lastPublishDetail || (lastPublishDetail = {});
+    Object.assign(detail, {
       authorityVersion: FRAME_AUTHORITY_VERSION,
       frameId: Number(packet?.frameId || 0),
       source,
@@ -394,7 +398,7 @@ export function createFrameAuthority(options = {}) {
       serialPipelineEnabled: stats.lastSerialPipelineEnabled,
       publishCount,
       producerPublishCount: stats.publishCount
-    };
+    });
     globalThis.__ledRenderCoreLastPublish = detail;
     // Performance is the master source when Generator is off. Send its
     // authoritative frame through the same HTTP master endpoint that the
