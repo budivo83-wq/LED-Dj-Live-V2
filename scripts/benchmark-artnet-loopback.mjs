@@ -109,6 +109,7 @@ try {
   const frameIntervals = framePackets.slice(1).map((packet, index) => packet.at - framePackets[index].at).filter((value) => value > 0);
   const nonZeroPackets = packets.filter(({ bytes }) => bytes.subarray(18).some((value) => value !== 0)).length;
   const elapsedMs = framePackets.length > 1 ? framePackets.at(-1).at - framePackets[0].at : 0;
+  const senderStatus = sender.status();
   const report = {
     targetFps,
     clockMode,
@@ -131,7 +132,12 @@ try {
       p95: Number(percentile(frameIntervals, 0.95).toFixed(2)),
       max: Number((Math.max(...frameIntervals, 0)).toFixed(2))
     },
-    sender: sender.status().longRun
+    sender: {
+      lastFrameBuildMs: senderStatus.lastFrameBuildMs,
+      frameClock: senderStatus.frameClock,
+      liveProfiler: senderStatus.liveProfiler,
+      backpressure: senderStatus.backpressure
+    }
   };
   assert.ok(report.packetCount >= frameCount * 0.8, `too few loopback packets: ${report.packetCount}/${frameCount}`);
   assert.equal(report.nonZeroPackets, report.packetCount, 'loopback packets must contain non-zero DMX data');
