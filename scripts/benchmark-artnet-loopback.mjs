@@ -18,6 +18,9 @@ const clockMode = process.argv.find((argument) => argument.startsWith('--clock='
 const pathMode = process.argv.find((argument) => argument.startsWith('--path='))?.split('=')[1] === 'direct'
   ? 'direct'
   : 'master';
+const stripCount = Math.max(1, Math.min(64, Math.round(cliNumber('strips', 1))));
+const pixelsPerStrip = Math.max(1, Math.min(1000, Math.round(cliNumber('pixels', 2))));
+const totalPixels = stripCount * pixelsPerStrip;
 const receiver = dgram.createSocket('udp4');
 const packets = [];
 const sender = createStep22DqLiveSender();
@@ -28,7 +31,15 @@ receiver.on('message', (message) => {
 
 await new Promise((resolve) => receiver.bind(0, '127.0.0.1', resolve));
 const port = receiver.address().port;
-const patch = { routes: [{ outputIp: '127.0.0.1', port, universe: 1, stripIndex: 0, pixelCount: 2 }] };
+const patch = {
+  routes: Array.from({ length: stripCount }, (_, stripIndex) => ({
+    outputIp: '127.0.0.1',
+    port,
+    universe: 1 + stripIndex * 2,
+    stripIndex,
+    pixelCount: pixelsPerStrip
+  }))
+};
 
 function percentile(values, ratio) {
   if (!values.length) return 0;
@@ -37,15 +48,15 @@ function percentile(values, ratio) {
 }
 
 try {
-  store.publishPatch({ ...patch, width: 2, height: 1 });
+  store.publishPatch({ ...patch, width: pixelsPerStrip, height: stripCount });
   sender.start({
     mode: 'udp-armed',
     armed: true,
     bindIp: '127.0.0.1',
     outputIp: '127.0.0.1',
     port,
-    stripCount: 1,
-    pixelsPerStrip: 2,
+    stripCount,
+    pixelsPerStrip,
     artnetPatch: patch,
     visualPattern: 'master-framebus',
     masterDriven: 'on',
@@ -63,45 +74,62 @@ try {
       const waitMs = dueAt - performance.now();
       if (waitMs > 0) await sleep(waitMs);
     }
-    const frame = Uint8Array.of(frameId, 20, 30, 40, 50, 60);
+    const frame = new Uint8Array(totalPixels * 3);
+    for (let index = 0; index < frame.length; index += 3) {
+      frame[index] = frameId;
+      frame[index + 1] = (index / 3) % 256;
+      frame[index + 2] = 60;
+    }
     if (pathMode === 'direct') {
       sender.sendOneFrame({
         mode: 'udp-armed',
         armed: true,
         rgb: frame,
         frameId,
-        width: 2,
-        height: 1,
-        stripCount: 1,
-        pixelsPerStrip: 2,
+        width: pixelsPerStrip,
+        height: stripCount,
+        stripCount,
+        pixelsPerStrip,
         artnetPatch: patch,
         sourceMode: 'performance-master-only',
         visualPattern: 'master-framebus',
         requireExplicitPatch: true
       });
     } else {
-      store.publish({ frame, frameId, source: 'performance-master', stripCount: 1, pixelsPerStrip: 2, artnetPatch: patch });
+      store.publish({ frame, frameId, source: 'performance-master', stripCount, pixelsPerStrip, artnetPatch: patch });
       sender.sendLatestMasterEvent({ frameId, latest: store.getLatest() });
     }
     if (clockMode === 'interval' && frameId < frameCount) await sleep(frameIntervalMs);
   }
   await sleep(120);
 
-  const intervals = packets.slice(1).map((packet, index) => packet.at - packets[index].at).filter((value) => value > 0);
+  const packetsPerFrame = Math.max(1, Math.round(packets.length / Math.max(1, frameCount - 1)));
+  const framePackets = packets.filter((_, index) => index % packetsPerFrame === 0).slice(0, Math.max(0, frameCount - 1));
+  const packetIntervals = packets.slice(1).map((packet, index) => packet.at - packets[index].at).filter((value) => value > 0);
+  const frameIntervals = framePackets.slice(1).map((packet, index) => packet.at - framePackets[index].at).filter((value) => value > 0);
   const nonZeroPackets = packets.filter(({ bytes }) => bytes.subarray(18).some((value) => value !== 0)).length;
-  const elapsedMs = packets.length > 1 ? packets.at(-1).at - packets[0].at : 0;
+  const elapsedMs = framePackets.length > 1 ? framePackets.at(-1).at - framePackets[0].at : 0;
   const report = {
     targetFps,
     clockMode,
     pathMode,
+    stripCount,
+    pixelsPerStrip,
+    totalPixels,
     frameCount,
+    packetsPerFrame,
     packetCount: packets.length,
     nonZeroPackets,
-    measuredFps: elapsedMs > 0 ? Number(((packets.length - 1) * 1000 / elapsedMs).toFixed(2)) : 0,
-    intervalMs: {
-      median: Number(percentile(intervals, 0.5).toFixed(2)),
-      p95: Number(percentile(intervals, 0.95).toFixed(2)),
-      max: Number((Math.max(...intervals, 0)).toFixed(2))
+    measuredFps: elapsedMs > 0 ? Number(((framePackets.length - 1) * 1000 / elapsedMs).toFixed(2)) : 0,
+    packetIntervalMs: {
+      median: Number(percentile(packetIntervals, 0.5).toFixed(2)),
+      p95: Number(percentile(packetIntervals, 0.95).toFixed(2)),
+      max: Number((Math.max(...packetIntervals, 0)).toFixed(2))
+    },
+    frameIntervalMs: {
+      median: Number(percentile(frameIntervals, 0.5).toFixed(2)),
+      p95: Number(percentile(frameIntervals, 0.95).toFixed(2)),
+      max: Number((Math.max(...frameIntervals, 0)).toFixed(2))
     },
     sender: sender.status().longRun
   };
