@@ -133,6 +133,7 @@
     "benchmark:artnet-loopback-60-deadline": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline",
     "benchmark:artnet-loopback-60-direct": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline --path=direct",
     "benchmark:artnet-loopback-real-frame": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline --path=direct --strips=8 --pixels=300",
+    "audit:gpu-readback": "node scripts/audit-gpu-readback.mjs",
     "test:audio-bridge-polling-contract": "node scripts/test-audio-bridge-polling-contract.mjs",
     "test:output-burnin-metrics": "node scripts/test-output-burnin-metrics.mjs"
   },
