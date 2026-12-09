@@ -129,6 +129,7 @@
     "test:artnet-performance-transport-v1": "node scripts/test-artnet-performance-transport-v1.mjs",
     "test:artnet-stability-evidence": "node scripts/test-artnet-stability-evidence.mjs",
     "benchmark:artnet-loopback": "node scripts/benchmark-artnet-loopback.mjs",
+    "benchmark:artnet-loopback-60": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60",
     "test:audio-bridge-polling-contract": "node scripts/test-audio-bridge-polling-contract.mjs",
     "test:output-burnin-metrics": "node scripts/test-output-burnin-metrics.mjs"
   },

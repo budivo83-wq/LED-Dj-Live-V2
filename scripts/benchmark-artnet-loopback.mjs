@@ -4,8 +4,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createStep22DqLiveSender } from '../src/output/artnet_sync_live_sender_22dq.js';
 import { artnetMasterFrameStore22EJ as store } from '../src/output/artnet_master_frame_store_22ej.js';
 
-const targetFps = 30;
-const frameCount = 24;
+function cliNumber(name, fallback) {
+  const value = Number(process.argv.find((argument) => argument.startsWith(`--${name}=`))?.split('=')[1]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+const targetFps = Math.min(60, cliNumber('fps', 30));
+const frameCount = Math.max(12, Math.round(cliNumber('frames', targetFps === 60 ? 60 : 24)));
 const frameIntervalMs = Math.round(1000 / targetFps);
 const receiver = dgram.createSocket('udp4');
 const packets = [];
