@@ -15,6 +15,9 @@ const frameIntervalMs = Math.round(1000 / targetFps);
 const clockMode = process.argv.find((argument) => argument.startsWith('--clock='))?.split('=')[1] === 'deadline'
   ? 'deadline'
   : 'interval';
+const pathMode = process.argv.find((argument) => argument.startsWith('--path='))?.split('=')[1] === 'direct'
+  ? 'direct'
+  : 'master';
 const receiver = dgram.createSocket('udp4');
 const packets = [];
 const sender = createStep22DqLiveSender();
@@ -60,15 +63,26 @@ try {
       const waitMs = dueAt - performance.now();
       if (waitMs > 0) await sleep(waitMs);
     }
-    store.publish({
-      frame: Uint8Array.of(frameId, 20, 30, 40, 50, 60),
-      frameId,
-      source: 'performance-master',
-      stripCount: 1,
-      pixelsPerStrip: 2,
-      artnetPatch: patch
-    });
-    sender.sendLatestMasterEvent({ frameId, latest: store.getLatest() });
+    const frame = Uint8Array.of(frameId, 20, 30, 40, 50, 60);
+    if (pathMode === 'direct') {
+      sender.sendOneFrame({
+        mode: 'udp-armed',
+        armed: true,
+        rgb: frame,
+        frameId,
+        width: 2,
+        height: 1,
+        stripCount: 1,
+        pixelsPerStrip: 2,
+        artnetPatch: patch,
+        sourceMode: 'performance-master-only',
+        visualPattern: 'master-framebus',
+        requireExplicitPatch: true
+      });
+    } else {
+      store.publish({ frame, frameId, source: 'performance-master', stripCount: 1, pixelsPerStrip: 2, artnetPatch: patch });
+      sender.sendLatestMasterEvent({ frameId, latest: store.getLatest() });
+    }
     if (clockMode === 'interval' && frameId < frameCount) await sleep(frameIntervalMs);
   }
   await sleep(120);
@@ -79,6 +93,7 @@ try {
   const report = {
     targetFps,
     clockMode,
+    pathMode,
     frameCount,
     packetCount: packets.length,
     nonZeroPackets,
