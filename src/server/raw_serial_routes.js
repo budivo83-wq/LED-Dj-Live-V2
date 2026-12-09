@@ -2,6 +2,7 @@ import { createSerialOutputAdapter } from "../output/adapters/serial/index.js";
 import { classifyAaLen16RgbPayload } from "./aa_len16_guard.js";
 import { buildRawSerialAaLen16RgbPacket as buildContractPacket, expectedRawSerialPacketBytes as expectedContractPacketBytes, inspectRawSerialAaLen16RgbPacket as inspectContractPacket } from "../output/raw_serial_contract_22cb.js";
 import { rawSerialLivePlan, rawSerialRecommendedFps, rawSerialPacketBytesForPixels, STEP22DM_SERIAL_STABILIZER_VERSION } from "../output/raw_serial_stabilizer_22dm.js";
+import { summarizeOutputBurnIn } from "../output/burnin_metrics.js";
 
 const START_BYTE = 0xAA;
 const DEFAULT_PIXELS = 160;
@@ -327,6 +328,11 @@ export function registerRawSerialRoutes(app, { serialController, expressRef } = 
         errors: samples.filter((s) => Number(s?.output) === output && s?.ok === false).length
       }));
       const durationSec = Math.max(0, Number(req.body?.durationSec || 0));
+      const metrics = summarizeOutputBurnIn(samples, {
+        expectedDurationSec: 60,
+        expectedMinSamples: 16,
+        expectedOutputs: [1, 2, 3, 4]
+      });
       const verdict = failSamples > 0
         ? "BURNIN_FAIL"
         : durationSec >= 60 && okSamples >= 16
@@ -339,6 +345,7 @@ export function registerRawSerialRoutes(app, { serialController, expressRef } = 
         verdict,
         durationSec,
         summary: { okSamples, failSamples, sampleCount: samples.length },
+        metrics,
         outputs,
         hardwareLock: STEP22FH_HARDWARE_LOCK,
         profile,
