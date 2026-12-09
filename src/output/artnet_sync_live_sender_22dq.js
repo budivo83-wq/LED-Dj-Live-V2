@@ -467,7 +467,8 @@ function buildLongRunReport(state, reason = 'snapshot') {
     lateTicks: state.frameClock?.lateTicks || 0,
     maxLatenessMs: state.frameClock?.maxLatenessMs || 0,
     adaptiveFpsDrops: state.frameClock?.adaptiveFpsDrops || 0,
-    backpressureSkips: state.backpressure?.maxConsecutiveSkips || 0,
+    backpressureSkips: state.backpressure?.droppedStaleBatches || 0,
+    maxConsecutiveBackpressureSkips: state.backpressure?.maxConsecutiveSkips || 0,
     droppedStaleBatches: state.backpressure?.droppedStaleBatches || 0,
     jitterAvgMs: state.liveProfiler?.tickIntervalMs?.jitterAvgMs || 0,
     jitterMaxMs: state.liveProfiler?.tickIntervalMs?.jitterMaxMs || 0,
@@ -485,6 +486,15 @@ function buildStabilityGate(state, source = 'manual') {
   const issues = [];
   const warnings = [];
   let score = 100;
+  const minimumEvidenceSec = 60;
+  const minimumSentFrames = 16;
+  const completedLongRun = state.longRun?.completed === true
+    && state.longRun?.enabled !== true
+    && report.elapsedSec >= minimumEvidenceSec
+    && report.sentFrames >= minimumSentFrames;
+  if (!completedLongRun) {
+    issues.push(`Insufficient long-run evidence: ${report.elapsedSec || 0}s / ${report.sentFrames || 0} frames`);
+  }
   const skipRate = Number(report.skipRatePct || 0);
   const jitterMax = Number(report.jitterMaxMs || 0);
   const jitterAvg = Number(report.jitterAvgMs || 0);
@@ -524,6 +534,8 @@ function buildStabilityGate(state, source = 'manual') {
     thresholds: {
       passScore: 88,
       warnScore: 70,
+      minimumEvidenceSec,
+      minimumSentFrames,
       skipRateWarnPct: 3,
       skipRateFailPct: 10,
       jitterMaxWarnMs: 60,

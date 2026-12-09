@@ -127,6 +127,8 @@
     "test:output-pipeline-scheduler": "node scripts/test-output-pipeline-scheduler.mjs",
     "test:artnet-output-fps-stability": "node scripts/test-artnet-output-fps-stability.mjs",
     "test:artnet-performance-transport-v1": "node scripts/test-artnet-performance-transport-v1.mjs",
+    "test:artnet-stability-evidence": "node scripts/test-artnet-stability-evidence.mjs",
+    "test:audio-bridge-polling-contract": "node scripts/test-audio-bridge-polling-contract.mjs",
     "test:output-burnin-metrics": "node scripts/test-output-burnin-metrics.mjs"
   },
   "dependencies": {

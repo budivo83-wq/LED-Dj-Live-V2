@@ -1230,6 +1230,7 @@ async function init() {
 }
 
 function bindPerformanceAudioBpm() {
+  const hasBroadcastChannel = typeof BroadcastChannel === "function";
   const accept = (payload) => {
     if (payload?.type !== "audio-analysis-bridge" && payload?.type !== "audio-analysis-bpm") return;
     const at = Number(payload.at);
@@ -1244,7 +1245,7 @@ function bindPerformanceAudioBpm() {
       if (event.key !== 'leddj.audioAnalysis.bridge.v1' || !event.newValue) return;
       try { accept(JSON.parse(event.newValue)); } catch {}
     });
-    if (typeof BroadcastChannel === "function") {
+    if (hasBroadcastChannel) {
       audioBpmChannel = new BroadcastChannel("leddj-audio-analysis-v1");
       audioBpmChannel.addEventListener("message", (event) => accept(event.data));
     }
@@ -1252,7 +1253,11 @@ function bindPerformanceAudioBpm() {
     if (stored) accept(JSON.parse(stored));
     const storedBpm = localStorage.getItem("leddj.audioAnalysis.bpm.v1");
     if (storedBpm) accept(JSON.parse(storedBpm));
-    if (!audioBpmPollTimer) {
+    // BroadcastChannel plus the storage event cover modern browsers. Keep the
+    // timer only for older browsers where BroadcastChannel is unavailable;
+    // otherwise this parsed the same snapshot twice per second on the render
+    // page even while the realtime channel was healthy.
+    if (!hasBroadcastChannel && !audioBpmPollTimer) {
       audioBpmPollTimer = window.setInterval(() => {
         try {
           const latest = localStorage.getItem("leddj.audioAnalysis.bridge.v1");
