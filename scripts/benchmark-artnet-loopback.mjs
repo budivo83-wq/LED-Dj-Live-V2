@@ -12,6 +12,9 @@ function cliNumber(name, fallback) {
 const targetFps = Math.min(60, cliNumber('fps', 30));
 const frameCount = Math.max(12, Math.round(cliNumber('frames', targetFps === 60 ? 60 : 24)));
 const frameIntervalMs = Math.round(1000 / targetFps);
+const clockMode = process.argv.find((argument) => argument.startsWith('--clock='))?.split('=')[1] === 'deadline'
+  ? 'deadline'
+  : 'interval';
 const receiver = dgram.createSocket('udp4');
 const packets = [];
 const sender = createStep22DqLiveSender();
@@ -50,7 +53,13 @@ try {
     callbackMode: 'normal'
   });
 
+  const startedAt = performance.now();
   for (let frameId = 1; frameId <= frameCount; frameId += 1) {
+    if (clockMode === 'deadline') {
+      const dueAt = startedAt + ((frameId - 1) * 1000 / targetFps);
+      const waitMs = dueAt - performance.now();
+      if (waitMs > 0) await sleep(waitMs);
+    }
     store.publish({
       frame: Uint8Array.of(frameId, 20, 30, 40, 50, 60),
       frameId,
@@ -60,7 +69,7 @@ try {
       artnetPatch: patch
     });
     sender.sendLatestMasterEvent({ frameId, latest: store.getLatest() });
-    await sleep(frameIntervalMs);
+    if (clockMode === 'interval' && frameId < frameCount) await sleep(frameIntervalMs);
   }
   await sleep(120);
 
@@ -69,6 +78,7 @@ try {
   const elapsedMs = packets.length > 1 ? packets.at(-1).at - packets[0].at : 0;
   const report = {
     targetFps,
+    clockMode,
     frameCount,
     packetCount: packets.length,
     nonZeroPackets,
