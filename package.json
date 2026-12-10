@@ -143,6 +143,7 @@
     "audit:gpu-shader-complexity": "node scripts/audit-gpu-shader-complexity.mjs",
     "test:gpu-readback-stabilization-contract": "node scripts/test-gpu-readback-stabilization-contract.mjs",
     "test:gpu-readback-stabilizer": "node scripts/test-gpu-readback-stabilizer.mjs",
+    "test:gpu-prewarm-readback-bridge": "node scripts/test-gpu-prewarm-readback-bridge.mjs",
     "test:audio-bridge-polling-contract": "node scripts/test-audio-bridge-polling-contract.mjs",
     "test:output-burnin-metrics": "node scripts/test-output-burnin-metrics.mjs"
   },
