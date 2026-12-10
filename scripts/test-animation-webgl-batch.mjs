@@ -16,6 +16,7 @@ const offset = Math.max(0, Number.parseInt(argValue("offset") || process.env.WEB
 const limit = Math.max(1, Number.parseInt(argValue("limit") || process.env.WEBGL_BATCH_LIMIT || "10", 10));
 const prewarm = process.argv.includes("--prewarm");
 const reverse = process.argv.includes("--reverse");
+const discardFirstRead = process.argv.includes("--discard-first-read");
 const selectedFiles = LOCAL_MODULE_MANIFEST.l1_anims.slice(offset, offset + limit);
 const files = reverse ? selectedFiles.reverse() : selectedFiles;
 assert.ok(files.length, `No L1 shaders in batch offset=${offset} limit=${limit}`);
@@ -68,6 +69,10 @@ try {
       {time:.37 + index * .01, beat:.37, params:[.42,.63,.57,.71]});
     const thumbPixels = thumb.getContext('2d').getImageData(0,0,72,48).data;
     if (!ok || energy(thumbPixels) === 0) failures.push(files[index] + ':thumbnail');
+    if (${discardFirstRead}) {
+      renderer.drawShaderScene(scene(modules[index].gpu));
+      renderer.readFrame();
+    }
     const drawStart = performance.now();
     if (!renderer.drawShaderScene(scene(modules[index].gpu))) failures.push(files[index] + ':scene');
     drawMs.push(performance.now() - drawStart);
@@ -102,7 +107,7 @@ try {
     if (delta < 64) failures.push(files[index] + ':static');
   }
   if (failures.length) throw Error('batch failures: ' + failures.join(','));
-  report = {ok:true,offset:${offset},limit:${limit},count:files.length,prewarm:${prewarm},reverse:${reverse},prewarmMs,files,
+  report = {ok:true,offset:${offset},limit:${limit},count:files.length,prewarm:${prewarm},reverse:${reverse},discardFirstRead:${discardFirstRead},prewarmMs,files,
     drawMs:{median:percentile(drawMs,.5),p95:percentile(drawMs,.95),max:Math.max(...drawMs)},
     readbackMs:{median:percentile(readbackMs,.5),p95:percentile(readbackMs,.95),max:Math.max(...readbackMs)},
     steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
