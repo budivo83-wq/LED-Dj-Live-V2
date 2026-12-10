@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LOCAL_MODULE_MANIFEST as serverManifest } from "../src/server/local_module_manifest.js";
 import { LOCAL_MODULE_MANIFEST as clientManifest } from "../public/runtime/local_module_manifest.js";
 
@@ -14,6 +15,11 @@ const files = [
   "shader_luminous_counterpoint.js",
   "shader_dream_sequence.js"
 ];
+
+const gpuSource = readFileSync("public/shader_anim_engine.js", "utf8");
+for (const helper of ["audioBeatPhase()", "audioBarPhase()", "audioImpact()", "audioKick()", "audioSnare()"]) {
+  assert.ok(gpuSource.includes(helper), `audio helper ${helper} must be used by the shader library`);
+}
 
 for (const file of files) {
   assert.ok(serverManifest.l1_anims.includes(file), `${file} must be available for server layer 1`);

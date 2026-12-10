@@ -30,6 +30,8 @@ export function createLayerModuleSwitcher({
   scheduleCpuPrewarm,
   scheduleNearbyWarmup,
   startLayerTransition,
+  getGpuReady = () => true,
+  isGpuRenderActive = () => false,
   isTransitionActive = () => false,
   renderPipeline,
   shellViewOnly = false,
@@ -172,6 +174,13 @@ export function createLayerModuleSwitcher({
       rememberShaderWarmupScene();
       rememberShaderModuleWarmup(layer, folder, options.files, file);
       if (allowWarmup) deferWarmup(() => preloadNeighborShaders(layer, folder, lists[`${layer}Anims`], file), 900);
+      // Runtime GPU path: queue the selected scene even when optional
+      // neighbour warmups are disabled. Compilation waits until the fade ends;
+      // output holds the last valid GPU frame instead of using CPU fallback.
+      // Queue immediately; the queue itself waits for an active fade to end.
+      // Waiting 900ms here left the scene cold after the 350ms fade and made
+      // the transition look frozen or fall through to bootstrap rendering.
+      deferWarmup(() => warmupCurrentShaderScene(), 120);
     }
     if (allowWarmup && !strictStartupPrewarm) deferWarmup(() => warmupCurrentShaderScene(), 750);
     setCpuPrewarmDone(false);
@@ -189,7 +198,13 @@ export function createLayerModuleSwitcher({
     // then force the live path through the slower compatibility compositor.
     // Keep animation changes frame-safe and immediate; blend transitions and
     // parameter transitions remain available elsewhere.
-    const allowAnimationFade = options.transition !== false;
+    // A GPU fade needs the target scene program to be ready. On the first
+    // switch after a cold runner, starting the fade first makes the render
+    // path compile synchronously and freezes the whole app. Switch directly,
+    // then let the deferred warmup prepare later fades. CPU-only rendering
+    // keeps its normal transitions.
+    const allowAnimationFade = options.transition !== false
+      && (!isGpuRenderActive() || getGpuReady() === true);
     if (allowAnimationFade) {
       startLayerTransition(layer, previousModules, previousState);
     } else {

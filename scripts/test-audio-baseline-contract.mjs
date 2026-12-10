@@ -51,9 +51,9 @@ context.spectrumBars = new Array(32);
 context.spectrumBinIndexes = [];
 vm.runInContext(source.slice(cacheStart, cacheEnd), context);
 const bands = {
-  sub: [25, 90], low: [90, 180], lowMid: [160, 420], mid: [420, 2200],
-  highMid: [2200, 6000], high: [6000, 16000], subFlux: [25, 140],
-  lowMidFlux: [140, 500], highMidFlux: [1800, 7000], vocal: [300, 3000]
+  sub: [35, 140], low: [140, 220], lowMid: [220, 500], mid: [500, 1500],
+  highMid: [1500, 8000], high: [8000, 16000], subFlux: [35, 160],
+  lowMidFlux: [160, 600], highMidFlux: [1500, 9000], vocal: [300, 3000]
 };
 let configurations = 0;
 for (const sampleRate of [44100, 48000, 96000, 32000, 48000]) {

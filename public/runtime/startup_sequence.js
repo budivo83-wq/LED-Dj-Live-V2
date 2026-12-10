@@ -109,7 +109,6 @@ export async function runStartupSequence(deps) {
     renderPipeline?.startOutputLoop?.(now);
   }
 
-  const eagerModuleLoad = SHELL_VIEW_ONLY ? Promise.resolve() : loadSelectedModules();
   startupStep(18, "Loading lists");
 
   const [l1Anims, l1Palettes, l2Anims, l2Palettes] = await Promise.all([
@@ -164,7 +163,9 @@ export async function runStartupSequence(deps) {
       scheduleNextDraw
     });
   } else {
-    await eagerModuleLoad.catch(() => null);
+    // Load the selected modules only after the lists have established the
+    // valid files. Starting this before list loading caused a fallback import
+    // followed by the real import again, plus duplicate shader warmup work.
     await loadSelectedModules().then(() => {
       if (!isApplyingRemoteState()) syncControls();
     }).catch((error) => {
@@ -191,10 +192,13 @@ export async function runStartupSequence(deps) {
     preloadEverythingForStartup,
     windowRef: window
   });
+  let initialGpuScene = null;
   if (!SHELL_VIEW_ONLY && !runtimeProfile.runtimeOnly && !runtimeProfile.disableShaderPrewarm) {
     scheduleCpuPrewarm();
-    const initialGpuScene = createGpuSceneCandidate({ forceEnabled: true });
-    if (initialGpuScene) scheduleGpuWarmup(initialGpuScene);
+    // WebGL compilation is synchronous in the browser. Queue the initial
+    // scene only after READY so the loading overlay and first paint cannot be
+    // blocked by the driver compile.
+    initialGpuScene = createGpuSceneCandidate({ forceEnabled: true });
   }
   startupStep(92, "Starting runtime");
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -206,6 +210,9 @@ export async function runStartupSequence(deps) {
   sessionStorageRef.setItem("led-main-booted", "1");
   finishStartupProfiling();
   notifyShellRuntimeReady();
+  if (initialGpuScene) {
+    window.setTimeout(() => scheduleGpuWarmup(initialGpuScene), 180);
+  }
   // All GPU banks are compiled before READY; no post-loading CPU/fake path is
   // needed when DROP selects another valid animation.
 }

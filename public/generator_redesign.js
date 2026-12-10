@@ -4,6 +4,7 @@
  */
 import { getAudioBridgeStatus } from './runtime/audio_bridge_status.js';
 import { createAudioBridgeCommands } from './runtime/audio_bridge_commands.js';
+import { getAudioAnimationProfile, listAudioAnimationProfiles, saveAudioAnimationProfile } from './runtime/audio_animation_profiles.js';
 
 const generatorMain = document.querySelector('.generator-workbench');
 if (generatorMain) {
@@ -53,6 +54,9 @@ if (generatorMain) {
     @media(max-width:760px){.generator-page .generator-workbench{padding:10px}.generator-v2-command{grid-template-columns:1fr}.gen-tabs{justify-content:flex-start}.gen-layout{grid-template-columns:1fr}.gen-inspector{grid-column:auto;grid-template-columns:1fr}.gen-preview-card .generator-status-grid{grid-template-columns:repeat(2,1fr)}}
   `;
   document.head.append(style);
+  const modulationStyle = document.createElement('style');
+  modulationStyle.textContent = '.gen-audio-modulation-editor{display:grid;gap:5px;margin-top:10px;padding-top:9px;border-top:1px solid var(--gen-line)}.gen-audio-mod-row{display:grid;grid-template-columns:58px 1fr 1fr 72px 32px;gap:4px;align-items:center}.gen-audio-mod-row b{font-size:10px;color:#fff}.gen-audio-mod-row select,.gen-audio-mod-row input{min-width:0;width:100%;min-height:26px;border:1px solid var(--gen-line);border-radius:6px;background:#080d15;color:#eef2ff;font-size:9px}.gen-audio-mod-row output{font-size:9px;color:var(--gen-blue);text-align:right}';
+  document.head.append(modulationStyle);
 
   const command = make('section', 'generator-v2-command');
   command.innerHTML = `<div><span class="gen-eyebrow">LED DJ LIVE / GENERATOR</span><h1>Control Room</h1><p>Jeden přehledný pracovní prostor pro tvorbu obrazu, hudební reakci a bezpečný live výstup.</p><div class="gen-status-line"><span class="gen-status-pill">MODE <strong data-gen-summary="mode">OFF</strong></span><span class="gen-status-pill">PATCH <strong data-gen-summary="patch">—</strong></span><span class="gen-status-pill">AUDIO <strong data-gen-summary="audio">OFF</strong></span><span class="gen-status-pill">OUTPUT <strong data-gen-summary="bridge">RELEASED</strong></span></div><div class="gen-command-actions"><button type="button" data-action="preview">START PREVIEW</button><button type="button" data-action="live">LIVE MASTER</button><button type="button" data-action="release">RELEASE</button><button type="button" data-action="blackout">BLACKOUT</button></div></div><nav class="gen-tabs" aria-label="Generator workspace"><button class="active" data-gen-tab="live">LIVE</button><button data-gen-tab="build">BUILD</button><button data-gen-tab="audio">AUDIO</button><button data-gen-tab="system">SYSTEM</button></nav>`;
@@ -74,7 +78,7 @@ if (generatorMain) {
   left.append(modules);
   const preview = card('Preview / master frame', '03 · Visual feedback'); preview.classList.add('gen-preview-card'); if (previewFocus) body(preview).append(previewFocus); center.append(preview);
 
-  const audio = card('Sound link', '04 · Audio reactive'); audio.classList.add('gen-audio'); body(audio).innerHTML = `<div class="gen-audio-head"><div><strong>Audio analysis → Generator</strong><p class="generator-muted">Signál z Audio Analysis moduluje energii, pohyb, jas a beat pulse.</p></div><span class="gen-audio-state" id="generatorAudioState"><i></i><b>OFFLINE</b></span></div><div class="gen-audio-bars" id="generatorAudioBars">${'<i></i>'.repeat(6)}</div><div class="gen-audio-map"><span>Energy<strong id="generatorAudioEnergy">0%</strong></span><span>Motion<strong id="generatorAudioMotion">0%</strong></span><span>Beat<strong id="generatorAudioBeat">0%</strong></span><span>Drop<strong id="generatorAudioDrop">0%</strong></span></div><div class="gen-audio-route"><span>Mapping preset</span><select id="generatorAudioMappingPreset" aria-label="Audio mapping preset"><option value="beat">Beat reactive</option><option value="ambient">Ambient</option><option value="wall">LED wall basic</option><option value="minimal">Minimal</option></select></div><div class="gen-audio-actions"><button type="button" id="generatorAudioOpen">OPEN AUDIO ANALYSIS</button><button type="button" id="generatorAudioToggle">REQUEST AUDIO LINK</button></div>`; center.append(audio);
+  const audio = card('Sound link', '04 · Audio reactive'); audio.classList.add('gen-audio'); body(audio).innerHTML = `<div class="gen-audio-head"><div><strong>Audio analysis → Generator</strong><p class="generator-muted">Signál z Audio Analysis moduluje energii, pohyb, jas a beat pulse.</p></div><span class="gen-audio-state" id="generatorAudioState"><i></i><b>OFFLINE</b></span></div><div class="gen-audio-bars" id="generatorAudioBars">${'<i></i>'.repeat(6)}</div><div class="gen-audio-map"><span>Energy<strong id="generatorAudioEnergy">0%</strong></span><span>Motion<strong id="generatorAudioMotion">0%</strong></span><span>Beat<strong id="generatorAudioBeat">0%</strong></span><span>Drop<strong id="generatorAudioDrop">0%</strong></span></div><div class="gen-audio-route"><span>Mapping preset</span><select id="generatorAudioMappingPreset" aria-label="Audio mapping preset"><option value="beat">Beat reactive</option><option value="ambient">Ambient</option><option value="wall">LED wall basic</option><option value="minimal">Minimal</option></select></div><div class="gen-audio-route"><span>Animation profile</span><select id="generatorAudioAnimationProfile" aria-label="Audio animation profile">${listAudioAnimationProfiles().map(key => `<option value="${key}">${key.replace(/^shader_/, '')}</option>`).join('')}</select></div><div class="gen-audio-modulation-editor" id="generatorAudioModulationEditor"></div><div class="gen-audio-actions"><button type="button" id="generatorAudioOpen">OPEN AUDIO ANALYSIS</button><button type="button" id="generatorAudioToggle">REQUEST AUDIO LINK</button></div>`; center.append(audio);
 
   const shape = card('Shape & energy', '05 · Fast controls'); if (macroGrid) body(shape).append(macroGrid); right.append(shape);
   const curves = card('Křivky parametrů', 'BUILD · Automatizace');
@@ -159,6 +163,31 @@ if (generatorMain) {
   const audioFeedback = make('p', 'generator-muted');
   audioFeedback.setAttribute('role', 'status');
   body(audio).append(audioFeedback);
+  const modulationEditor = document.getElementById('generatorAudioModulationEditor');
+  const animationProfileSelect = document.getElementById('generatorAudioAnimationProfile');
+  let selectedAnimationProfile = animationProfileSelect?.value || 'shader_bass_pressure';
+  let modulationProfile = getAudioAnimationProfile(selectedAnimationProfile);
+  const renderModulationEditor = () => {
+    if (!modulationEditor) return;
+    modulationEditor.innerHTML = `<small class="generator-muted">Per-target audio modulation</small>${modulationProfile.map((item, index) => `<div class="gen-audio-mod-row"><b>${item.target}</b><select data-audio-mod-source="${index}">${['bass','mid','treble','energy','groove','kick','snare','hihat','impact','drop','beatPhase','barPhase'].map(source => `<option value="${source}"${source === item.source ? ' selected' : ''}>${source}</option>`).join('')}</select><select data-audio-mod-mode="${index}">${['add','multiply','replace','pulse','quantizeToBeat','quantizeToBar','trigger'].map(mode => `<option value="${mode}"${mode === item.mode ? ' selected' : ''}>${mode}</option>`).join('')}</select><input data-audio-mod-amount="${index}" type="range" min="0" max="1" step="0.01" value="${Number(item.amount) || 0}"><output data-audio-mod-value="${index}">${Math.round((Number(item.amount) || 0) * 100)}%</output></div>`).join('')}`;
+    modulationEditor.querySelectorAll('select,input').forEach(node => node.addEventListener('input', () => {
+      const index = Number(node.dataset.audioModSource ?? node.dataset.audioModMode ?? node.dataset.audioModAmount);
+      if (node.dataset.audioModSource) modulationProfile[index].source = node.value;
+      if (node.dataset.audioModMode) modulationProfile[index].mode = node.value;
+      if (node.dataset.audioModAmount) { modulationProfile[index].amount = Number(node.value); modulationEditor.querySelector(`[data-audio-mod-value="${index}"]`).textContent = `${Math.round(Number(node.value) * 100)}%`; }
+      saveAudioAnimationProfile(selectedAnimationProfile, modulationProfile);
+      window.leddjGeneratorAudioModulations = modulationProfile;
+      window.dispatchEvent(new CustomEvent('leddj-generator-audio-modulation-change', { detail: modulationProfile }));
+    }));
+  };
+  renderModulationEditor();
+  animationProfileSelect?.addEventListener('change', () => {
+    selectedAnimationProfile = animationProfileSelect.value;
+    modulationProfile = getAudioAnimationProfile(selectedAnimationProfile);
+    renderModulationEditor();
+    window.leddjGeneratorAudioModulations = modulationProfile;
+    window.dispatchEvent(new CustomEvent('leddj-generator-audio-modulation-change', { detail: modulationProfile }));
+  });
   const audioCommands = createAudioBridgeCommands({
     send: (payload) => {
       if (!audioChannel) throw new Error('Audio channel unavailable');

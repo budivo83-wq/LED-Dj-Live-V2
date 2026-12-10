@@ -119,20 +119,21 @@ export async function runStartupWarmupFlow(deps) {
     // a picker becomes the first expensive import/render burst.
     startupStep?.(88, "Preparing picker thumbnails");
     await safeAwait("shell thumbnail cache", safePreloadThumbnailCache);
-    // Do not compile the complete GPU bank matrix while the shell is still
-    // becoming interactive. WebGL compilation is synchronous on the browser
-    // main thread; awaiting the full preload here makes the progress bar move
-    // in bursts and leaves the window frozen between them. The first visible
-    // scene can render immediately, while the rest is warmed in the background.
+    if (strictStartupPrewarm) {
+      startupStep?.(92, "Compiling GPU render banks");
+      await safeAwait("shell GPU shader preload", safePreloadEverythingForStartup);
+    } else {
+      deferWarmup(windowRef, "shell GPU shader preload", safePreloadEverythingForStartup, 1200);
+    }
     startupStep?.(92, "Starting UI runtime");
-    deferWarmup(windowRef, "shell GPU shader preload", safePreloadEverythingForStartup, 1200);
     startupStep?.(95, "Starting UI runtime");
     return;
   }
 
-  if (strictStartupPrewarm && !skipStartupLoading) {
-    // Explicit strict mode may still wait, but failures are non-fatal: startup contract
-    // must always continue to READY.
+  if (strictStartupPrewarm) {
+    // GPU-only mode waits here on every full app initialization, including a
+    // fast-return/reload path. Failures remain non-fatal so the app can still
+    // reach READY on machines without a usable WebGL driver.
     startupStep?.(90, "Prewarming runtime");
     await safeAwait("thumbnail cache", safePreloadThumbnailCache);
     safePreloadNeighborShaders?.("l1", "l1_anims", lists?.l1Anims || [], state?.l1?.animFile);

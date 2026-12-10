@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const renderSource = source.slice(source.indexOf('function renderGpuFrame()'), source.indexOf('function renderGpuLastSceneFrame('));
+function run({ ready = true, immediateReady = true, pending = null, origin = null, transitioning = true, now = 100 } = {}) {
+  const scene = { enabled: true, layers: [{ transition: transitioning ? { progress: 0.4 } : null }, {}], audio: { enabled: true, bass: 0.7 } };
+  const pixels = new Uint8Array([200, 150, 100]);
+  const drawn = [];
+  let warmups = 0;
+  const held = { frame: new Uint8Array([5,6,7]), renderer: 'gpu-scene-hold' };
+  const context = vm.createContext({
+    Uint8Array, performance: { now: () => now }, document: { body: { dataset: {} } },
+    isProtocolOutputEnabled: () => true, decideRenderBackend: () => ({ needsCpuFrame: true, useGpuScene: true }),
+    FORCE_CPU_RENDER: false, canUseGpuRender: () => true, shaderPreviewRenderer: null,
+    W: 1, H: 1, t: 0, getBeatPosition: () => 4.5, renderLoopState: { setTime() {} },
+    createGpuSceneCandidate: () => scene, gpuOutputBlendMode: '',
+    gpuFadeOriginFrame: origin, gpuPendingFadeOriginFrame: pending,
+    gpuLastOutputFrame: new Uint8Array([10, 20, 30]), gpuFadeStartedAt: 0,
+    gpuLastScene: null, gpuTransitionFrame: null,
+    renderGpuLastSceneFrame: () => held,
+    gpuOutputRenderer: {
+      resize() {}, canDrawShaderScene: candidate => candidate === scene ? ready : immediateReady,
+      warmupShaderScene: () => { warmups++; return false; },
+      drawShaderScene: candidate => { drawn.push(candidate); return true; }, readFrame: () => pixels
+    }
+  });
+  vm.runInContext(renderSource + '\nvar result = renderGpuFrame();', context);
+  return { context, scene, pixels, drawn, warmups, held };
+}
+const native = run();
+assert.equal(native.drawn[0], native.scene, 'ready transition must keep both live GPU layers');
+assert.equal(native.context.result.frame, native.pixels, 'native fade bypasses CPU pixel blending');
+assert.equal(native.context.gpuTransitionFrame, null, 'native fade allocates no RGB scratch buffer');
+assert.equal(native.drawn[0].audio.bass, 0.7);
+const cold = run({ ready: false });
+assert.equal(cold.drawn[0].layers[0].transition, null, 'cold transition uses the prepared immediate scene');
+assert.notEqual(cold.context.result.frame, cold.pixels, 'cold transition retains software fade');
+assert.deepEqual(Array.from(cold.context.result.frame), [10, 20, 30]);
+const active = run({ origin: new Uint8Array([20, 30, 40]) });
+assert.equal(active.drawn[0].layers[0].transition, null, 'do not change fade paths halfway through');
+const pending = run({ pending: new Uint8Array([30, 40, 50]) });
+assert.equal(pending.drawn[0].layers[0].transition, null);
+const uncompiled = run({ready:false,immediateReady:false});
+assert.equal(uncompiled.warmups,1,'cold target compilation must be started');
+assert.equal(uncompiled.context.result,uncompiled.held,'keep the live GPU fallback instead of returning to CPU rendering');
+assert.equal(uncompiled.drawn.length,0);
+const late = run({transitioning:false,pending:new Uint8Array([30,40,50]),now:900});
+assert.deepEqual(Array.from(late.context.result.frame),[30,40,50],'late compile completion must start the pending fade, not cut');
+assert.equal(late.context.gpuFadeStartedAt,900);
+const ongoing = run({transitioning:false,origin:new Uint8Array([30,40,50]),now:175});
+assert.deepEqual(Array.from(ongoing.context.result.frame),[115,95,75],'late fade continues after the original transition expires');
+const finished = run({transitioning:false,origin:new Uint8Array([30,40,50]),now:400});
+assert.equal(finished.context.result.frame,finished.pixels);
+assert.equal(finished.context.gpuFadeOriginFrame,null);
+console.log('Native GPU transition: PASS (live layers, no CPU blend, cold fallback, stable fade path).');

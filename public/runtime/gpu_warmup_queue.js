@@ -6,6 +6,7 @@ export function createGpuWarmupQueueRuntime({
   schedulerDebugState,
   rememberShaderWarmupScene,
   warmupScene,
+  isSceneReady,
   canAutoEnableGpu,
   isGpuEnabled,
   onGpuReady,
@@ -13,6 +14,15 @@ export function createGpuWarmupQueueRuntime({
   getGpuWarmupScheduled,
   setGpuWarmupScheduled
 }) {
+  function warmupKey(scene) {
+    return [
+      scene?.layers?.[0]?.gpu?.functionName || "-",
+      scene?.layers?.[1]?.gpu?.functionName || "-",
+      scene?.layers?.[0]?.transition?.gpu?.functionName || "-",
+      scene?.layers?.[1]?.transition?.gpu?.functionName || "-"
+    ].join("|");
+  }
+
   function processGpuWarmupQueue() {
     setGpuWarmupScheduled(false);
     if (gpuWarmupQueue.length && isTransitionActive()) {
@@ -28,6 +38,7 @@ export function createGpuWarmupQueueRuntime({
       schedulerDebugState.warmupQueue = gpuWarmupQueue.length;
       schedulerDebugState.shaderWarmupQueue = gpuWarmupQueue.length;
       const warmed = warmupScene(scene);
+      if (!warmed) gpuWarmupSeen.delete(warmupKey(scene));
       if (warmed && isGpuEnabled() && canAutoEnableGpu()) {
         onGpuReady();
       }
@@ -46,21 +57,23 @@ export function createGpuWarmupQueueRuntime({
   function scheduleGpuWarmup(scene) {
     if (!scene?.layers?.[0]?.gpu?.functionName || !scene?.layers?.[1]?.gpu?.functionName) return;
     rememberShaderWarmupScene(scene);
-    const key = [
-      scene.layers[0].gpu.functionName,
-      scene.layers[1].gpu.functionName,
-      scene.layers[0].transition?.gpu?.functionName || "-",
-      scene.layers[1].transition?.gpu?.functionName || "-"
-    ].join("|");
+    const key = warmupKey(scene);
     if (gpuWarmupSeen.has(key)) {
-      schedulerDebugState.shaderWarmupHits += 1;
-      return;
+      // A pending item is already queued. A completed item may belong to a
+      // previous renderer/context, so verify the current program cache.
+      if (gpuWarmupQueue.some((queuedScene) => warmupKey(queuedScene) === key)
+        || !isSceneReady || isSceneReady(scene)) {
+        schedulerDebugState.shaderWarmupHits += 1;
+        return;
+      }
+      gpuWarmupSeen.delete(key);
     }
     // Warmup is speculative. Never let a backlog of obsolete scenes delay the
     // currently selected shader; the live renderer can compile the latest
     // scene lazily while this one-item queue warms it in the background.
     if (gpuWarmupQueue.length) {
       schedulerDebugState.shaderWarmupDropped = Number(schedulerDebugState.shaderWarmupDropped || 0) + gpuWarmupQueue.length;
+      for (const queuedScene of gpuWarmupQueue) gpuWarmupSeen.delete(warmupKey(queuedScene));
       gpuWarmupQueue.length = 0;
     }
     gpuWarmupSeen.add(key);

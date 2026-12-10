@@ -3,6 +3,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const EVENT_NAMES = ['kick', 'snare', 'clap', 'tom', 'hihat', 'drop'];
+const EVENT_REFRACTORY_MS = { kick: 120, snare: 140, clap: 90, tom: 110, hihat: 55, drop: 700 };
+
+function collapsePredictions(samples, event, threshold = 0.45) {
+  const refractoryMs = EVENT_REFRACTORY_MS[event] || 100;
+  const predictions = (Array.isArray(samples) ? samples : [])
+    .filter((sample) => Number(sample?.[event] || 0) >= threshold && Number.isFinite(Number(sample?.t)))
+    .map((sample) => ({ t: Number(sample.t), value: Number(sample[event]) }))
+    .sort((a, b) => a.t - b.t);
+  const collapsed = [];
+  predictions.forEach((prediction) => {
+    const previous = collapsed.at(-1);
+    if (previous && prediction.t - previous.t < refractoryMs) {
+      if (prediction.value > previous.value) previous.t = prediction.t, previous.value = prediction.value;
+      return;
+    }
+    collapsed.push(prediction);
+  });
+  return collapsed;
+}
 
 function finiteValues(samples, key) {
   return samples.map((sample) => Number(sample?.[key])).filter(Number.isFinite);
@@ -33,9 +52,7 @@ function scoreReferenceEvents(samples, references, { toleranceMs = 180, threshol
   const scores = Object.fromEntries(eventNames.map((event) => [event, { tp: 0, fp: 0, fn: 0, precision: 0, recall: 0, f1: 0 }]));
   eventNames.forEach((event) => {
     const refs = validReferences.filter((marker) => marker.type === event);
-    const predictions = validSamples
-      .filter((sample) => Number(sample[event] || 0) >= threshold)
-      .map((sample) => ({ t: Number(sample.t), used: false }));
+    const predictions = collapsePredictions(validSamples, event, threshold).map((prediction) => ({ ...prediction, used: false }));
     refs.forEach((marker) => {
       const candidate = predictions
         .filter((prediction) => !prediction.used && Number.isFinite(prediction.t))
@@ -76,7 +93,7 @@ function summarizeAnalysisSamples(input) {
   const confidences = finiteValues(samples, 'tempoConfidence');
   const intervals = times.slice(1).map((time, index) => time - times[index]).filter((value) => value > 0);
   const beatChanges = samples.slice(1).filter((sample, index) => Number(sample.beat) !== Number(samples[index].beat)).length;
-  const events = Object.fromEntries(EVENT_NAMES.map((name) => [name, samples.filter((sample) => Number(sample[name]) >= 0.5).length]));
+  const events = Object.fromEntries(EVENT_NAMES.map((name) => [name, collapsePredictions(samples, name, 0.5).length]));
   const durationMs = times.length > 1 ? Math.max(0, times.at(-1) - times[0]) : 0;
   const energy = finiteValues(samples, 'energy');
   const motion = finiteValues(samples, 'motion');
@@ -116,7 +133,7 @@ function summarizeAnalysisSamples(input) {
   };
 }
 
-export { scoreReferenceEvents, summarizeAnalysisSamples };
+export { collapsePredictions, scoreReferenceEvents, summarizeAnalysisSamples };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const inputPath = process.argv[2];

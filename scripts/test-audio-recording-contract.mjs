@@ -3,8 +3,9 @@ import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../public/audio_analysis.js', import.meta.url), 'utf8');
 assert.match(source, /analysisRecording = \[\]/, 'recording must start from a clean sample buffer');
-assert.match(source, /analysisRecordingUntil = performance\.now\(\) \+ 10000/, 'recording must use the ten-second capture window');
-assert.match(source, /now - lastRecordedAnalysisAt >= 100/, 'recording must limit sample frequency');
+assert.match(source, /analysisRecordingUntil = performance\.now\(\) \+ durationMs/, 'recording must use the selected capture window');
+assert.match(source, /analysisRecordingIntervalMs = 50/, 'recording must use a fine-grained sample interval');
+assert.match(source, /referenceMarkers = \[\]/, 'new recording must clear stale reference markers');
 assert.match(source, /version: 2/, 'export format must have a version');
 assert.match(source, /samples: analysisRecording/, 'export must contain analysis samples');
 assert.match(source, /references: referenceMarkers/, 'export must contain reference markers');

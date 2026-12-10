@@ -1,6 +1,7 @@
 import { createFixedClock } from "./core/fixed_clock.js";
 import { createSessionBitmapCache } from "./core/session_bitmap_cache.js";
 import { audioReactiveParams, getAudioReactiveState } from "./runtime/audio_reactive_state.js";
+import { createPhasePreservingTime } from "./runtime/phase_preserving_time.js";
 
 export function createLayerRuntime(deps) {
   const {
@@ -47,6 +48,7 @@ export function createLayerRuntime(deps) {
     table: new Uint8ClampedArray(256)
   };
   const manualPaletteRgbCache = new WeakMap();
+  const phasePreservingTime = createPhasePreservingTime();
   let frameOutputCorrectionTable = null;
   let frameRenderTime = null;
   let frameWidth = 0;
@@ -64,13 +66,17 @@ export function createLayerRuntime(deps) {
     const params = layerState?.params;
     const audioState = getAudioReactiveState();
     const previous = renderHotCache.get(layerState);
-    if (previous && previous.t === renderT && previous.params === params && previous.modules === layerModules && previous.audioState === audioState) return previous;
+    if (previous && previous.t === renderT && previous.params === params
+      && previous.speed === params?.[1] && previous.modules === layerModules
+      && previous.audioState === audioState) return previous;
     const next = {
       t: renderT,
       params,
+      speed: params?.[1],
       modules: layerModules,
       audioState,
-      layerT: layerTime(layerState),
+      layerT: phasePreservingTime(layerState, layerTime(layerState), params,
+        layerModules?.anim?.name || layerModules?.anim?.meta?.name || layerState?.animationId || ''),
       normParams: normalizedParams(params),
       audioParams: audioReactiveParams(
         layerModules?.anim?.name || layerModules?.anim?.meta?.name || layerModules?.anim?.id || layerState?.animationId,

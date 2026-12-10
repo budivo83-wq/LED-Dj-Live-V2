@@ -14,9 +14,11 @@ export function createAppLifecycleState({
   const mainAlreadyBooted = sessionStorageRef.getItem(MAIN_BOOTED_KEY) === "1";
   const embeddedRuntime = Boolean(headless || shellViewOnly);
   const skipStartupLoading = Boolean(embeddedRuntime || safeBoot || fastMainReturn || mainAlreadyBooted);
-  // STEP22NW: strict startup prewarm was able to monopolize Chromium and pull live/output FPS down.
-  // Keep startup/loading visual-only by default; opt in with ?strictPrewarm=1 when benchmarking caches.
-  const strictStartupPrewarm = !skipStartupLoading && !safeBoot && new URLSearchParams(location.search || '').get('strictPrewarm') === '1';
+  // Keep the normal startup responsive. Full synchronous WebGL compilation is
+  // available for benchmarking/installation with ?strictPrewarm=1, but must
+  // not block the normal loading screen or make the app look hung.
+  const strictPrewarmParam = new URLSearchParams(location.search || '').get('strictPrewarm');
+  const strictStartupPrewarm = !safeBoot && strictPrewarmParam === '1';
   const startupProfiling = {
     enabled: embeddedRuntime ? false : (strictStartupPrewarm ? true : !skipStartupLoading),
     startedAt: performanceRef.now(),

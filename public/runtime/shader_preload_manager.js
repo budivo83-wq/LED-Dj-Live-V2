@@ -72,8 +72,14 @@ export function createShaderPreloadManager(deps) {
       setStartupTiming({ phase: "gpu-banks", progress: ratio, item: done, total, waitMs: 0 });
       startupStep?.(86 + ratio * 2, `Compiling render banks ${done}/${total}`);
     }, {
+      // The complete bank matrix is combinatorial and makes first boot look
+      // hung. Warm the primary set before READY; cold later scenes are queued
+      // incrementally while the GPU-only runtime holds the last frame.
+      maxPairCount: 8,
       chunkSize: 1,
-      yieldMs: 0
+      // WebGL compilation is synchronous; yield between banks so the loading
+      // overlay and browser event loop remain visibly alive.
+      yieldMs: 16
     });
 
     setStatus({ phase: "preview-shaders" });

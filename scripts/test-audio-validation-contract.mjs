@@ -35,9 +35,9 @@ const validation = context.validateReferenceMarkers(samples, [
   { type: 'drop', t: 1500 },
 ]);
 assert.match(validation, /^Validation · recall /, 'marker validation must return recall');
-assert.match(validation, /kick \d+%/, 'marker validation must report kick recall');
-assert.match(validation, /snare \d+%/, 'marker validation must report snare recall');
-assert.match(validation, /drop \d+%/, 'marker validation must report drop recall');
+assert.match(validation, /kick P\d+ R\d+ F1\d+ FP\/min \d+\.\d+/, 'marker validation must report kick metrics');
+assert.match(validation, /snare P\d+ R\d+ F1\d+ FP\/min \d+\.\d+/, 'marker validation must report snare metrics');
+assert.match(validation, /drop P\d+ R\d+ F1\d+ FP\/min \d+\.\d+/, 'marker validation must report drop metrics');
 assert.equal(context.validateReferenceMarkers([], []), '', 'empty marker validation must be safe');
 
 console.log('Audio validation contract: PASS (A/B comparison, detector recommendation, marker recall).');

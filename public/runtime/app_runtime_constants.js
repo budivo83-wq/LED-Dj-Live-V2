@@ -15,6 +15,9 @@ export const OUTPUT_MODE_BLX_SERIAL = "blx_serial";
 
 export const GPU_PREWARM_START_DELAY_MS = 900;
 export const GPU_PREWARM_DEFAULT_CHUNK_SIZE = 12;
-export const GPU_PREWARM_DEFAULT_YIELD_MS = 0;
+// Let the browser repaint the loading overlay between synchronous WebGL
+// driver compilations. GPU-only runtime is preserved; this only changes the
+// pacing of startup compilation.
+export const GPU_PREWARM_DEFAULT_YIELD_MS = 16;
 export const GPU_PREWARM_INTERACTIVE_CHUNK_SIZE = 1;
 export const GPU_PREWARM_INTERACTIVE_YIELD_MS = 16;

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const source = readFileSync(new URL('../public/gpu_renderer.js', import.meta.url), 'utf8');
+const calls = [];
+const gl = new Proxy({}, { get: (_, name) => {
+  if (/^[A-Z_0-9]+$/.test(name)) return name;
+  return (...args) => { calls.push({ name, args }); return {}; };
+} });
+const context = vm.createContext({ createProgram: () => ({}), canvas: { getContext: () => gl } });
+const code = source.slice(source.indexOf('export function createShaderSceneRenderer('), source.indexOf('export function shaderPaletteId(')).replace('export function', 'function');
+vm.runInContext(code + '\nvar renderer = createShaderSceneRenderer(canvas, { asynchronousCompile: false });', context);
+const renderer = context.renderer;
+const first = new Uint8Array(18);
+const second = new Uint8Array(18).fill(128);
+renderer.draw(first, 3, 2, true);
+renderer.draw(second, 3, 2, true);
+renderer.draw(new Uint8Array(36), 3, 4, true);
+renderer.draw(second, 3, 2, false);
+const allocations = calls.filter(c => c.name === 'texImage2D');
+const updates = calls.filter(c => c.name === 'texSubImage2D');
+assert.equal(allocations.length, 2, 'allocate only on first upload and size change');
+assert.equal(updates.length, 1);
+assert.equal(updates[0].args.at(-1), second, 'upload the current frame');
+assert.equal(allocations[1].args[4], 4, 'resize uses the new height');
+console.log('GPU frame upload: PASS (reuse, current pixels, resize, disabled output).');

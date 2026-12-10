@@ -177,9 +177,9 @@ function presetDefaults(preset, raspi) {
     // this enabled made every first random/fade combination compile on the
     // live render thread and caused the large intermittent stalls.
     disableShaderPrewarm: false,
-    // NORMAL-PC owns the visible picker experience. Keep the thumbnail cache
-    // warm from startup so opening a shader selector never performs the first
-    // bulk import/render burst on the UI click.
+    // Keep thumbnail generation lazy. Rendering the complete picker library
+    // during boot blocks the first live frame; the idle thumbnail queue still
+    // fills the cache before/while the picker is used.
     disableThumbWarmup: false,
     relaxedHealth: true,
     frameLossWarn: raspi ? 16 : 12,
@@ -242,7 +242,7 @@ export function createRuntimeProfile() {
     shaderPreviewFps: selectInt("LED_SHADER_PREVIEW_FPS", preset.shaderPreviewFps),
     galleryFps: selectInt("LED_GALLERY_FPS", preset.galleryFps),
     thumbnailFps: selectInt("LED_THUMBNAIL_FPS", preset.thumbnailFps),
-    startupThumbPreload: normalLock ? true : envBool("LED_STARTUP_THUMB_PRELOAD", true),
+    startupThumbPreload: normalLock ? false : envBool("LED_STARTUP_THUMB_PRELOAD", false),
     runtimeThumbRender: normalLock ? true : envBool("LED_RUNTIME_THUMB_RENDER", !raspi),
     thumbnailCacheEntries: selectInt("LED_THUMB_CACHE_ENTRIES", preset.thumbnailCacheEntries),
     thumbnailCacheBytes: selectInt("LED_THUMB_CACHE_BYTES", preset.thumbnailCacheBytes),

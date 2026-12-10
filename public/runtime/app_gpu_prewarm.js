@@ -159,6 +159,16 @@ export function createGpuPrewarmHelpers({
       .filter(Boolean)
       .filter((renderer, index, list) => list.indexOf(renderer) === index);
 
+    const yieldToBrowser = () => new Promise((resolve) => {
+      try {
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => setTimeout(resolve, 0));
+          return;
+        }
+      } catch {}
+      setTimeout(resolve, 0);
+    });
+
     const warmScene = async (scene) => {
       // Publish the current item before entering synchronous WebGL compilation
       // and yield once so the startup overlay can repaint instead of appearing
@@ -168,7 +178,10 @@ export function createGpuPrewarmHelpers({
       if (scene) {
         rememberShaderWarmupScene(scene);
         let warmed = false;
-        for (const renderer of renderers) {
+        for (let rendererIndex = 0; rendererIndex < renderers.length; rendererIndex += 1) {
+          const renderer = renderers[rendererIndex];
+          onProgress?.(done + rendererIndex / Math.max(1, renderers.length), total);
+          await yieldToBrowser();
           warmed = renderer.warmupShaderScene?.(scene) === true || warmed;
         }
         if (warmed && settingsRef().gpuEnabled) setGpuReady(true);

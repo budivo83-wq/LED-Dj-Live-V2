@@ -1,4 +1,5 @@
 import { createAudioAnalysisScheduler } from './runtime/audio_analysis_scheduler.js';
+import { createAudioBridgePeaks } from './runtime/audio_bridge_peaks.js';
 
 const $ = (id) => document.getElementById(id);
 const startButton = $('startBtn');
@@ -120,7 +121,7 @@ inspector?.append(diagnosticsPanel);
 const diagnosticValues = Object.fromEntries([...diagnosticsPanel.querySelectorAll('[data-diagnostic]')].map((node) => [node.dataset.diagnostic, node]));
 const recordingControls = document.createElement('div');
 recordingControls.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:10px';
-recordingControls.innerHTML = '<button id="recordAnalysis">Record 10s</button><button id="markKick">Mark kick</button><button id="markSnare">Mark snare</button><button id="markDrop">Mark drop</button><button id="exportAnalysis">Export JSON</button><button id="importAnalysis">Import JSON</button><input id="importAnalysisFile" type="file" accept="application/json" hidden><button id="validateMarkers">Validate markers</button><button id="compareDetectors">Compare detectors</button><button id="recommendDetector">Recommend detector</button><button id="autoInputLevel">Auto input level</button><button id="autoNoiseGate">Auto noise gate</button>';
+recordingControls.innerHTML = '<label class="muted">Record <select id="recordDuration"><option value="10">10s</option><option value="20" selected>20s</option><option value="30">30s</option></select></label><button id="recordAnalysis">Record</button><button id="markKick">Mark kick</button><button id="markSnare">Mark snare</button><button id="markClap">Mark clap</button><button id="markDrop">Mark drop</button><button id="exportAnalysis">Export JSON</button><button id="importAnalysis">Import JSON</button><input id="importAnalysisFile" type="file" accept="application/json" hidden><button id="validateMarkers">Validate markers</button><button id="compareDetectors">Compare detectors</button><button id="recommendDetector">Recommend detector</button><button id="autoInputLevel">Auto input level</button><button id="autoNoiseGate">Auto noise gate</button>';
 diagnosticsPanel.append(recordingControls);
 const qualityControl = document.createElement('label');
 qualityControl.className = 'muted';
@@ -177,6 +178,7 @@ function loadInputCalibration() {
   } catch { return false; }
 }
 const recordAnalysisButton = recordingControls.querySelector('#recordAnalysis');
+const recordDurationNode = recordingControls.querySelector('#recordDuration');
 const exportAnalysisButton = recordingControls.querySelector('#exportAnalysis');
 const autoInputLevelButton = recordingControls.querySelector('#autoInputLevel');
 const autoNoiseGateButton = recordingControls.querySelector('#autoNoiseGate');
@@ -241,18 +243,24 @@ let analysisRecordingUntil = 0;
 let analysisRecording = [];
 let referenceMarkers = [];
 let lastRecordedAnalysisAt = 0;
+const analysisRecordingIntervalMs = 50;
+let analysisRecordingDurationMs = 20000;
 const markReference = (type) => { referenceMarkers.push({ type, t: performance.now() }); detectorCompareReport.textContent = `Reference · ${type} marked`; };
 recordingControls.querySelector('#markKick').addEventListener('click', () => markReference('kick'));
 recordingControls.querySelector('#markSnare').addEventListener('click', () => markReference('snare'));
+recordingControls.querySelector('#markClap').addEventListener('click', () => markReference('clap'));
 recordingControls.querySelector('#markDrop').addEventListener('click', () => markReference('drop'));
 recordAnalysisButton.addEventListener('click', () => {
   analysisRecording = [];
-  analysisRecordingUntil = performance.now() + 10000;
+  referenceMarkers = [];
+  const durationMs = Math.max(10000, Math.min(30000, Number(recordDurationNode?.value) * 1000 || 20000));
+  analysisRecordingDurationMs = durationMs;
+  analysisRecordingUntil = performance.now() + durationMs;
   lastRecordedAnalysisAt = 0;
-  recordAnalysisButton.textContent = 'Recording…';
+  recordAnalysisButton.textContent = `Recording ${durationMs / 1000}s…`;
 });
 exportAnalysisButton.addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify({ version: 2, createdAt: new Date().toISOString(), samples: analysisRecording, references: referenceMarkers }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ version: 2, createdAt: new Date().toISOString(), capture: { durationMs: analysisRecordingDurationMs, sampleIntervalMs: analysisRecordingIntervalMs }, samples: analysisRecording, references: referenceMarkers }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a'); link.href = url; link.download = 'leddj-audio-analysis.json'; link.click();
   URL.revokeObjectURL(url);
@@ -260,16 +268,16 @@ exportAnalysisButton.addEventListener('click', () => {
 let diagnosticFrameCount = 0;
 let diagnosticLastAt = performance.now();
 let diagnosticLastPaintAt = 0;
-let detectorMode = 'balanced';
+let detectorMode = 'stable';
 const detectorConfigs = {
-  stable: { floor: 1.55, gain: 18 },
-  balanced: { floor: 1.35, gain: 22 },
-  precise: { floor: 1.15, gain: 27 }
+  stable: { floor: 1.7, gain: 17 },
+  balanced: { floor: 1.45, gain: 21 },
+  precise: { floor: 1.18, gain: 26 }
 };
-const eventThresholds = { kick: 0.22, snare: 0.24, clap: 0.26, tom: 0.28, hihat: 0.25 };
+const eventThresholds = { kick: 0.34, snare: 0.36, clap: 0.38, tom: 0.38, hihat: 0.35 };
 const detectorPanel = document.createElement('section');
 detectorPanel.style.cssText = 'border-top:1px solid var(--line);margin-top:16px;padding-top:14px';
-detectorPanel.innerHTML = '<h3>Detector profile</h3><select id="detectorMode" style="width:100%"><option value="stable">Stable · less flicker</option><option value="balanced" selected>Balanced</option><option value="precise">Precise · transient focus</option></select><p class="muted">Profil mění práh transientů, ne základní beat clock.</p>';
+detectorPanel.innerHTML = '<h3>Detector profile</h3><select id="detectorMode" style="width:100%"><option value="stable" selected>Stable · less flicker</option><option value="balanced">Balanced</option><option value="precise">Precise · transient focus</option></select><p class="muted">Stable je výchozí profil: vyšší prahy, delší refractory a méně falešných eventů.</p>';
 inspector?.append(detectorPanel);
 detectorPanel.querySelector('#detectorMode')?.addEventListener('change', (event) => { detectorMode = event.target.value; });
 const thresholdPanel = document.createElement('div');
@@ -611,6 +619,8 @@ let frequencyData = null;
 let transientFrequencyData = null;
 let previousSpectrum = null;
 let previousTransientSpectrum = null;
+let spectralWhiteningBaseline = null;
+let whitenedSpectrum = null;
 const analysisScheduler = createAudioAnalysisScheduler({
   tick: paint,
   intervalMs: 1000 / 30,
@@ -629,7 +639,7 @@ let beatTimes = [];
 let tempoConfidence = 0;
 let phraseBeat = 0;
 let adaptiveFloor = 0.04;
-const signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
+const signalState = { energy: 0, motion: 0, brightness: 0, pulse: 0, impact: 0, air: 0, groove: 0, beatPhase: 0, barPhase: 0, downbeat: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 };
 const bandRanges = {
   sub: [0, 0], low: [0, 0], lowMid: [0, 0], mid: [0, 0], highMid: [0, 0], high: [0, 0],
   subFlux: [0, 0], lowMidFlux: [0, 0], highMidFlux: [0, 0], vocal: [0, 0]
@@ -650,6 +660,9 @@ let highFluxFloor = 0.002;
 let kickCooldownUntil = 0;
 let snareCooldownUntil = 0;
 let dropCooldownUntil = 0;
+const eventRefractoryMs = { kick: 120, snare: 140, clap: 90, tom: 110, hihat: 55, drop: 700 };
+const bandBaselineHistory = { sub: [], lowMid: [], mid: [], highMid: [], high: [] };
+const bandBaselineCache = { sub: 0, lowMid: 0, mid: 0, highMid: 0, high: 0 };
 let subEnergyFloor = 0.012;
 let lowMidEnergyFloor = 0.012;
 let midEnergyFloor = 0.012;
@@ -658,6 +671,7 @@ const energyHistory = [];
 const eventHistoryValues = [];
 const eventHistoryColors = [];
 const eventKinds = ['kick', 'snare', 'clap', 'tom', 'hihat', 'drop'];
+const eventMachines = Object.fromEntries(eventKinds.map((name) => [name, { previous: 0, candidate: null, refractoryUntil: 0 }]));
 const eventColors = ['#ffad65', '#9d7cff', '#f3d36b', '#e77cff', '#36d9e8', '#ff5a78'];
 let sectionState = 'WAITING';
 let lastSectionChangeAt = 0;
@@ -994,6 +1008,40 @@ function adaptiveEventThreshold(baseThreshold, noiseFloor, sensitivity = 0.72) {
   return clamp01(Math.max(base * 0.42, (base + floor * 0.55) * sensitivityFactor));
 }
 
+function robustBandBaseline(name, value, fallback) {
+  const history = bandBaselineHistory[name];
+  if (!history) return Math.max(0.001, fallback);
+  history.push(Number(value) || 0);
+  if (history.length > 45) history.shift();
+  if (bandBaselineCache[name] > 0 && history.length % 6 !== 0 && history.length >= 8) return bandBaselineCache[name];
+  const sorted = [...history].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || fallback;
+  const deviations = sorted.map((item) => Math.abs(item - median)).sort((a, b) => a - b);
+  const mad = deviations[Math.floor(deviations.length / 2)] || 0;
+  bandBaselineCache[name] = Math.max(0.001, median + mad * 1.4826);
+  return bandBaselineCache[name];
+}
+
+function resolveEventPulse(name, value, now, threshold) {
+  const machine = eventMachines[name];
+  if (!machine) return 0;
+  const current = clamp01(value);
+  const onThreshold = clamp01(threshold);
+  const offThreshold = onThreshold * 0.72;
+  let pulse = 0;
+  if (current >= onThreshold && current >= machine.previous) {
+    if (!machine.candidate || current >= machine.candidate.value) machine.candidate = { value: current, at: now };
+  } else if (machine.candidate && current <= offThreshold) {
+    if (machine.candidate.value >= onThreshold && now >= machine.refractoryUntil) {
+      pulse = machine.candidate.value;
+      machine.refractoryUntil = now + (eventRefractoryMs[name] || 100);
+    }
+    machine.candidate = null;
+  }
+  machine.previous = current;
+  return pulse;
+}
+
 function ensureBandRanges() {
   const sampleRate = audioContext?.sampleRate || 0;
   const length = frequencyData?.length || 0;
@@ -1005,15 +1053,15 @@ function ensureBandRanges() {
     Math.max(minBin, Math.floor(lowHz / nyquist * length)),
     Math.min(Math.max(minBin, length - 1), Math.ceil(highHz / nyquist * length))
   ];
-  bandRanges.sub = makeRange(25, 90);
-  bandRanges.low = makeRange(90, 180);
-  bandRanges.lowMid = makeRange(160, 420);
-  bandRanges.mid = makeRange(420, 2200);
-  bandRanges.highMid = makeRange(2200, 6000);
-  bandRanges.high = makeRange(6000, 16000);
-  bandRanges.subFlux = makeRange(25, 140);
-  bandRanges.lowMidFlux = makeRange(140, 500);
-  bandRanges.highMidFlux = makeRange(1800, 7000);
+  bandRanges.sub = makeRange(35, 140);
+  bandRanges.low = makeRange(140, 220);
+  bandRanges.lowMid = makeRange(220, 500);
+  bandRanges.mid = makeRange(500, 1500);
+  bandRanges.highMid = makeRange(1500, 8000);
+  bandRanges.high = makeRange(8000, 16000);
+  bandRanges.subFlux = makeRange(35, 160);
+  bandRanges.lowMidFlux = makeRange(160, 600);
+  bandRanges.highMidFlux = makeRange(1500, 9000);
   bandRanges.vocal = makeRange(300, 3000, 1);
 }
 
@@ -1031,6 +1079,30 @@ function bandFlux(range) {
   let flux = 0;
   for (let i = low; i <= high; i += 1) flux += Math.max(0, frequencyData[i] / 255 - (previousSpectrum?.[i] || 0));
   return flux / Math.max(1, high - low + 1);
+}
+
+function updateSpectralWhitening() {
+  if (!frequencyData) return;
+  if (!spectralWhiteningBaseline || spectralWhiteningBaseline.length !== frequencyData.length) {
+    spectralWhiteningBaseline = new Float32Array(frequencyData.length);
+    whitenedSpectrum = new Float32Array(frequencyData.length);
+  }
+  for (let i = 1; i < frequencyData.length; i += 1) {
+    const current = frequencyData[i] / 255;
+    const previous = spectralWhiteningBaseline[i];
+    const baseline = previous > 0 ? smooth(previous, current, current < previous ? 0.08 : 0.012) : current;
+    spectralWhiteningBaseline[i] = baseline;
+    whitenedSpectrum[i] = clamp01((current - baseline) / Math.max(0.035, baseline) * 0.7);
+  }
+}
+
+function whitenedBandEnergy(range) {
+  if (!whitenedSpectrum) return 0;
+  const low = range[0];
+  const high = Math.min(range[1], whitenedSpectrum.length - 1);
+  let sum = 0;
+  for (let i = low; i <= high; i += 1) sum += whitenedSpectrum[i];
+  return sum / Math.max(1, high - low + 1);
 }
 
 function bandFlatness(range) {
@@ -1249,7 +1321,9 @@ function publishAnalysisState(now, values) {
 }
 
 const mappedSmoothingState = {};
+const audioBridgePeaks = createAudioBridgePeaks();
 let lastAudioBridgeAt = -Infinity;
+let nextAudioBridgeAt = -Infinity;
 let lastAudioBridgeSnapshotAt = -Infinity;
 let lastAudioBpmAt = -Infinity;
 let lastAudioBpmSnapshotAt = -Infinity;
@@ -1259,20 +1333,53 @@ function publishAudioBridge(now, mapped, force = false, analysis = {}, signals =
   const mappingPreset = mappingPresetNode?.value || 'beat';
   const stateChanged = audioBridgeEnabled !== lastAudioBridgeEnabled || mappingPreset !== lastAudioBridgePreset;
   // Keep active modulation responsive; idle links only need a slow status heartbeat.
-  const interval = audioBridgeEnabled ? 80 : 1000;
-  if (!force && !stateChanged && now - lastAudioBridgeAt < interval) return;
+  audioBridgePeaks.observe(signals, audioBridgeEnabled);
+  const interval = audioBridgeEnabled ? 1000 / 30 : 1000;
+  // Follow the scheduled phase rather than the previous callback's jitter.
+  // Analysis runs at the same rate; a sub-ms early tick must not halve it.
+  if (!force && !stateChanged && now + 1 < nextAudioBridgeAt) return;
+  nextAudioBridgeAt = force || stateChanged || !Number.isFinite(nextAudioBridgeAt)
+    || now - nextAudioBridgeAt >= interval || now < lastAudioBridgeAt
+    ? now + interval : nextAudioBridgeAt + interval;
   lastAudioBridgeAt = now;
   lastAudioBridgeEnabled = audioBridgeEnabled;
   lastAudioBridgePreset = mappingPreset;
   const bpm = Number(analysis.bpm ?? globalThis.leddjAudioAnalysisState?.bpm ?? 0);
   const bpmConfidence = Number(analysis.tempoConfidence ?? globalThis.leddjAudioAnalysisState?.tempoConfidence ?? 0);
+  const rawBass = clamp01((Number(signals.low) || 0) * 0.62 + (Number(signals.sub) || 0) * 0.38);
+  const rawMid = clamp01((Number(signals.mid) || 0) * 0.7 + (Number(signals.lowMid) || 0) * 0.3);
+  const rawTreble = clamp01((Number(signals.high) || 0) * 0.62 + (Number(signals.highMid) || 0) * 0.38);
+  const lowAttack = clamp01(signals.subAttack ?? signals.lowAttack);
+  const highAttack = clamp01(signals.highMidAttack ?? signals.highAttack);
+  const kick = clamp01(signals.kick);
+  const onset = clamp01(signals.onset);
   const canonical = {
-    bass: clamp01(signals.low ?? signals.sub),
-    mid: clamp01(signals.mid),
-    treble: clamp01(signals.high ?? signals.highMid),
+    // Blend steady band energy with relative attacks and events. This keeps
+    // mappings useful across microphone gain levels while preserving hits.
+    bass: clamp01(rawBass * 0.58 + lowAttack * 0.24 + kick * 0.18),
+    mid: clamp01(rawMid * 0.76 + clamp01(signals.energy) * 0.14 + onset * 0.1),
+    treble: clamp01(rawTreble * 0.62 + highAttack * 0.28 + clamp01(signals.hihat) * 0.1),
     energy: clamp01(signals.energy),
-    beatPulse: clamp01(signals.beatPulse ?? signals.kick ?? signals.pulse),
-    onset: clamp01(signals.onset)
+    ...audioBridgePeaks.consume(),
+    lowAttack,
+    highAttack,
+    spectralFlux: clamp01(signals.flux),
+    motion: clamp01(signals.motion),
+    brightness: clamp01(signals.brightness),
+    pulse: clamp01(signals.pulse),
+    impact: clamp01(signals.impact),
+    air: clamp01(signals.air),
+    groove: clamp01(signals.groove),
+    beatPhase: clamp01(signals.beatPhase),
+    barPhase: clamp01(signals.barPhase),
+    downbeat: clamp01(signals.downbeat),
+    kick,
+    snare: clamp01(signals.snare),
+    clap: clamp01(signals.clap),
+    tom: clamp01(signals.tom),
+    hihat: clamp01(signals.hihat),
+    vocal: clamp01(signals.vocal),
+    drop: clamp01(signals.drop)
   };
   const payload = { type: 'audio-analysis-bridge', version: 1, enabled: audioBridgeEnabled, at: Date.now(), mappingPreset, bpm, bpmConfidence, values: audioBridgeEnabled ? { ...mapped, ...canonical } : {} };
   try { window.opener?.postMessage(payload, '*'); } catch {}
@@ -1329,7 +1436,7 @@ function applyMappings(now, signals, analysis = {}) {
 
 function recordAnalysisSample(now, values) {
   if (!analysisRecordingUntil) return;
-  if (now < analysisRecordingUntil && now - lastRecordedAnalysisAt >= 100) {
+  if (now < analysisRecordingUntil && now - lastRecordedAnalysisAt >= analysisRecordingIntervalMs) {
     lastRecordedAnalysisAt = now;
     analysisRecording.push({
       t: Math.round(now),
@@ -1376,7 +1483,7 @@ function compareDetectorProfiles(samples) {
 
 function recommendDetectorProfile(samples) {
   if (!Array.isArray(samples) || !samples.some((sample) => Number.isFinite(sample.rawKick))) return null;
-  const durationSeconds = Math.max(1, (samples.at(-1)?.t - samples[0]?.t || samples.length * 100) / 1000);
+  const durationSeconds = Math.max(1, (samples.at(-1)?.t - samples[0]?.t || samples.length * analysisRecordingIntervalMs) / 1000);
   const balanced = { ...eventThresholds };
   const counts = Object.fromEntries(Object.keys(balanced).map((event) => [event, 0]));
   samples.forEach((sample) => Object.keys(counts).forEach((event) => {
@@ -1389,20 +1496,55 @@ function recommendDetectorProfile(samples) {
   return { mode: 'balanced', reason: `${totalPerSecond.toFixed(1)} events/s · vyvážená hustota eventů` };
 }
 
+function collapseReferencePredictions(samples, type, threshold = 0.45) {
+  const refractoryMs = ({ kick: 120, snare: 140, clap: 90, tom: 110, hihat: 55, drop: 700 }[type] || 100);
+  const predictions = samples.filter((sample) => Number(sample[type] || 0) >= threshold && Number.isFinite(Number(sample.t)))
+    .map((sample) => ({ t: Number(sample.t), value: Number(sample[type]) }))
+    .sort((a, b) => a.t - b.t);
+  const collapsed = [];
+  predictions.forEach((prediction) => {
+    const previous = collapsed.at(-1);
+    if (previous && prediction.t - previous.t < refractoryMs) {
+      if (prediction.value > previous.value) { previous.t = prediction.t; previous.value = prediction.value; }
+      return;
+    }
+    collapsed.push(prediction);
+  });
+  return collapsed;
+}
+
 function validateReferenceMarkers(samples, markers) {
   if (!Array.isArray(samples) || !Array.isArray(markers) || !markers.length) return '';
   const tolerance = 180;
-  const results = markers.map((marker) => {
-    const key = marker.type === 'drop' ? 'drop' : marker.type;
-    const match = samples.some((sample) => Math.abs(Number(sample.t) - Number(marker.t)) <= tolerance && Number(sample[key] || 0) >= 0.45);
-    return { type: marker.type, match };
+  const durationMinutes = Math.max(1 / 60, ((samples.at(-1)?.t || 0) - (samples[0]?.t || 0)) / 60000);
+  const types = [...new Set([...markers.map((item) => item.type), 'kick', 'snare', 'clap', 'drop'])];
+  const metrics = types.map((type) => {
+    const refs = markers.filter((marker) => marker.type === type).map((marker) => Number(marker.t));
+    const predictions = collapseReferencePredictions(samples, type).map((prediction) => prediction.t);
+    const used = new Set();
+    let tp = 0;
+    refs.forEach((time) => {
+      let best = -1;
+      let bestDistance = tolerance + 1;
+      predictions.forEach((prediction, index) => {
+        const distance = Math.abs(prediction - time);
+        if (!used.has(index) && distance <= tolerance && distance < bestDistance) { best = index; bestDistance = distance; }
+      });
+      if (best >= 0) { used.add(best); tp += 1; }
+    });
+    const fp = Math.max(0, predictions.length - tp);
+    const fn = Math.max(0, refs.length - tp);
+    const precision = tp + fp ? tp / (tp + fp) : 0;
+    const recall = tp + fn ? tp / (tp + fn) : 0;
+    const f1 = precision + recall ? 2 * precision * recall / (precision + recall) : 0;
+    return { type, tp, fp, fn, precision, recall, f1, fpPerMinute: fp / durationMinutes };
   });
-  const matched = results.filter((item) => item.match).length;
-  const byType = ['kick', 'snare', 'drop'].map((type) => {
-    const items = results.filter((item) => item.type === type);
-    return `${type} ${items.length ? Math.round(items.filter((item) => item.match).length / items.length * 100) : 0}%`;
-  });
-  return `Validation · recall ${Math.round(matched / results.length * 100)}% · ${byType.join(' · ')}`;
+  const total = metrics.reduce((acc, item) => ({ tp: acc.tp + item.tp, fp: acc.fp + item.fp, fn: acc.fn + item.fn }), { tp: 0, fp: 0, fn: 0 });
+  const precision = total.tp + total.fp ? total.tp / (total.tp + total.fp) : 0;
+  const recall = total.tp + total.fn ? total.tp / (total.tp + total.fn) : 0;
+  const f1 = precision + recall ? 2 * precision * recall / (precision + recall) : 0;
+  const byType = metrics.filter((item) => ['kick', 'snare', 'clap', 'drop'].includes(item.type)).map((item) => `${item.type} P${Math.round(item.precision * 100)} R${Math.round(item.recall * 100)} F1${Math.round(item.f1 * 100)} FP/min ${item.fpPerMinute.toFixed(1)}`);
+  return `Validation · recall ${Math.round(recall * 100)}% · precision ${Math.round(precision * 100)}% · F1 ${Math.round(f1 * 100)} · FP/min ${ (total.fp / durationMinutes).toFixed(1)} · ${byType.join(' · ')}`;
 }
 
 function normalizeTempoInterval(intervalMs) {
@@ -1484,6 +1626,8 @@ async function stopAudioAnalysis() {
   transientFrequencyData = null;
   previousSpectrum = null;
   previousTransientSpectrum = null;
+  spectralWhiteningBaseline = null;
+  whitenedSpectrum = null;
   beatPeriodMs = 0;
   beatTimes = [];
   tempoEventTimes.length = 0;
@@ -1514,6 +1658,9 @@ async function stopAudioAnalysis() {
   tempoCandidatesSummary.textContent = 'Tempo candidates · waiting';
   onsetHistory.length = 0;
   Object.keys(previousBandEnergy).forEach((name) => { previousBandEnergy[name] = 0; });
+  Object.values(bandBaselineHistory).forEach((history) => { history.length = 0; });
+  Object.keys(bandBaselineCache).forEach((name) => { bandBaselineCache[name] = 0; });
+  Object.values(eventMachines).forEach((machine) => { machine.previous = 0; machine.candidate = null; machine.refractoryUntil = 0; });
   beatPhaseOffsetMs = 0;
   phaseOffsetNode.textContent = '0 ms';
   diagnosticFrameCount = 0;
@@ -1530,7 +1677,7 @@ async function stopAudioAnalysis() {
   lowFluxFloor = 0.002;
   midFluxFloor = 0.002;
   highFluxFloor = 0.002;
-  Object.assign(signalState, { energy: 0, motion: 0, brightness: 0, pulse: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 });
+  Object.assign(signalState, { energy: 0, motion: 0, brightness: 0, pulse: 0, impact: 0, air: 0, groove: 0, beatPhase: 0, barPhase: 0, downbeat: 0, kick: 0, snare: 0, clap: 0, tom: 0, hihat: 0, vocal: 0, drop: 0 });
   Object.keys(displaySignals).forEach((name) => { displaySignals[name] = 0; });
   Object.keys(mappedSmoothingState).forEach((name) => { delete mappedSmoothingState[name]; });
   window.leddjMappedAudioState = Object.freeze({ timestamp: performance.now() });
@@ -1570,6 +1717,7 @@ function paint(now) {
   analyser.getFloatTimeDomainData(timeData);
   analyser.getByteFrequencyData(frequencyData);
   transientAnalyser?.getByteFrequencyData(transientFrequencyData);
+  updateSpectralWhitening();
   ensureBandRanges();
 
   let sum = 0;
@@ -1672,10 +1820,18 @@ function paint(now) {
   const snareTransient = clamp01(((lowMidFlux * 0.55 + highMidFlux * 0.45) - (midFluxFloor * 0.55 + highFluxFloor * 0.45) * detectorConfig.floor) * (detectorGain * 0.82));
   const tomTransient = clamp01((lowMidFlux - midFluxFloor * detectorConfig.floor) * (detectorGain * 0.7));
   const hihatTransient = clamp01((highMidFlux - highFluxFloor * detectorConfig.floor) * (detectorGain * 0.9));
-  const relativeSub = clamp01((sub - subEnergyFloor * 1.25) * 8);
-  const relativeLowMid = clamp01((lowMid - lowMidEnergyFloor * 1.25) * 7);
-  const relativeMid = clamp01((mid - midEnergyFloor * 1.2) * 5);
-  const relativeHighMid = clamp01((highMid - highMidEnergyFloor * 1.2) * 6);
+  const subBaseline = robustBandBaseline('sub', sub, subEnergyFloor);
+  const lowMidBaseline = robustBandBaseline('lowMid', lowMid, lowMidEnergyFloor);
+  const midBaseline = robustBandBaseline('mid', mid, midEnergyFloor);
+  const highMidBaseline = robustBandBaseline('highMid', highMid, highMidEnergyFloor);
+  const highBaseline = robustBandBaseline('high', high, highMidEnergyFloor);
+  const relativeSub = clamp01((sub / subBaseline - 1) / 2.2);
+  const relativeLowMid = clamp01((lowMid / lowMidBaseline - 1) / 2.4);
+  const relativeMid = clamp01((mid / midBaseline - 1) / 2.2);
+  const relativeHighMid = clamp01((highMid / highMidBaseline - 1) / 2.2);
+  const relativeHigh = clamp01((high / highBaseline - 1) / 2.2);
+  const whitenedSub = whitenedBandEnergy(bandRanges.sub);
+  const whitenedHighMid = whitenedBandEnergy(bandRanges.highMid);
   if (paintControls.adaptive?.checked) adaptiveFloor = smooth(adaptiveFloor, audible ? Math.min(adaptiveFloor, rms) : rms, 0.015);
   const noiseAdjusted = clamp01((rms - adaptiveFloor * 1.35) * 9);
   const onset = clamp01((flux - 0.02) * 16) * (0.35 + sensitivity * 0.65) * (audible ? 1 : 0);
@@ -1689,16 +1845,16 @@ function paint(now) {
   onsetHistory.push(onset);
   if (onsetHistory.length > 12) onsetHistory.shift();
   const peakGate = localPeak ? 1 : 0.58;
-  const kickLowDominance = relativeSub / Math.max(0.08, relativeSub + relativeHighMid);
-  const snareHighDominance = relativeHighMid / Math.max(0.08, relativeHighMid + relativeSub);
+  const kickLowDominance = relativeSub / Math.max(0.08, relativeSub + relativeHighMid + relativeHigh);
+  const snareHighDominance = relativeHighMid / Math.max(0.08, relativeHighMid + relativeSub + relativeLowMid * 0.35);
   const spectralBrightness = clamp01((features.centroid - 500) / 5000);
   const snareNoisiness = percussiveActivity(flux, features.zeroCrossingRate);
   const kickTone = clamp01(relativeSub * 0.62 + relativeLowMid * 0.2 + kickLowDominance * 0.18);
   const snareTone = clamp01(relativeLowMid * 0.3 + relativeHighMid * 0.42 + relativeMid * 0.16 + snareHighDominance * 0.08 + spectralBrightness * 0.04 + snareNoisiness * 0.1 - relativeSub * 0.12);
-  const kickEvidence = clamp01(relativeSub * 0.55 + kickLowDominance * 0.3 + subAttack * 0.15);
-  const snareEvidence = clamp01(relativeHighMid * 0.35 + snareHighDominance * 0.25 + snareNoisiness * 0.25 + highMidAttack * 0.15);
+  const kickEvidence = clamp01(relativeSub * 0.48 + whitenedSub * 0.16 + kickLowDominance * 0.25 + subAttack * 0.11);
+  const snareEvidence = clamp01(relativeHighMid * 0.3 + whitenedHighMid * 0.18 + snareHighDominance * 0.22 + snareNoisiness * 0.2 + highMidAttack * 0.1);
   const tomEvidence = clamp01(relativeLowMid * 0.62 + (1 - kickLowDominance) * 0.2 + lowMidAttack * 0.18);
-  const hihatEvidence = clamp01(clamp01(high * 2.2) * 0.45 + snareNoisiness * 0.3 + highMidAttack * 0.25);
+  const hihatEvidence = clamp01(clamp01(relativeHigh * 1.4) * 0.45 + snareNoisiness * 0.3 + highMidAttack * 0.25);
   const rawKick = now >= kickCooldownUntil ? clamp01(kickTransient * 0.58 + subAttack * 0.2 + kickTone * onset * 0.48) * (0.55 + kickEvidence * 0.45) * peakGate : 0;
   const rawSnare = now >= snareCooldownUntil ? clamp01(snareTransient * 0.56 + highMidAttack * 0.18 + snareTone * onset * 0.42) * (0.55 + snareEvidence * 0.45) * peakGate : 0;
   const rawClap = clamp01(highMidAttack * 0.48 + snareNoisiness * 0.28 + relativeHighMid * onset * 0.24 - rawKick * 0.1) * (0.55 + snareEvidence * 0.45) * peakGate;
@@ -1706,11 +1862,16 @@ function paint(now) {
   const rawHihat = clamp01(hihatTransient * 0.64 + highMidAttack * 0.14 + clamp01(high * 3.2) * onset * 0.26 - rawKick * 0.08) * (0.55 + hihatEvidence * 0.45) * peakGate;
    const eventNoiseFloor = Math.min(0.35, clamp01((lowFluxFloor + midFluxFloor + highFluxFloor) * 2.5));
    const eventSensitivity = Number(paintControls.sensitivity?.value) / 100;
-   const kick = applyEventThreshold(rawKick, adaptiveEventThreshold(eventThresholds.kick, eventNoiseFloor, eventSensitivity));
-   const snare = applyEventThreshold(rawSnare, adaptiveEventThreshold(eventThresholds.snare, eventNoiseFloor, eventSensitivity));
-   const clap = applyEventThreshold(rawClap, adaptiveEventThreshold(eventThresholds.clap, eventNoiseFloor, eventSensitivity));
-   const tom = applyEventThreshold(rawTom, adaptiveEventThreshold(eventThresholds.tom, eventNoiseFloor, eventSensitivity));
-   const hihat = applyEventThreshold(rawHihat, adaptiveEventThreshold(eventThresholds.hihat, eventNoiseFloor, eventSensitivity));
+   const kickThreshold = adaptiveEventThreshold(eventThresholds.kick, eventNoiseFloor, eventSensitivity);
+   const snareThreshold = adaptiveEventThreshold(eventThresholds.snare, eventNoiseFloor, eventSensitivity);
+   const clapThreshold = adaptiveEventThreshold(eventThresholds.clap, eventNoiseFloor, eventSensitivity);
+   const tomThreshold = adaptiveEventThreshold(eventThresholds.tom, eventNoiseFloor, eventSensitivity);
+   const hihatThreshold = adaptiveEventThreshold(eventThresholds.hihat, eventNoiseFloor, eventSensitivity);
+   const kick = applyEventThreshold(resolveEventPulse('kick', rawKick, now, kickThreshold), kickThreshold);
+   const snare = applyEventThreshold(resolveEventPulse('snare', rawSnare, now, snareThreshold), snareThreshold);
+   const clap = applyEventThreshold(resolveEventPulse('clap', rawClap, now, clapThreshold), clapThreshold);
+   const tom = applyEventThreshold(resolveEventPulse('tom', rawTom, now, tomThreshold), tomThreshold);
+   const hihat = applyEventThreshold(resolveEventPulse('hihat', rawHihat, now, hihatThreshold), hihatThreshold);
   const eventConfidence = {
     kick: clamp01(kick * 0.62 + kickTone * 0.23 + kickTransient * 0.15),
     snare: clamp01(snare * 0.62 + snareTone * 0.23 + snareTransient * 0.15),
@@ -1719,8 +1880,8 @@ function paint(now) {
     hihat: clamp01(hihat * 0.68 + clamp01(high * 2.6) * 0.2 + hihatTransient * 0.12)
   };
   renderEventConfidence(eventConfidence);
-  if (kick > 0.58) kickCooldownUntil = now + 95;
-  if (snare > 0.52) snareCooldownUntil = now + 80;
+   if (kick > 0.58) kickCooldownUntil = now + 120;
+   if (snare > 0.52) snareCooldownUntil = now + 140;
   const energy = clamp01(noiseAdjusted * 0.65 + low * 0.35);
   const motion = clamp01(flux * 1.7);
   const brightness = clamp01(high * 2.8 + highMid * 0.7);
@@ -1742,6 +1903,11 @@ function paint(now) {
   signalState.hihat = hihat;
   signalState.vocal = vocal;
   signalState.drop = drop;
+  // Composite lanes are deliberately redundant: a kick detector can miss a
+  // hit, while flux and band attacks still preserve a convincing response.
+  signalState.impact = clamp01(Math.max(kick, subAttack * 0.82, onset * 0.68, drop * 0.4));
+  signalState.air = clamp01(Math.max(hihat * 0.9, highMidAttack * 0.58, high * 0.22));
+  signalState.groove = clamp01(energy * 0.48 + motion * 0.32 + relativeMid * 0.2);
   updateStructure(now, signalState.energy, kick, signalState.motion, signalState.brightness);
   updateEventTimeline(kick, snare, clap, tom, hihat, drop);
   if (energy < 0.16) {
@@ -1764,6 +1930,14 @@ function paint(now) {
   } else if (beatPeriodMs && cycleBeat > 0 && now - lastBeatAt > beatPeriodMs * 0.92) {
     advanceBeat(now, Math.max(0.35, downbeatConfidence * 0.75), false, false);
   }
+  const beatPhase = beatPeriodMs > 0 && lastBeatAt > 0
+    ? clamp01((now - lastBeatAt) / beatPeriodMs)
+    : 0;
+  signalState.beatPhase = beatPhase;
+  signalState.barPhase = clamp01(((Math.max(1, beatInBar) - 1) + beatPhase) / 4);
+  signalState.downbeat = beatInBar === 1
+    ? clamp01((1 - beatPhase * 5) * downbeatConfidence)
+    : 0;
   lastEnergy = smooth(lastEnergy, energy, 0.25);
   if (breakdownActive && likelyDownbeat && autoReanchor) { breakdownActive = false; if (paintControls.cycleState) paintControls.cycleState.textContent = 'RE-ANCHORED AFTER DROP'; }
 

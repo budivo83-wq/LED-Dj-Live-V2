@@ -9,6 +9,8 @@ import { once } from "node:events";
 const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
   .filter(Boolean).map(dir => join(dir, "Microsoft/Edge/Application/msedge.exe")).find(existsSync);
 assert.ok(edge, "Microsoft Edge is required");
+const smoke = process.argv.includes('--scene-smoke');
+const nativeGpu = process.argv.includes('--native-gpu');
 
 const page = `<body><script type="module">
 let report;
@@ -24,7 +26,12 @@ try {
   };
   const rendererModule = await import('/gpu_renderer.js');
   const {LOCAL_MODULE_MANIFEST} = await import('/runtime/local_module_manifest.js');
-  const files = LOCAL_MODULE_MANIFEST.l1_anims;
+  const files = ${smoke} ? [
+    'shader_neon_tidal_field.js', 'shader_rhythm_ribbons.js', 'shader_beat_fractal.js',
+    'shader_bass_lattice.js', 'shader_spectral_orbit.js', 'shader_kick_comet.js',
+    'shader_air_shards.js', 'shader_drop_mandala.js', 'shader_phase_tunnel.js',
+    'shader_groove_wormhole.js'
+  ] : LOCAL_MODULE_MANIFEST.l1_anims;
   const modules = [];
   for (const file of files) modules.push(await import('/l1_anims/' + file));
   await fetch('/progress?phase=modules');
@@ -48,7 +55,7 @@ try {
   await fetch('/progress?phase=thumbnails');
 
   const canvas = document.createElement('canvas');
-  const renderer = rendererModule.createShaderSceneRenderer(canvas);
+  const renderer = rendererModule.createShaderSceneRenderer(canvas, { asynchronousCompile:false });
   if(!renderer) throw Error('scene WebGL unavailable');
   renderer.resize(96,64);
   const makeLayer = (gpu, mix=1) => ({
@@ -59,6 +66,69 @@ try {
     enabled:true,width:30,height:10,time:0,beat:0,cross:0,master:1,gamma:1,
     brightnessLimit:1,blendMode:'add',layers:[makeLayer(l1,1),makeLayer(l2,0)]
   });
+  const capture = scene => {
+    if (!renderer.drawShaderScene(scene)) throw Error('scene draw failed');
+    return Uint8Array.from(renderer.readFrame());
+  };
+  const delta = (a,b) => a.reduce((sum,value,index) => sum + Math.abs(value-b[index]),0);
+  const audioModuleIndex = files.indexOf('shader_neon_tidal_field.js');
+  const audioGpu = audioModuleIndex >= 0 ? modules[audioModuleIndex].gpu : modules[0].gpu;
+  const current = makeScene(audioGpu);
+  current.layers[0].time = .73;
+  const currentPixels = capture(current);
+  const previous = {...makeLayer(modules[1].gpu),time:1.13,progress:0};
+  const previousScene = {...current,layers:[previous,current.layers[1]]};
+  const previousPixels = capture(previousScene);
+  const fading = {...current,layers:[{...current.layers[0],transition:previous},current.layers[1]]};
+  if(delta(capture(fading),previousPixels)>currentPixels.length) throw Error('fade start differs from previous scene');
+  fading.layers[0].transition = {...previous,progress:1};
+  if(delta(capture(fading),currentPixels)>currentPixels.length) throw Error('fade end differs from current scene');
+  fading.layers[0].transition = {...previous,progress:.5};
+  const halfway = capture(fading);
+  if(delta(halfway,currentPixels)<64 || delta(halfway,previousPixels)<64) throw Error('fade midpoint is not animated');
+  const audioScene = {...current,audio:{enabled:true,bass:1,mid:.7,treble:.8,energy:1,beatPulse:1,onset:1}};
+  if(delta(capture(audioScene),currentPixels)<64) throw Error('live audio uniforms do not affect shader pixels');
+  if(delta(capture({...audioScene,audio:{enabled:false}}),currentPixels)>currentPixels.length) throw Error('audio disable must restore baseline');
+  const blendScene = {...current,blendMode:'multiply',layers:[current.layers[0],{...makeLayer(modules[1].gpu,.6),time:1.13}]};
+  const blendCurrent = capture(blendScene);
+  const blendPrevious = capture({...blendScene,blendMode:'add'});
+  if(delta(capture({...blendScene,blendTransition:{mode:'add',progress:0}}),blendPrevious)>currentPixels.length) throw Error('blend start mismatch');
+  if(delta(capture({...blendScene,blendTransition:{mode:'add',progress:1}}),blendCurrent)>currentPixels.length) throw Error('blend end mismatch');
+  if(delta(capture({...blendScene,blendTransition:{mode:'multiply',progress:.5}}),blendCurrent)>currentPixels.length) throw Error('identical blend mode must preserve pixels');
+  await fetch('/progress?phase=fade-audio-pixels');
+  const referenceModule = await import('/gpu_renderer.js?unpruned=1');
+  const referenceRenderer = referenceModule.createShaderSceneRenderer(document.createElement('canvas'), { asynchronousCompile:false });
+  referenceRenderer.resize(96,64);
+  let zeroWeightCases = 0;
+  for (const layerIndex of [0,1]) for (const zeroField of ['mix','master','visibility']) {
+    for (const mode of ['none','invert','strobe']) for (const audio of [{enabled:false},audioScene.audio]) {
+      const testScene = {...blendScene,audio,fx1:{flash:true,mode,amount:.6},fx2:{flash:true,mode,amount:.6},
+        layers:blendScene.layers.map(layer=>({...layer,mix:.5}))};
+      testScene.layers[layerIndex][zeroField] = 0;
+      testScene.layers[layerIndex].transition = {...previous,progress:.4};
+      if(!referenceRenderer.drawShaderScene(testScene)) throw Error('reference draw failed');
+      const referencePixels = Uint8Array.from(referenceRenderer.readFrame());
+      if(delta(capture(testScene),referencePixels)>referencePixels.length) throw Error('zero weight mismatch: '+[layerIndex,zeroField,mode,audio.enabled]);
+      zeroWeightCases++;
+    }
+  }
+  await fetch('/progress?phase=zero-weight-equivalence');
+  const asyncCanvas = document.createElement('canvas');
+  const asyncRenderer = rendererModule.createShaderSceneRenderer(asyncCanvas, { asynchronousCompile:true });
+  asyncRenderer.resize(96,64);
+  const parallelSupported = Boolean(asyncCanvas.getContext('webgl').getExtension('KHR_parallel_shader_compile'));
+  const firstColdDraw = asyncRenderer.drawShaderScene(audioScene);
+  if(parallelSupported && firstColdDraw !== false) throw Error('cold compilation must yield before querying completion');
+  let compilePolls = 0;
+  const deadline = performance.now() + 15000;
+  while(!asyncRenderer.canDrawShaderScene(audioScene)) {
+    if(performance.now()>deadline) throw Error('parallel scene compilation timeout');
+    compilePolls++;
+    await new Promise(resolve=>setTimeout(resolve,16));
+  }
+  if(!asyncRenderer.drawShaderScene(audioScene)) throw Error('compiled scene draw failed');
+  if(delta(Uint8Array.from(asyncRenderer.readFrame()),capture(audioScene))>currentPixels.length) throw Error('parallel compilation changes audio pixels');
+  await fetch('/progress?phase=parallel-compile');
   const staticGpu = [];
   const blackGpu = [];
   for(let index=0;index<modules.length;index++) {
@@ -114,7 +184,7 @@ try {
   const stats = rendererModule.getGpuShaderStats();
   if(stats.compileCount !== 0) throw Error('runtime transition compiled '+stats.compileCount+' shaders');
   report = {ok:true,animations:files.length,banks:banks.length,programSets:sets.length,
-    thumbnailWebglContexts,transitionCacheHits:stats.cacheHits};
+    thumbnailWebglContexts,transitionCacheHits:stats.cacheHits,zeroWeightCases,parallelSupported,compilePolls};
 } catch(error) {
   report = {ok:false,error:String(error?.stack || error)};
 }
@@ -138,13 +208,17 @@ const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "text/html"); res.end(page); return;
   }
   if (!/^\/(gpu_renderer|shader_anim_engine)\.js$/.test(url.pathname)
-    && !/^\/runtime\/local_module_manifest\.js$/.test(url.pathname)
+    && !/^\/runtime\/(local_module_manifest|audio_reactive_state|scene_bank_key|parallel_shader_compile)\.js$/.test(url.pathname)
     && !/^\/l1_anims\/[a-z0-9_]+\.js$/.test(url.pathname)) {
     res.statusCode = 404; res.end(); return;
   }
   const file = new URL("." + url.pathname, publicRoot);
   res.setHeader("Content-Type", "text/javascript");
-  res.end(readFileSync(file));
+  let content = readFileSync(file, 'utf8');
+  if (url.pathname === '/gpu_renderer.js' && url.searchParams.has('unpruned')) {
+    content = content.replace('if (l1Mix != 0.0)', 'if (true)').replace('if (l2Mix != 0.0)', 'if (true)');
+  }
+  res.end(content);
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -152,7 +226,7 @@ const profile = mkdtempSync(join(tmpdir(), "led-animation-audit-"));
 const browser = spawn(edge, [
   "--headless=new", "--remote-debugging-port=0", "--no-first-run",
   "--disable-background-networking", "--disable-extensions",
-  "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+  ...(nativeGpu ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]),
   "--user-data-dir=" + profile,
   "http://127.0.0.1:" + server.address().port
 ], { stdio: "ignore", windowsHide: true });
@@ -160,7 +234,11 @@ let timer;
 try {
   const result = await Promise.race([
     outcome,
-    new Promise(resolve => { timer = setTimeout(() => resolve({ok:false,error:"timeout"}), 240000); })
+    new Promise(resolve => {
+      browser.once('error', error => resolve({ok:false,error:String(error)}));
+      browser.once('exit', (code,signal) => resolve({ok:false,error:'Edge exited before results: '+code+' '+signal}));
+    }),
+    new Promise(resolve => { timer = setTimeout(() => resolve({ok:false,error:"timeout"}), smoke ? 60000 : 240000); })
   ]);
   assert.equal(result.ok, true, result.error);
   console.log(JSON.stringify(result));

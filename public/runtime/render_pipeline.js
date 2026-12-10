@@ -64,6 +64,7 @@ export function createRenderPipeline(deps) {
     applyOutputCorrectionInPlace,
     getState,
     getTransitions,
+    isGpuOnlyRender = () => false,
     onGpuDrawFailed,
     onMetrics,
     runtimeProfile = globalThis.RUNTIME_PROFILE || {}
@@ -98,6 +99,14 @@ export function createRenderPipeline(deps) {
   let cpuFrameBufferPool = [null, null];
   let cpuFrameBufferSize = 0;
   let cpuFrameBufferIndex = 0;
+  // Preview and output are separate clocks, but during a fade they can become
+  // due in the same event-loop turn. Share the result so GPU readback and CPU
+  // composition happen once instead of twice.
+  let freshFrameCache = null;
+  let freshFrameCacheAt = 0;
+  let latestGpuFrame = null;
+  let gpuBootstrapWaitFrame = null;
+  let cpuBootstrapUsed = false;
   // Reuse the tiny per-pixel scratch vectors across frames. The render loop is
   // single-threaded, so keeping these buffers in the pipeline closure is safe
   // and avoids creating several thousand short-lived array objects per second.
@@ -890,7 +899,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
         const gpuScene = now >= getForceCpuPreviewUntil() ? createGpuScene() : null;
         let shaderDrawn = false;
         if (gpuScene && shaderPreviewRenderer?.drawShaderScene) {
-          shaderDrawn = shaderPreviewRenderer.drawShaderScene(gpuScene) !== false;
+          shaderDrawn = drawShaderSceneDuringFade(shaderPreviewRenderer, gpuScene, fadeTransitionActive);
           if (!shaderDrawn) onGpuDrawFailed?.("dual-shader-preview");
         }
         // Only upload the CPU frame when the GPU scene is unavailable. Drawing
@@ -909,7 +918,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
           if (now - lastShaderPreviewAt >= 1000 / shaderFps) {
             const gpuScene = now >= getForceCpuPreviewUntil() ? createGpuScene() : null;
             if (gpuScene && stageShaderPreviewRenderer?.drawShaderScene) {
-              stageShaderPreviewRenderer.drawShaderScene(gpuScene);
+              drawShaderSceneDuringFade(stageShaderPreviewRenderer, gpuScene, fadeTransitionActive);
             }
             lastShaderPreviewAt = now;
           }
@@ -949,7 +958,7 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
             usedGpuPreview = true;
             setLastPreviewRenderer(shaderPreviewRenderer?.kind === "webgl" ? "webgl:led-frame" : "2d:led-frame");
           } else if (gpuScene && shaderPreviewRenderer?.drawShaderScene) {
-            usedGpuPreview = shaderPreviewRenderer.drawShaderScene(gpuScene) !== false;
+            usedGpuPreview = drawShaderSceneDuringFade(shaderPreviewRenderer, gpuScene, fadeTransitionActive);
             if (!usedGpuPreview) onGpuDrawFailed?.("shader-preview");
           }
           if (usedGpuPreview && !shaderLedFrame) {
@@ -1079,26 +1088,77 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
   }
 
   function renderFreshFrame() {
+    const now = performance.now();
+    const cacheWindowMs = Math.max(2, Math.min(12, currentTargetFrameMs()));
+    if (freshFrameCache && now - freshFrameCacheAt <= cacheWindowMs) return freshFrameCache;
+
     let gpuRendered = null;
     try {
       gpuRendered = renderGpuFrame?.();
-      // A WebGL readback can be correctly sized while still containing only
-      // zeros during shader startup/context recovery. Do not publish that
-      // buffer as the authoritative live frame when the CPU compositor can
-      // produce visible pixels in the same tick.
-      if (gpuRendered?.frame instanceof Uint8Array && hasVisibleFrame(gpuRendered.frame)) return gpuRendered;
+      // Black is a valid GPU result for gated/strobe animations. Do not use
+      // luminance as a backend health check: doing so sent dark GPU scenes to
+      // the CPU compositor and created the intermittent CPU transition path.
+      const { width: gpuWidth, height: gpuHeight } = getDimensions();
+      const expectedGpuBytes = Math.max(0, Number(gpuWidth) * Number(gpuHeight) * 3);
+      if (gpuRendered?.frame instanceof Uint8Array
+        && gpuRendered.frame.byteLength === expectedGpuBytes) {
+        latestGpuFrame = gpuRendered.frame;
+        freshFrameCache = gpuRendered;
+        freshFrameCacheAt = performance.now();
+        return gpuRendered;
+      }
     } catch (error) {
       console.warn("GPU frame render failed, using CPU compatibility path", error);
     }
+    // A cold GPU scene can temporarily return no/black readback while its
+    // program is being warmed. Never start the expensive CPU compositor in the
+    // middle of that fade; keep the last visible GPU frame until the program
+    // becomes drawable.
+    if (hasActiveFadeTransition() && isGpuOnlyRender?.() !== true) {
+      const fadeHeldFrame = gpuRendered?.frame instanceof Uint8Array && hasVisibleFrame(gpuRendered.frame)
+        ? gpuRendered.frame
+        : (latestGpuFrame instanceof Uint8Array && hasVisibleFrame(latestGpuFrame)
+          ? latestGpuFrame
+          : null);
+      if (fadeHeldFrame) {
+        freshFrameCache = { ...(gpuRendered || {}), frame: fadeHeldFrame, renderer: "gpu-fade-hold" };
+        freshFrameCacheAt = performance.now();
+        return freshFrameCache;
+      }
+    }
+    // During a cold scene handoff keep the last visible GPU frame. On the very
+    // first frame, however, there is no frame to hold yet; use the CPU bootstrap
+    // once so the preview cannot become permanently black while WebGL warms up.
+    if (isGpuOnlyRender?.() === true) {
+      const heldFrame = gpuRendered?.frame instanceof Uint8Array
+        ? gpuRendered.frame
+        : (latestGpuFrame instanceof Uint8Array ? latestGpuFrame : null);
+      if (heldFrame && hasVisibleFrame(heldFrame)) {
+        freshFrameCache = { ...(gpuRendered || {}), frame: heldFrame };
+        freshFrameCacheAt = performance.now();
+        return freshFrameCache;
+      }
+      // Do not return a black wait frame when the GPU is cold. Keep rendering
+      // the live CPU animation until the first GPU program is ready; this is
+      // especially important for headless startup where GPU prewarm is
+      // intentionally deferred until after READY.
+    }
     const cpuRendered = renderCpuFrame();
-    if (hasVisibleFrame(cpuRendered.frame)) return cpuRendered;
+    if (hasVisibleFrame(cpuRendered.frame)) {
+      freshFrameCache = cpuRendered;
+      freshFrameCacheAt = performance.now();
+      return cpuRendered;
+    }
     if (!hasVisibleFrame(cpuRendered.frame) && hasVisibleFrame(latestComposedFrame)) {
-      return { ...cpuRendered, frame: latestComposedFrame };
+      freshFrameCache = { ...cpuRendered, frame: latestComposedFrame };
+      freshFrameCacheAt = performance.now();
+      return freshFrameCache;
     }
     // Preserve an intentional black scene when both renderers agree, while
     // retaining the GPU metadata for diagnostics.
-    if (gpuRendered?.frame instanceof Uint8Array) return gpuRendered;
-    return cpuRendered;
+    freshFrameCache = gpuRendered?.frame instanceof Uint8Array ? gpuRendered : cpuRendered;
+    freshFrameCacheAt = performance.now();
+    return freshFrameCache;
   }
 
   function hasVisibleFrame(frame) {
@@ -1509,6 +1569,17 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
       if (!Number.isFinite(startedAt) || startedAt <= 0) return true;
       return now - startedAt < duration + 80;
     });
+  }
+
+  function drawShaderSceneDuringFade(renderer, scene, fadeActive) {
+    if (!renderer?.drawShaderScene || !scene) return false;
+    // The preview renderer normally compiles lazily. During a fade that compile
+    // can block the main thread while the output clock is also active. A cache
+    // probe is compile-free; the existing LED frame is a safe fallback until
+    // deferred warmup has populated this scene program.
+    if (fadeActive && typeof renderer.canDrawShaderScene === "function"
+      && renderer.canDrawShaderScene(scene) !== true) return false;
+    return renderer.drawShaderScene(scene) !== false;
   }
 
   function getOutputRenderPolicy(packet = getAuthoritativeFramePacket()) {

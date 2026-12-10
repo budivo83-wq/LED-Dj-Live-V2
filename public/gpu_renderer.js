@@ -1,4 +1,7 @@
 import { gpuCatalog } from "./shader_anim_engine.js?v=20260512r1";
+import { getAudioReactiveState } from "./runtime/audio_reactive_state.js";
+import { createSceneBankKeyCache } from './runtime/scene_bank_key.js';
+import { createParallelShaderCompiler, SHADER_PENDING } from './runtime/parallel_shader_compile.js';
 const EMPTY_MANUAL_COLORS = new Float32Array(9);
 const DEFAULT_PARAMS = new Float32Array([0.5, 0.5, 0.5, 0.5]);
 const FAILED_SHADER = Symbol("FAILED_SHADER");
@@ -27,6 +30,7 @@ const paletteIdCache = new Map();
 // with fewer programs than the old ordered 8x8 matrix.
 const SCENE_SHADER_BANK_SIZE = 14;
 const shaderProgramCacheByGl = new WeakMap();
+const parallelSceneCompilers = new WeakMap();
 const layerGpuKeyCache = new WeakMap();
 const shaderStats = {
   cacheHits: 0,
@@ -93,6 +97,7 @@ function getCachedShader(gl, shaderId, compileFn, options = {}) {
   shaderStats.cacheMisses += 1;
 
   const compiled = compileFn?.();
+  if (compiled === SHADER_PENDING) return null;
   const cachedValue = compiled || FAILED_SHADER;
   globalCache.set(shaderId, cachedValue);
   if (localCache) localCache.set(shaderId, cachedValue);
@@ -123,7 +128,11 @@ export function renderShaderLayerCanvas(targetCanvas, gpu, options) {
   return true;
 }
 
-export function createShaderSceneRenderer(canvas) {
+// The async extension is useful for diagnostics, but some Chromium/ANGLE
+// drivers never report completion for programs containing large shader banks.
+// Keep the live renderer deterministic; callers that explicitly opt in still
+// get the non-blocking compiler for controlled prewarm tests.
+export function createShaderSceneRenderer(canvas, { asynchronousCompile = false } = {}) {
   const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
@@ -140,11 +149,19 @@ export function createShaderSceneRenderer(canvas) {
 
   if (!gl) return null;
 
+  if (asynchronousCompile) {
+    parallelSceneCompilers.set(gl, createParallelShaderCompiler(gl,
+      () => { shaderStats.compileCount += 2; shaderStats.lastCompileAt = performance.now(); },
+      () => { shaderStats.compileFailures += 1; }));
+  }
+
   const positionBuffer = gl.createBuffer();
   const uvBuffer = gl.createBuffer();
   const sceneUvBuffer = gl.createBuffer();
   const programs = new Map();
   const frameTexture = gl.createTexture();
+  let frameTextureWidth = 0;
+  let frameTextureHeight = 0;
   const frameProgram = createProgram(gl, `
     attribute vec2 a_position;
     attribute vec2 a_uv;
@@ -262,17 +279,25 @@ export function createShaderSceneRenderer(canvas) {
 
       gl.bindTexture(gl.TEXTURE_2D, frameTexture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGB,
-        Math.max(1, matrixWidth),
-        Math.max(1, matrixHeight),
-        0,
-        gl.RGB,
-        gl.UNSIGNED_BYTE,
-        frame
-      );
+      const textureWidth = Math.max(1, matrixWidth);
+      const textureHeight = Math.max(1, matrixHeight);
+      if (frameTextureWidth === textureWidth && frameTextureHeight === textureHeight) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, textureWidth, textureHeight, gl.RGB, gl.UNSIGNED_BYTE, frame);
+      } else {
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGB,
+          textureWidth,
+          textureHeight,
+          0,
+          gl.RGB,
+          gl.UNSIGNED_BYTE,
+          frame
+        );
+        frameTextureWidth = textureWidth;
+        frameTextureHeight = textureHeight;
+      }
 
       gl.useProgram(frameProgram);
       gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
@@ -427,6 +452,12 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
   let lastMatrixHeight = 0;
   let vertexCount = 0;
   let colorData = new Float32Array(0);
+  // Keep the live readback path allocation-free. A single reusable frame is
+  // unsafe because the frame bus/output writer can still consume the previous
+  // packet while the next render tick is filling its buffer.
+  let readbackRgba = null;
+  let readbackFrames = [null, null];
+  let readbackFrameIndex = 0;
 
   gl.useProgram(program);
   gl.disable(gl.DEPTH_TEST);
@@ -523,17 +554,24 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
     },
     readFrame() {
       if (!lastWidth || !lastHeight) return null;
-      const rgba = new Uint8Array(lastWidth * lastHeight * 4);
-      gl.readPixels(0, 0, lastWidth, lastHeight, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-      const frame = new Uint8Array(lastWidth * lastHeight * 3);
+      const rgbaSize = lastWidth * lastHeight * 4;
+      const frameSize = lastWidth * lastHeight * 3;
+      if (!readbackRgba || readbackRgba.length !== rgbaSize) readbackRgba = new Uint8Array(rgbaSize);
+      if (!readbackFrames[0] || readbackFrames[0].length !== frameSize) {
+        readbackFrames = [new Uint8Array(frameSize), new Uint8Array(frameSize)];
+        readbackFrameIndex = 0;
+      }
+      gl.readPixels(0, 0, lastWidth, lastHeight, gl.RGBA, gl.UNSIGNED_BYTE, readbackRgba);
+      const frame = readbackFrames[readbackFrameIndex];
+      readbackFrameIndex = 1 - readbackFrameIndex;
       for (let y = 0; y < lastHeight; y += 1) {
         const sourceRow = lastHeight - 1 - y;
         for (let x = 0; x < lastWidth; x += 1) {
           const source = (sourceRow * lastWidth + x) * 4;
           const target = (y * lastWidth + x) * 3;
-          frame[target] = rgba[source];
-          frame[target + 1] = rgba[source + 1];
-          frame[target + 2] = rgba[source + 2];
+          frame[target] = readbackRgba[source];
+          frame[target + 1] = readbackRgba[source + 1];
+          frame[target + 2] = readbackRgba[source + 2];
         }
       }
       return frame;
@@ -671,6 +709,17 @@ function createLayerShaderRenderer(documentRef = document) {
       gl.uniform2f(shader.uniforms.u_resolution, width, height);
       gl.uniform1f(shader.uniforms.u_time, options?.time ?? 0);
       gl.uniform1f(shader.uniforms.u_beat, options?.beat ?? 0);
+      const audio = options?.audio ?? getAudioReactiveState();
+      gl.uniform4f(shader.uniforms.u_audioBands, audio.enabled ? audio.bass : 0,
+        audio.enabled ? audio.mid : 0, audio.enabled ? audio.treble : 0, audio.enabled ? audio.energy : 0);
+      gl.uniform4f(shader.uniforms.u_audioEvents, audio.enabled ? audio.beatPulse : 0,
+        audio.enabled ? audio.onset : 0, audio.enabled ? audio.bpm / 240 : 0, audio.enabled ? audio.confidence : 0);
+      gl.uniform4f(shader.uniforms.u_audioRhythm, audio.enabled ? audio.beatPhase : 0,
+        audio.enabled ? audio.barPhase : 0, audio.enabled ? audio.impact : 0, audio.enabled ? audio.air : 0);
+      gl.uniform4f(shader.uniforms.u_audioInstruments, audio.enabled ? audio.kick : 0,
+        audio.enabled ? audio.snare : 0, audio.enabled ? audio.hihat : 0, audio.enabled ? audio.drop : 0);
+      gl.uniform4f(shader.uniforms.u_audioStructure, audio.enabled ? audio.groove : 0,
+        audio.enabled ? audio.downbeat : 0, audio.enabled ? audio.brightness : 0, audio.enabled ? audio.spectralFlux : 0);
       gl.uniform4fv(shader.uniforms.u_params, options?.params ?? DEFAULT_PARAMS);
       gl.uniform1i(shader.uniforms.u_palette, paletteId(options?.paletteFile));
       gl.uniform1i(shader.uniforms.u_manualEnabled, options?.manualPalette?.enabled ? 1 : 0);
@@ -710,6 +759,11 @@ function layerShaderForGpu(gl, cache, gpu) {
     uniform vec2 u_resolution;
     uniform float u_time;
     uniform float u_beat;
+    uniform vec4 u_audioBands;
+    uniform vec4 u_audioEvents;
+    uniform vec4 u_audioRhythm;
+    uniform vec4 u_audioInstruments;
+    uniform vec4 u_audioStructure;
     uniform vec4 u_params;
     uniform int u_palette;
     uniform int u_manualEnabled;
@@ -739,6 +793,11 @@ function layerShaderForGpu(gl, cache, gpu) {
         u_resolution: gl.getUniformLocation(program, "u_resolution"),
         u_time: gl.getUniformLocation(program, "u_time"),
         u_beat: gl.getUniformLocation(program, "u_beat"),
+        u_audioBands: gl.getUniformLocation(program, "u_audioBands"),
+        u_audioEvents: gl.getUniformLocation(program, "u_audioEvents"),
+        u_audioRhythm: gl.getUniformLocation(program, "u_audioRhythm"),
+        u_audioInstruments: gl.getUniformLocation(program, "u_audioInstruments"),
+        u_audioStructure: gl.getUniformLocation(program, "u_audioStructure"),
         u_params: gl.getUniformLocation(program, "u_params"),
         u_palette: gl.getUniformLocation(program, "u_palette"),
         u_manualEnabled: gl.getUniformLocation(program, "u_manualEnabled"),
@@ -807,6 +866,8 @@ export function gpuSceneBankId(gpu) {
 
 function shaderForScene(gl, cache, scene, compileIfMissing = true) {
   const key = sceneShaderKey(scene);
+  const parallel = parallelSceneCompilers.get(gl);
+  const pollPending = parallel?.has(key) === true;
   return getCachedShader(gl, `scene:${key}`, () => {
     const vertexSource = `
     attribute vec2 a_position;
@@ -819,8 +880,10 @@ function shaderForScene(gl, cache, scene, compileIfMissing = true) {
     }
   `;
 
-    const fragmentSource = buildSceneFragmentSource(scene);
-    const program = createProgram(gl, vertexSource, fragmentSource);
+    const program = parallel
+      ? parallel.get(key, () => [vertexSource, buildSceneFragmentSource(scene)])
+      : createProgram(gl, vertexSource, buildSceneFragmentSource(scene));
+    if (program === SHADER_PENDING) return SHADER_PENDING;
     if (!program) return null;
 
     return {
@@ -831,17 +894,17 @@ function shaderForScene(gl, cache, scene, compileIfMissing = true) {
       },
       uniforms: collectSceneUniforms(gl, program)
     };
-  }, { compileIfMissing, localCache: cache });
+  }, { compileIfMissing: compileIfMissing || pollPending, localCache: cache });
 }
 
+const cachedSceneBankKey = createSceneBankKeyCache();
 function sceneShaderKey(scene) {
-  const banks = [
+  return cachedSceneBankKey(
     sceneAnimBank(scene?.layers?.[0]?.gpu),
     sceneAnimBank(scene?.layers?.[1]?.gpu),
     sceneAnimBank(scene?.layers?.[0]?.transition?.gpu),
     sceneAnimBank(scene?.layers?.[1]?.transition?.gpu)
-  ].filter((bank) => bank >= 0);
-  return "scene-bank|" + Array.from(new Set(banks)).sort((a, b) => a - b).join(",");
+  );
 }
 
 function buildSceneGpuLibrary(scene) {
@@ -886,6 +949,11 @@ function buildSceneFragmentSource(scene) {
     uniform vec2 u_matrix;
     uniform float u_time;
     uniform float u_beat;
+    uniform vec4 u_audioBands;
+    uniform vec4 u_audioEvents;
+    uniform vec4 u_audioRhythm;
+    uniform vec4 u_audioInstruments;
+    uniform vec4 u_audioStructure;
     uniform float u_cross;
     uniform float u_master;
     uniform float u_gamma;
@@ -955,35 +1023,42 @@ function buildSceneFragmentSource(scene) {
 
     void main() {
       vec2 cell = floor(v_uv * max(vec2(1.0), u_matrix - 1.0) + 0.5);
-      vec2 uv1 = layerUv(v_uv, u_l1Mirror, u_l1Flip);
-      vec2 uv2 = layerUv(v_uv, u_l2Mirror, u_l2Flip);
-      vec2 uv1Prev = layerUv(v_uv, u_l1PrevMirror, u_l1PrevFlip);
-      vec2 uv2Prev = layerUv(v_uv, u_l2PrevMirror, u_l2PrevFlip);
-
-      float l1Value = clamp(evalGpuAnim(u_l1AnimId, uv1, u_l1Time, u_l1Params), 0.0, 1.0);
-      float l2Value = clamp(evalGpuAnim(u_l2AnimId, uv2, u_l2Time, u_l2Params), 0.0, 1.0);
-      float l1PrevValue = clamp(evalGpuAnim(u_l1PrevAnimId, uv1Prev, u_l1PrevTime, u_l1PrevParams), 0.0, 1.0);
-      float l2PrevValue = clamp(evalGpuAnim(u_l2PrevAnimId, uv2Prev, u_l2PrevTime, u_l2PrevParams), 0.0, 1.0);
       float l1Mix = u_l1Visibility * u_l1Mix * u_l1Master;
       float l2Mix = u_l2Visibility * u_l2Mix * u_l2Master;
 
-      vec3 l1Raw = mix(
-        resolvePaletteColor(u_l1PrevPalette, u_l1PrevManualEnabled, u_l1PrevManualCount, u_l1PrevManualColors, l1PrevValue),
-        resolvePaletteColor(u_l1Palette, u_l1ManualEnabled, u_l1ManualCount, u_l1ManualColors, l1Value),
-        u_l1Transition
-      );
-      vec3 l2Raw = mix(
-        resolvePaletteColor(u_l2PrevPalette, u_l2PrevManualEnabled, u_l2PrevManualCount, u_l2PrevManualColors, l2PrevValue),
-        resolvePaletteColor(u_l2Palette, u_l2ManualEnabled, u_l2ManualCount, u_l2ManualColors, l2Value),
-        u_l2Transition
-      );
+      vec3 l1Raw = vec3(0.0);
+      vec3 l2Raw = vec3(0.0);
+      // Skip procedural animation and palette work for zero-weight layers.
+      // FX stay outside: inversion can produce light even from black input.
+      if (l1Mix != 0.0) {
+        vec2 uv1 = layerUv(v_uv, u_l1Mirror, u_l1Flip);
+        float l1Value = clamp(evalGpuAnim(u_l1AnimId, uv1, u_l1Time, u_l1Params), 0.0, 1.0);
+        l1Raw = resolvePaletteColor(u_l1Palette, u_l1ManualEnabled, u_l1ManualCount, u_l1ManualColors, l1Value);
+        // Uniform branches are shared by all fragments: steady scenes need
+        // neither previous-animation evaluation nor previous-palette lookup.
+        if (u_l1Transition < 1.0) {
+          vec2 uv1Prev = layerUv(v_uv, u_l1PrevMirror, u_l1PrevFlip);
+          float l1PrevValue = clamp(evalGpuAnim(u_l1PrevAnimId, uv1Prev, u_l1PrevTime, u_l1PrevParams), 0.0, 1.0);
+          l1Raw = mix(resolvePaletteColor(u_l1PrevPalette, u_l1PrevManualEnabled, u_l1PrevManualCount, u_l1PrevManualColors, l1PrevValue), l1Raw, u_l1Transition);
+        }
+      }
+      if (l2Mix != 0.0) {
+        vec2 uv2 = layerUv(v_uv, u_l2Mirror, u_l2Flip);
+        float l2Value = clamp(evalGpuAnim(u_l2AnimId, uv2, u_l2Time, u_l2Params), 0.0, 1.0);
+        l2Raw = resolvePaletteColor(u_l2Palette, u_l2ManualEnabled, u_l2ManualCount, u_l2ManualColors, l2Value);
+        if (u_l2Transition < 1.0) {
+          vec2 uv2Prev = layerUv(v_uv, u_l2PrevMirror, u_l2PrevFlip);
+          float l2PrevValue = clamp(evalGpuAnim(u_l2PrevAnimId, uv2Prev, u_l2PrevTime, u_l2PrevParams), 0.0, 1.0);
+          l2Raw = mix(resolvePaletteColor(u_l2PrevPalette, u_l2PrevManualEnabled, u_l2PrevManualCount, u_l2PrevManualColors, l2PrevValue), l2Raw, u_l2Transition);
+        }
+      }
       vec3 l1Color = applyFx(l1Raw * l1Mix, u_fx1Mode, u_fx1Amount, u_fx1Rate, cell, 0.0);
       vec3 l2Color = applyFx(l2Raw * l2Mix, u_fx2Mode, u_fx2Amount, u_fx2Rate, cell, 1.0);
-      vec3 blended = mix(
-        u_previousBlendMode == 0 ? saturatingAdd(l1Color, l2Color) : blendColors(l1Color, l2Color, u_previousBlendMode),
-        u_blendMode == 0 ? saturatingAdd(l1Color, l2Color) : blendColors(l1Color, l2Color, u_blendMode),
-        u_blendTransition
-      );
+      vec3 blended = u_blendMode == 0 ? saturatingAdd(l1Color, l2Color) : blendColors(l1Color, l2Color, u_blendMode);
+      if (u_blendTransition < 1.0 && u_previousBlendMode != u_blendMode) {
+        vec3 previous = u_previousBlendMode == 0 ? saturatingAdd(l1Color, l2Color) : blendColors(l1Color, l2Color, u_previousBlendMode);
+        blended = mix(previous, blended, u_blendTransition);
+      }
       vec3 color = applyFx(blended, u_fxMasterMode, u_fxMasterAmount, u_fxMasterRate, cell, 2.0);
       color = pow(clamp(color * u_master * u_brightnessLimit, 0.0, 1.0), vec3(u_gamma));
       gl_FragColor = vec4(color, 1.0);
@@ -995,6 +1070,29 @@ function shaderHelpers() {
   return `
     const float PI = 3.141592653589793;
     const float TAU = 6.283185307179586;
+
+    // Audio Analysis bridge. Built-in shaders can use these helpers directly;
+    // values are normalized to 0..1 except bpm, which is normalized to 0..240.
+    float audioBass() { return u_audioBands.x; }
+    float audioMid() { return u_audioBands.y; }
+    float audioTreble() { return u_audioBands.z; }
+    float audioEnergy() { return u_audioBands.w; }
+    float audioBeat() { return u_audioEvents.x; }
+    float audioOnset() { return u_audioEvents.y; }
+    float audioBpm() { return u_audioEvents.z * 240.0; }
+    float audioConfidence() { return u_audioEvents.w; }
+    float audioBeatPhase() { return u_audioRhythm.x; }
+    float audioBarPhase() { return u_audioRhythm.y; }
+    float audioImpact() { return u_audioRhythm.z; }
+    float audioAir() { return u_audioRhythm.w; }
+    float audioKick() { return u_audioInstruments.x; }
+    float audioSnare() { return u_audioInstruments.y; }
+    float audioHihat() { return u_audioInstruments.z; }
+    float audioDrop() { return u_audioInstruments.w; }
+    float audioGroove() { return u_audioStructure.x; }
+    float audioDownbeat() { return u_audioStructure.y; }
+    float audioBrightness() { return u_audioStructure.z; }
+    float audioFlux() { return u_audioStructure.w; }
 
     vec2 layerUv(vec2 uv, vec2 mirror, float flip) {
       vec2 nextUv = uv;
@@ -1172,7 +1270,7 @@ function shaderHelpers() {
 
 function collectSceneUniforms(gl, program) {
   const names = [
-    "u_matrix", "u_time", "u_beat", "u_cross", "u_master", "u_gamma", "u_brightnessLimit", "u_blendMode",
+    "u_matrix", "u_time", "u_beat", "u_audioBands", "u_audioEvents", "u_audioRhythm", "u_audioInstruments", "u_audioStructure", "u_cross", "u_master", "u_gamma", "u_brightnessLimit", "u_blendMode",
     "u_previousBlendMode", "u_blendTransition",
     "u_l1Params", "u_l2Params", "u_l1Time", "u_l2Time", "u_l1Master", "u_l2Master", "u_l1Visibility", "u_l2Visibility",
     "u_l1Mix", "u_l2Mix", "u_l1Palette", "u_l2Palette", "u_l1Mirror", "u_l2Mirror", "u_l1Flip", "u_l2Flip", "u_fx1Mode", "u_fx2Mode", "u_fxMasterMode",
@@ -1195,6 +1293,42 @@ function setUniforms(gl, uniforms, scene) {
   gl.uniform2f(uniforms.u_matrix, scene.width, scene.height);
   gl.uniform1f(uniforms.u_time, scene.time);
   gl.uniform1f(uniforms.u_beat, scene.beat);
+  const audio = scene.audio?.enabled ? scene.audio : {};
+  gl.uniform4f(
+    uniforms.u_audioBands,
+    Number(audio.bass) || 0,
+    Number(audio.mid) || 0,
+    Number(audio.treble) || 0,
+    Number(audio.energy) || 0
+  );
+  gl.uniform4f(
+    uniforms.u_audioEvents,
+    Number(audio.beatPulse) || 0,
+    Number(audio.onset) || 0,
+    Math.max(0, Math.min(1, (Number(audio.bpm) || 0) / 240)),
+    Number(audio.confidence) || 0
+  );
+  gl.uniform4f(
+    uniforms.u_audioRhythm,
+    Number(audio.beatPhase) || 0,
+    Number(audio.barPhase) || 0,
+    Number(audio.impact) || 0,
+    Number(audio.air) || 0
+  );
+  gl.uniform4f(
+    uniforms.u_audioInstruments,
+    Number(audio.kick) || 0,
+    Number(audio.snare) || 0,
+    Number(audio.hihat) || 0,
+    Number(audio.drop) || 0
+  );
+  gl.uniform4f(
+    uniforms.u_audioStructure,
+    Number(audio.groove) || 0,
+    Number(audio.downbeat) || 0,
+    Number(audio.brightness) || 0,
+    Number(audio.spectralFlux) || 0
+  );
   gl.uniform1f(uniforms.u_cross, scene.cross);
   gl.uniform1f(uniforms.u_master, scene.master);
   gl.uniform1f(uniforms.u_gamma, scene.gamma);

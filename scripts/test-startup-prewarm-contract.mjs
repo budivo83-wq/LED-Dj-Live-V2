@@ -4,6 +4,8 @@ import { runStartupWarmupFlow } from "../public/runtime/startup_warmup.js";
 
 const read = (file) => fs.readFileSync(file, "utf8");
 const startup = read("public/runtime/startup_warmup.js");
+const preloadManager = read("public/runtime/shader_preload_manager.js");
+const startupFlow = read("public/runtime/app_startup_flow.js");
 const queue = read("public/runtime/gpu_warmup_queue.js");
 const app = read("public/app.js");
 
@@ -16,6 +18,11 @@ assert.doesNotMatch(startup, /startupThumbPreload === true && !skipStartupLoadin
 assert.match(queue, /isTransitionActive = \(\) => false/);
 assert.match(queue, /if \(gpuWarmupQueue\.length && isTransitionActive\(\)\)/);
 assert.match(queue, /setTimeout\(processGpuWarmupQueue, 180\)/);
+assert.match(fs.readFileSync("public/runtime/app_runtime_constants.js", "utf8"), /GPU_PREWARM_DEFAULT_YIELD_MS = 16/);
+assert.match(preloadManager, /yieldMs: 16/);
+assert.match(preloadManager, /maxPairCount: 8/);
+assert.match(startupFlow, /Never synchronously compile WebGL on the headless loading path/);
+assert.match(preloadManager, /Compiling preview shaders \$\{done\}\/\$\{total\}/);
 assert.match(app, /isTransitionActive: \(\) => Object\.values\(transitions\)\.some\(\(entry\) =>/);
 
 async function runWarmup({ outputActive, shellViewOnly, strictStartupPrewarm = false }) {

@@ -55,22 +55,12 @@ export function createAppStartupFlow({
   }
 
   async function preloadHeadlessWebglStartup() {
-    startupStep(82, "Loading shader modules");
-    await loadHeadlessShaderModulesRef();
-    startupStep(88, "Compiling WebGL banks");
-    await prewarmAllGpuCombos((done, total) => {
-      const ratio = total ? done / total : 1;
-      startupStep(88 + ratio * 4, `Compiling WebGL banks ${done}/${total}`);
-    }, {
-      // The headless runner must become available quickly. Compiling the full
-      // bank matrix here blocks the runner/loading overlay on synchronous
-      // WebGL driver work (visible as long stalls around 24/41). The active
-      // scene is enough for the first frame; the remaining speculative banks
-      // are scheduled after READY by scheduleFullGpuPrewarm().
-      maxPairCount: 1,
-      chunkSize: 1,
-      yieldMs: 8
-    });
+    // Never synchronously compile WebGL on the headless loading path. Driver
+    // compilation can block the browser process for seconds and prevents the
+    // runner from reaching READY at all. The selected modules are already
+    // loaded by startup_sequence; the normal render path can use CPU output
+    // immediately and GPU warmup, when enabled, is scheduled after READY.
+    startupStep(88, "Starting output runtime");
   }
 
   async function loadHeadlessShaderModules() {

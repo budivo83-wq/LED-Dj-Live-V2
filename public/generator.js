@@ -1,6 +1,8 @@
 ﻿import { applyFullscreenPreference, syncFullscreenButtonLabel, toggleFullscreen } from './fullscreen.js';
 import { renderGeneratorFrame, paintGeneratorFrameToCanvas, normalizeGeneratorPatch, GENERATOR_DEFAULT_PATCH } from './runtime/generator_engine.js';
 import { isAudioBridgeFresh } from './runtime/audio_bridge_status.js';
+import { applyAudioModulations } from './runtime/audio_modulation_engine.js';
+import { getAudioAnimationProfile } from './runtime/audio_animation_profiles.js';
 import {
   createDefaultGeneratorGraph,
   graphToModuleFlags,
@@ -169,6 +171,8 @@ import {
 const STEP_VERSION = 'STEP38V_GENERATOR_BEAT_INTELLIGENCE';
 const $ = (id) => document.getElementById(id);
 let audioAnalysisBridgeState = { enabled: false, values: {}, at: 0 };
+let generatorAudioModulations = getAudioAnimationProfile('shader_bass_pressure');
+window.addEventListener('leddj-generator-audio-modulation-change', event => { generatorAudioModulations = event.detail || generatorAudioModulations; });
 const generatorPreviewWindowChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-generator-preview-v1') : null;
 let previewWindowOpen = false;
 let lastPreviewWindowFrameAt = 0;
@@ -224,11 +228,26 @@ function applyAudioAnalysisPreview(livePatch, now) {
   const values = audioAnalysisBridgeState.values || {};
   const mapped = { ...livePatch };
   const safe = (name, fallback = 0) => Math.max(0, Math.min(1, Number(values[name] ?? fallback) || 0));
-  if (values['Generator energy'] != null) mapped.energy = safe('Generator energy', mapped.energy);
-  if (values['Layer motion'] != null) mapped.speed = safe('Layer motion', mapped.speed);
-  if (values['Palette brightness'] != null) mapped.brightness = safe('Palette brightness', mapped.brightness);
-  const pulse = Math.max(safe('Beat pulse'), safe('Flash intensity'), safe('Master intensity'));
-  if (pulse > 0) mapped.intensity = Math.max(0, Math.min(1, Number(mapped.intensity || 0) * 0.72 + pulse * 0.28));
+  const audio = { ...values,
+    energy: safe('energy', safe('Generator energy')),
+    motion: safe('motion', safe('Layer motion')),
+    brightness: safe('brightness', safe('Palette brightness')),
+    beatPulse: safe('beatPulse', safe('Beat pulse')),
+    onset: safe('onset', safe('Flash intensity')),
+    impact: safe('impact', safe('Impact')),
+    drop: safe('drop', safe('Scene transition')),
+    groove: safe('groove', safe('motion', safe('Layer motion')))
+  };
+  const result = applyAudioModulations(
+    [mapped.energy, mapped.speed, mapped.brightness, mapped.intensity],
+    audio,
+    generatorAudioModulations
+  );
+  mapped.energy = result.params[0];
+  mapped.speed = result.params[1];
+  mapped.brightness = result.params[2];
+  mapped.intensity = result.params[3];
+  try { window.leddjGeneratorAudioTrace = result.trace; } catch {}
   return mapped;
 }
 const canvas = $('generatorCanvas');

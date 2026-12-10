@@ -133,6 +133,17 @@ export function renderByName(name, x, y, t, p) {
       return shaderProcedural("shader_luminous_counterpoint", x, y, t, scale, speed, shape, intensity);
     case "shader_dream_sequence":
       return shaderProcedural("shader_dream_sequence", x, y, t, scale, speed, shape, intensity);
+    case "shader_neon_tidal_field":
+    case "shader_rhythm_ribbons":
+    case "shader_beat_fractal":
+    case "shader_bass_lattice":
+    case "shader_spectral_orbit":
+    case "shader_kick_comet":
+    case "shader_air_shards":
+    case "shader_drop_mandala":
+    case "shader_phase_tunnel":
+    case "shader_groove_wormhole":
+      return shaderProcedural(slug(name), x, y, t, scale, speed, shape, intensity);
     case "shader_harmonic_radar": {
       const dx = x - 0.5;
       const dy = y - 0.5;
@@ -284,6 +295,16 @@ function paramsFor(name) {
     ,shader_chord_rain: ["Scale", "Speed", "Notes", "Release"]
     ,shader_glitch_sync: ["Scale", "Speed", "Cut", "Jitter"]
     ,shader_melodic_prism: ["Scale", "Speed", "Prisms", "Glow"]
+    ,shader_neon_tidal_field: ["Scale", "Speed", "Tide", "Glow"]
+    ,shader_rhythm_ribbons: ["Scale", "Speed", "Ribbons", "Pulse"]
+    ,shader_beat_fractal: ["Scale", "Speed", "Fold", "Impact"]
+    ,shader_bass_lattice: ["Scale", "Speed", "Cells", "Pressure"]
+    ,shader_spectral_orbit: ["Scale", "Speed", "Orbits", "Air"]
+    ,shader_kick_comet: ["Scale", "Speed", "Trails", "Punch"]
+    ,shader_air_shards: ["Scale", "Speed", "Shards", "Spark"]
+    ,shader_drop_mandala: ["Scale", "Speed", "Spokes", "Drop"]
+    ,shader_phase_tunnel: ["Scale", "Speed", "Depth", "Phase"]
+    ,shader_groove_wormhole: ["Scale", "Speed", "Warp", "Groove"]
   }[slug(name)] || PARAMS;
 }
 
@@ -293,12 +314,12 @@ const GPU_ANIMS = {
     code: `
       float gpuShaderNebula(vec2 uv, float t, vec4 p) {
         vec2 q = (uv - 0.5) * (1.2 + p.x * 4.6);
-        float spd = 0.07 + p.y * 0.85;
+         float spd = 0.07 + p.y * 0.85 + audioGroove() * 0.35;
         vec2 flow = vec2(
           fbm(q * 1.6 + vec2(t * spd, -t * spd * 0.65)),
           fbm(q * 1.85 + vec2(-t * spd * 0.52, t * spd))
         ) - 0.5;
-        q += flow * (0.28 + p.z * 2.1);
+         q += flow * (0.28 + p.z * 2.1 + audioBass() * 0.42);
 
         float cloudA = fbm(q * 2.05 + t * spd);
         float cloudB = fbm(q * 3.4 - t * spd * 0.42);
@@ -307,7 +328,7 @@ const GPU_ANIMS = {
         float starField = hash21(uv * (220.0 + p.x * 520.0) + vec2(t * 0.11, -t * 0.07));
         float stars = smoothstep(0.996 - p.w * 0.015, 1.0, starField);
 
-        float core = exp(-dot(q, q) * (2.0 - p.w * 1.05));
+         float core = exp(-dot(q, q) * (2.0 - p.w * 1.05)) * (0.8 + audioEnergy() * 0.35);
         float nebula = pow(max(cloud, 0.0), 1.28 - p.w * 0.5);
         return clamp(nebula + stars * 0.26 + core * 0.33, 0.0, 1.0);
       }
@@ -321,9 +342,9 @@ const GPU_ANIMS = {
         q.x *= 3.0;
         float r = length(q) + 0.001;
         float a = atan(q.y, q.x);
-        float spd = 0.25 + p.y * 2.5;
-        float twist = 1.0 + p.z * 9.0;
-        float depth = 3.0 + p.w * 16.0;
+         float spd = 0.25 + p.y * 2.5 + audioGroove() * 0.7;
+         float twist = 1.0 + p.z * 9.0 + audioMid() * 2.0;
+         float depth = 3.0 + p.w * 16.0 + audioBass() * 4.0;
         float v = 0.0;
         for (int i = 0; i < 5; i++) {
           float fi = float(i);
@@ -332,7 +353,7 @@ const GPU_ANIMS = {
           a += sin(r * twist + t * spd * 0.3) * 0.35;
           r *= 1.22;
         }
-        return clamp(pow(v * 0.32, 1.2), 0.0, 1.0);
+         return clamp(pow(v * 0.32, 1.2) * (0.85 + audioImpact() * 0.35), 0.0, 1.0);
       }
     `
   },
@@ -342,11 +363,11 @@ const GPU_ANIMS = {
       float gpuShaderLiquidChrome(vec2 uv, float t, vec4 p) {
         vec2 q = uv * (2.0 + p.x * 8.0);
         float spd = 0.15 + p.y * 1.4;
-        float flow = p.z * 2.5 + 0.2;
+         float flow = p.z * 2.5 + 0.2 + audioMid() * 1.2;
         float n = fbm(q + vec2(t * spd, -t * spd * 0.7));
         n += fbm(q * 1.7 + vec2(-t * spd * 0.4, t * spd * 0.8)) * 0.55;
         float ridges = abs(sin((q.x + n * flow) * 2.7 + cos(q.y * 2.1 - t * spd)));
-        float shine = smoothstep(0.72 - p.w * 0.25, 1.0, ridges);
+         float shine = smoothstep(0.72 - p.w * 0.25 - audioTreble() * 0.12, 1.0, ridges);
         return clamp(n * 0.55 + shine * 0.75, 0.0, 1.0);
       }
     `
@@ -356,7 +377,7 @@ const GPU_ANIMS = {
     code: `
       float gpuShaderLaserCells(vec2 uv, float t, vec4 p) {
         vec2 q = uv * (4.0 + p.x * 24.0);
-        float spd = 0.3 + p.y * 4.0;
+         float spd = 0.3 + p.y * 4.0 + audioKick() * 1.4;
         q += vec2(sin(t * spd), cos(t * spd * 0.7)) * 0.45;
         vec2 id = floor(q);
         vec2 f = fract(q) - 0.5;
@@ -371,7 +392,7 @@ const GPU_ANIMS = {
         }
         float edge = smoothstep(0.16 + p.w * 0.24, 0.0, abs(best - 0.22));
         float core = smoothstep(0.18, 0.0, best);
-        return clamp(edge + core * 0.8, 0.0, 1.0);
+         return clamp(edge * (0.85 + audioHihat() * 0.35) + core * (0.8 + audioImpact() * 0.3), 0.0, 1.0);
       }
     `
   },
@@ -380,7 +401,7 @@ const GPU_ANIMS = {
     code: `
       float gpuShaderAuroraField(vec2 uv, float t, vec4 p) {
         vec2 q = uv;
-        float spd = 0.08 + p.y * 0.8;
+         float spd = 0.08 + p.y * 0.8 + audioGroove() * 0.22;
         float folds = 2.0 + p.z * 9.0;
         float curtain = 0.0;
         for (int i = 0; i < 5; i++) {
@@ -390,8 +411,8 @@ const GPU_ANIMS = {
           curtain += smoothstep(0.55, 1.0, band) / (1.0 + fi * 0.6);
           q.x = abs(q.x * folds - floor(q.x * folds) - 0.5);
         }
-        float shimmer = fbm(vec2(uv.x * 8.0, uv.y * 3.0) + t * spd);
-        return clamp(curtain * (0.55 + shimmer * 0.7), 0.0, 1.0);
+         float shimmer = fbm(vec2(uv.x * 8.0, uv.y * 3.0) + t * spd);
+         return clamp(curtain * (0.55 + shimmer * (0.7 + audioTreble() * 0.45)) * (0.9 + audioEnergy() * 0.25), 0.0, 1.0);
       }
     `
   }
@@ -666,9 +687,9 @@ const GPU_ANIMS = {
     code: `
       float gpuShaderPulseRings(vec2 uv, float t, vec4 p) {
         float r = length(uv - 0.5);
-        float pulse = fract(t * (0.18 + p.y * 1.8));
+        float pulse = fract(t * (0.18 + p.y * 1.8) + audioBeatPhase() * 0.35);
         float ring = exp(-abs(fract(r * (6.0 + p.x * 30.0) - pulse) - 0.5) * (18.0 + p.w * 38.0));
-        return clamp(ring * (0.5 + p.z * 0.8), 0.0, 1.0);
+        return clamp(ring * (0.5 + p.z * 0.8 + audioImpact() * 0.28), 0.0, 1.0);
       }
     `
   },
@@ -705,9 +726,10 @@ const GPU_ANIMS = {
         vec2 q = uv - 0.5;
         float r = length(q);
         float a = atan(q.y, q.x);
-        float spikes = pow(max(0.0, sin(a * (6.0 + p.z * 30.0) + t * (0.2 + p.y * 2.0))), 2.0 + p.w * 6.0);
-        float bass = 0.5 + 0.5 * sin(t * (1.0 + p.y * 8.0));
-        return clamp(spikes * smoothstep(0.72, 0.05, r) * (0.35 + bass * 0.85), 0.0, 1.0);
+        float spikes = pow(max(0.0, sin(a * (6.0 + p.z * 30.0) + t * (0.2 + p.y * 2.0) + audioBarPhase() * 2.0)), 2.0 + p.w * 6.0);
+        float bass = max(0.5 + 0.5 * sin(t * (1.0 + p.y * 8.0)), audioBass());
+        float beatPunch = 1.0 + max(audioBeat(), audioImpact()) * 0.65 + audioAir() * 0.18;
+        return clamp(spikes * smoothstep(0.72, 0.05, r) * (0.35 + bass * 0.85) * beatPunch, 0.0, 1.0);
       }
     `
   },
@@ -1293,8 +1315,8 @@ Object.assign(GPU_ANIMS, {
         float ring = sin(r * (8.0 + harmonic * (6.0 + p.x * 20.0)) - phase);
         v += exp(-abs(ring) * (4.0 + p.w * 14.0)) / (1.0 + fi * 0.7);
       }
-      float sub = pow(max(0.0, sin(t * (0.8 + p.y * 2.7))), 3.0 + p.w * 5.0);
-      return clamp(v * 0.11 + sub * exp(-r * (2.0 + p.w * 5.0)), 0.0, 1.0);
+      float sub = pow(max(0.0, sin(t * (0.8 + p.y * 2.7) + audioBeatPhase() * 1.4)), 3.0 + p.w * 5.0);
+      return clamp(v * 0.11 + sub * exp(-r * (2.0 + p.w * 5.0)) * (1.0 + audioBass() * 0.55 + audioImpact() * 0.3), 0.0, 1.0);
     }
   `},
   shader_melodic_smoke: { functionName: "gpuShaderMelodicSmoke", code: `
@@ -1405,7 +1427,7 @@ Object.assign(GPU_ANIMS, {
     float gpuShaderHarmonicRadar(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float a = atan(q.y, q.x); float r = length(q); float sweep = sin(a * (3.0 + p.x * 8.0) - t * (.2 + p.y * 2.0)); float ring = sin(r * (18.0 + p.z * 50.0) - t * 2.0); return clamp(.35 + sweep * .25 + ring * .2 + exp(-abs(sweep - ring) * (3.0 + p.w * 9.0)) * .5, 0.0, 1.0); }
   `},
   shader_kick_mandala: { functionName: "gpuShaderKickMandala", code: `
-    float gpuShaderKickMandala(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q); float a = atan(q.y, q.x); float kick = pow(max(0.0, sin(t * (1.0 + p.y * 5.0))), 5.0 + p.w * 8.0); float spokes = abs(sin(a * (4.0 + p.z * 18.0) + t * 1.2)); return clamp(exp(-r * (3.0 + kick * 12.0)) * (.35 + kick) + spokes * .2, 0.0, 1.0); }
+    float gpuShaderKickMandala(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q); float a = atan(q.y, q.x); float kick = max(pow(max(0.0, sin(t * (1.0 + p.y * 5.0) + audioBeatPhase() * 2.0)), 5.0 + p.w * 8.0), audioKick()); float spokes = abs(sin(a * (4.0 + p.z * 18.0) + t * 1.2 + audioBarPhase() * 3.0)); return clamp(exp(-r * (3.0 + kick * 12.0)) * (.35 + kick + audioImpact() * .28) + spokes * (.2 + audioSnare() * .16), 0.0, 1.0); }
   `},
   shader_resonant_mesh: { functionName: "gpuShaderResonantMesh", code: `
     float gpuShaderResonantMesh(vec2 uv, float t, vec4 p) { vec2 q = uv * (4.0 + p.x * 12.0); float a = sin(q.x + sin(q.y * (2.0 + p.z * 5.0) + t * (0.2 + p.y))); float b = cos(q.y + cos(q.x * 1.7 - t * (0.25 + p.y * .8))); float resonance = .5 + .5 * sin((a + b) * (4.0 + p.w * 12.0) + t); return clamp(resonance * .55 + abs(a * b) * .45, 0.0, 1.0); }
@@ -1436,18 +1458,51 @@ Object.assign(GPU_ANIMS, {
 Object.assign(GPU_ANIMS, {
   bass_pressure: { functionName: "gpuShaderBassPressure", code: `
     float gpuShaderBassPressure(vec2 uv, float t, vec4 p) {
-      vec2 q = uv - .5; float r = length(q); float kick = pow(max(0.0, sin(t * (.8 + p.y * 3.2))), 3.0 + p.z * 6.0); float wave = .5 + .5 * sin(r * (16.0 + p.x * 52.0) - t * (1.0 + p.y * 4.0)); return clamp(wave * (.25 + p.w * .45) + kick * exp(-r * (2.0 + p.w * 7.0)), 0.0, 1.0);
+      vec2 q = uv - .5; float r = length(q); float kick = max(pow(max(0.0, sin(t * (.8 + p.y * 3.2) + audioBeatPhase() * 2.0)), 3.0 + p.z * 6.0), max(audioBeat(), audioKick())); float bass = audioBass(); float wave = .5 + .5 * sin(r * (16.0 + p.x * 52.0) - t * (1.0 + p.y * 4.0) + audioBarPhase()); return clamp(wave * (.25 + p.w * .45 + bass * .18 + audioImpact() * .2) + kick * exp(-r * (2.0 + p.w * 7.0)), 0.0, 1.0);
     }
   `},
   kick_vortex: { functionName: "gpuShaderKickVortex", code: `
     float gpuShaderKickVortex(vec2 uv, float t, vec4 p) {
-      vec2 q = uv - .5; float r = length(q) + .001; float a = atan(q.y, q.x); float kick = pow(max(0.0, sin(t * (1.2 + p.y * 4.0))), 4.0 + p.w * 5.0); float swirl = .5 + .5 * sin(a * (4.0 + p.z * 12.0) + r * (9.0 + p.x * 30.0) - t * (1.0 + kick * 5.0)); return clamp(swirl * (.3 + kick * (.45 + p.w * .5)), 0.0, 1.0);
+      vec2 q = uv - .5; float r = length(q) + .001; float a = atan(q.y, q.x); float kick = max(pow(max(0.0, sin(t * (1.2 + p.y * 4.0) + audioBeatPhase() * 2.0)), 4.0 + p.w * 5.0), audioKick()); float swirl = .5 + .5 * sin(a * (4.0 + p.z * 12.0) + r * (9.0 + p.x * 30.0) - t * (1.0 + kick * 5.0) + audioBarPhase()); return clamp(swirl * (.3 + kick * (.45 + p.w * .5) + audioImpact() * .3), 0.0, 1.0);
     }
   `},
   spectrum_tunnel: { functionName: "gpuShaderSpectrumTunnel", code: `
     float gpuShaderSpectrumTunnel(vec2 uv, float t, vec4 p) {
       vec2 q = uv - .5; float r = length(q) + .002; float a = atan(q.y, q.x); float tunnel = .5 + .5 * sin((.7 + p.x * 3.5) / r + a * (2.0 + p.z * 9.0) + t * (1.0 + p.y * 4.0)); float bands = .5 + .5 * sin((q.x + q.y) * (14.0 + p.w * 55.0) - t * (1.0 + p.y * 3.0)); return clamp(tunnel * .68 + bands * .32, 0.0, 1.0);
     }
+  `}
+});
+
+Object.assign(GPU_ANIMS, {
+  shader_neon_tidal_field: { functionName: "gpuShaderNeonTidalField", code: `
+    float gpuShaderNeonTidalField(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float tide = sin(q.x * (4.0 + p.x * 16.0) + t * (.2 + p.y * 1.8)) * (.08 + p.z * .24); float band = sin((q.y + tide) * (12.0 + p.x * 34.0) - t * 1.7); return clamp(.4 + band * .22 + exp(-abs(q.y - tide) * (4.0 + p.w * 12.0)) * (.28 + audioBass() * .28 + audioImpact() * .22), 0.0, 1.0); }
+  `},
+  shader_rhythm_ribbons: { functionName: "gpuShaderRhythmRibbons", code: `
+    float gpuShaderRhythmRibbons(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float phase = audioBarPhase() * 6.2831; float line = sin(q.x * (5.0 + p.x * 20.0) + t * (.3 + p.y * 2.0) + phase) * (.1 + p.z * .3); float ribbon = exp(-abs(q.y - line) * (18.0 + p.w * 34.0)); return clamp(ribbon * (.45 + audioGroove() * .4 + audioBeatPhase() * .2), 0.0, 1.0); }
+  `},
+  shader_beat_fractal: { functionName: "gpuShaderBeatFractal", code: `
+    float gpuShaderBeatFractal(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q) + .001; float a = atan(q.y, q.x); float fold = sin(a * (5.0 + p.z * 16.0) + r * (14.0 + p.x * 38.0) - t * (.3 + p.y * 2.0)); float impact = max(audioImpact(), audioDownbeat()); return clamp(.45 + fold * (.25 + impact * .25) + exp(-r * (3.0 + p.w * 8.0)) * (.25 + impact * .4), 0.0, 1.0); }
+  `},
+  shader_bass_lattice: { functionName: "gpuShaderBassLattice", code: `
+    float gpuShaderBassLattice(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float a = abs(sin(q.x * (8.0 + p.x * 30.0) + t * (.2 + p.y))); float b = abs(sin(q.y * (7.0 + p.z * 28.0) - t * (.16 + p.y * .8))); return clamp(a * b * (.45 + p.w * .5 + audioBass() * .35 + audioImpact() * .2), 0.0, 1.0); }
+  `},
+  shader_spectral_orbit: { functionName: "gpuShaderSpectralOrbit", code: `
+    float gpuShaderSpectralOrbit(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q); float a = atan(q.y, q.x); float orbit = sin(a * (3.0 + p.z * 10.0) + r * (16.0 + p.x * 40.0) - t * (.2 + p.y * 1.6)); return clamp(.38 + orbit * (.22 + audioAir() * .3) + exp(-abs(r - (.24 + audioBeatPhase() * .1)) * (12.0 + p.w * 20.0)) * .4, 0.0, 1.0); }
+  `},
+  shader_kick_comet: { functionName: "gpuShaderKickComet", code: `
+    float gpuShaderKickComet(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float trail = sin(q.x * (12.0 + p.x * 42.0) - q.y * 8.0 - t * (.5 + p.y * 3.0)); float kick = max(audioKick(), audioImpact()); return clamp(exp(-abs(q.y - sin(q.x * 4.0 + t) * (.08 + p.z * .2)) * (16.0 + p.w * 30.0)) * (.35 + kick * .8) + max(0.0, trail) * .12, 0.0, 1.0); }
+  `},
+  shader_air_shards: { functionName: "gpuShaderAirShards", code: `
+    float gpuShaderAirShards(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float shards = pow(max(0.0, sin((q.x + q.y) * (15.0 + p.z * 45.0) + t * (.5 + p.y * 3.0))), 3.0 + p.w * 8.0); return clamp(shards * (.35 + audioAir() * .8 + audioHihat() * .35), 0.0, 1.0); }
+  `},
+  shader_drop_mandala: { functionName: "gpuShaderDropMandala", code: `
+    float gpuShaderDropMandala(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q); float a = atan(q.y, q.x); float spokes = pow(max(0.0, sin(a * (6.0 + p.z * 20.0) + t * (.3 + p.y * 2.0) + audioBarPhase() * 3.0)), 2.0 + p.w * 6.0); return clamp(spokes * (1.0 - r * .7) * (.4 + audioDrop() * .9) + exp(-r * (4.0 + p.x * 8.0)) * audioImpact() * .5, 0.0, 1.0); }
+  `},
+  shader_phase_tunnel: { functionName: "gpuShaderPhaseTunnel", code: `
+    float gpuShaderPhaseTunnel(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q) + .001; float a = atan(q.y, q.x); float phase = audioBeatPhase() * 6.2831; float tunnel = sin((.7 + p.x * 3.0) / r + a * (3.0 + p.z * 10.0) + t * (.3 + p.y * 2.0) + phase); return clamp(.5 + tunnel * (.3 + audioGroove() * .25) + exp(-r * 4.0) * audioImpact() * .3, 0.0, 1.0); }
+  `},
+  shader_groove_wormhole: { functionName: "gpuShaderGrooveWormhole", code: `
+    float gpuShaderGrooveWormhole(vec2 uv, float t, vec4 p) { vec2 q = uv - .5; float r = length(q) + .001; float a = atan(q.y, q.x); float warp = sin(a * (4.0 + p.z * 12.0) + 1.0 / r - t * (.2 + p.y * 1.5)); float groove = cos(r * (18.0 + p.x * 42.0) + t * .7); return clamp(.45 + warp * (.22 + audioGroove() * .35) + groove * .14 + audioImpact() * exp(-r * 5.0) * .4, 0.0, 1.0); }
   `}
 });
 
@@ -1591,6 +1646,16 @@ function shaderProcedural(name, x, y, t, scale, speed, shape, intensity) {
     case "shader_harmonic_veil": return clamp01(0.45 + 0.35 * Math.sin(y * (7 + scale * 22) + Math.sin(x * 3 + t * spd) * 2));
     case "shader_luminous_counterpoint": return clamp01(Math.max(Math.exp(-Math.abs(y - (0.5 + Math.sin(x * 5 + t * spd) * 0.2)) * 18), Math.exp(-Math.abs(y - (0.5 + Math.cos(x * 4 - t * spd) * 0.18)) * 18)));
     case "shader_dream_sequence": return clamp01(0.5 + 0.2 * Math.sin(dx * 4 + t * spd) + 0.2 * Math.cos(dy * 5 - t * spd * 0.7) + Math.exp(-r * 4) * 0.2);
+    case "shader_neon_tidal_field": return clamp01(0.45 + 0.28 * Math.sin((y + Math.sin(x * 5 + t * spd) * (0.08 + shape * 0.2)) * (10 + scale * 32) - t * spd * 1.8) + Math.exp(-Math.abs(y - 0.5) * (5 + intensity * 12)) * 0.25);
+    case "shader_rhythm_ribbons": return clamp01(0.5 + 0.35 * Math.sin(y * (7 + scale * 24) + Math.sin(x * 6 + t * spd * 1.4) * (1 + shape * 3) - t * spd * 1.7));
+    case "shader_beat_fractal": return clamp01(0.45 + 0.28 * Math.sin(a * (5 + shape * 16) + r * (12 + scale * 36) - t * spd) + Math.exp(-r * (3 + intensity * 7)) * 0.35);
+    case "shader_bass_lattice": return clamp01((Math.abs(Math.sin(dx * (8 + scale * 30) + t * spd)) * Math.abs(Math.sin(dy * (7 + shape * 26) - t * spd * 0.8))) * (0.4 + intensity * 0.6));
+    case "shader_spectral_orbit": return clamp01(0.42 + 0.3 * Math.sin(a * (3 + shape * 10) + r * (15 + scale * 40) - t * spd) + Math.exp(-Math.abs(r - 0.25) * (10 + intensity * 18)) * 0.3);
+    case "shader_kick_comet": return clamp01(Math.exp(-Math.abs(y - (0.5 + Math.sin(t * spd) * 0.22)) * (14 + intensity * 28)) * (0.5 + 0.5 * Math.sin(x * (10 + scale * 40) - t * spd * 2)));
+    case "shader_air_shards": return clamp01(Math.pow(Math.max(0, Math.sin((x + y) * (16 + shape * 45) + t * spd * 2)), 3 + intensity * 8) * (0.45 + 0.55 * Math.abs(Math.sin(a * 6 - t * spd))));
+    case "shader_drop_mandala": return clamp01(Math.pow(Math.max(0, Math.sin(a * (6 + shape * 20) + t * spd)), 2 + intensity * 6) * (1 - r * 0.7) + Math.exp(-r * (4 + intensity * 8)) * 0.3);
+    case "shader_phase_tunnel": return clamp01(0.5 + 0.45 * Math.sin((0.7 + scale * 3) / r + a * (3 + shape * 10) + t * spd));
+    case "shader_groove_wormhole": return clamp01(0.45 + 0.25 * Math.sin(a * (4 + shape * 12) + 1 / r - t * spd) + 0.25 * Math.cos(r * (18 + scale * 45) + t * spd * 0.7));
     default: return shaderNebula(x, y, t, scale, speed, shape, intensity);
   }
 }
