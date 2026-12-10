@@ -22,6 +22,7 @@
     "test:runtime-profile-contract": "node scripts/test-runtime-profile-contract.mjs",
     "test:runtime-profile-matrix": "node scripts/test-runtime-profile-matrix.mjs",
     "test:audio-transport-contract": "node scripts/test-audio-transport-contract.mjs",
+    "test:frame-authority-contract": "node scripts/test-frame-authority-contract.mjs",
     "test:startup-prewarm-contract": "node scripts/test-startup-prewarm-contract.mjs",
     "test:preview-topmost": "node scripts/test-preview-topmost.mjs",
     "test:pixel-preview-browser": "node scripts/test-pixel-preview-edge.mjs",
