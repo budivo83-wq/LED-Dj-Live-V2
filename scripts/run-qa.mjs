@@ -20,7 +20,7 @@ const GROUPS = {
   frame: ['test:frame-contract', 'test:output-pipeline-scheduler'],
   audio: ['test:audio-suite', 'test:audio-performance-contract'],
   startup: ['test:startup-prewarm-contract', 'test:preview-topmost', 'test:quit-contract'],
-  performance: ['test:render-backend-policy', 'test:gpu-hotpath-contract', 'test:cpu-hot-cache-contract', 'test:animation-library-health', 'test:generator-morph-equivalence', 'audit:gpu-readback', 'test:animation-webgl-edge-smoke', 'test:animation-webgl-transition-batch'],
+  performance: ['test:render-backend-policy', 'test:gpu-hotpath-contract', 'test:cpu-hot-cache-contract', 'test:animation-library-health', 'test:generator-morph-equivalence', 'audit:gpu-readback', 'audit:gpu-shader-complexity', 'test:animation-webgl-edge-smoke', 'test:animation-webgl-transition-batch'],
   output: [
     'test:centered-strip',
     'test:preview-fps-contract',
