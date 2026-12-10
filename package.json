@@ -32,6 +32,7 @@
     "test:animation-webgl-edge-smoke": "node scripts/test-animation-webgl-edge.mjs --scene-smoke",
     "test:animation-webgl-batch": "node scripts/test-animation-webgl-batch.mjs",
     "test:animation-webgl-transition-batch": "node scripts/test-animation-webgl-transition-batch.mjs",
+    "test:animation-webgl-transition-matrix": "node scripts/test-animation-webgl-transition-matrix.mjs",
     "test:preview-budget-pressure-contract": "node scripts/test-preview-budget-pressure-contract.mjs",
     "test:cpu-animation-path-contract": "node scripts/test-cpu-animation-path-contract.mjs",
     "test:render-backend-policy": "node scripts/test-render-backend-policy.mjs",
