@@ -67,7 +67,7 @@ const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "text/html"); res.end(page); return;
   }
   if (!/^\/(gpu_renderer|shader_anim_engine)\.js$/.test(url.pathname)
-    && !/^\/runtime\/local_module_manifest\.js$/.test(url.pathname)
+    && !/^\/runtime\/(local_module_manifest|audio_reactive_state|scene_bank_key|parallel_shader_compile)\.js$/.test(url.pathname)
     && !/^\/l1_anims\/[a-z0-9_]+\.js$/.test(url.pathname)) {
     res.statusCode = 404; res.end(); return;
   }

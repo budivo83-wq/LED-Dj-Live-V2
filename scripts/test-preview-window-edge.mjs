@@ -133,6 +133,10 @@ const server = createServer(async (req,res) => {
     res.setHeader('Content-Type','text/javascript');
     res.end(readFileSync(new URL('../public'+moduleName, import.meta.url))); return;
   }
+  if (/^\/runtime\/(audio_reactive_state|scene_bank_key|parallel_shader_compile)\.js$/.test(moduleName)) {
+    res.setHeader('Content-Type','text/javascript');
+    res.end(readFileSync(new URL('../public'+moduleName, import.meta.url))); return;
+  }
   res.setHeader('Content-Type','text/html'); res.end(page);
 });
 server.listen(0,'127.0.0.1');
