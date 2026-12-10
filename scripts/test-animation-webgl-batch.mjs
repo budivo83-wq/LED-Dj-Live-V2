@@ -14,6 +14,7 @@ assert.ok(edge, "Microsoft Edge is required");
 const argValue = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
 const offset = Math.max(0, Number.parseInt(argValue("offset") || process.env.WEBGL_BATCH_OFFSET || "0", 10));
 const limit = Math.max(1, Number.parseInt(argValue("limit") || process.env.WEBGL_BATCH_LIMIT || "10", 10));
+const prewarm = process.argv.includes("--prewarm");
 const files = LOCAL_MODULE_MANIFEST.l1_anims.slice(offset, offset + limit);
 assert.ok(files.length, `No L1 shaders in batch offset=${offset} limit=${limit}`);
 
@@ -32,6 +33,14 @@ try {
     visibility:1, mix:1, paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
   const scene = (gpu, time=.73) => ({enabled:true,width:30,height:10,time,beat:.37,cross:0,master:1,gamma:1,
     brightnessLimit:1,blendMode:'add',layers:[layer(gpu,time),layer(gpu,time)]});
+  let prewarmMs = 0;
+  if (${prewarm}) {
+    const prewarmStart = performance.now();
+    for (const animation of modules) {
+      if (!renderer.warmupShaderScene(scene(animation.gpu))) throw Error('prewarm failed: ' + animation.meta?.name);
+    }
+    prewarmMs = performance.now() - prewarmStart;
+  }
   const energy = pixels => pixels.reduce((sum,value) => sum + value, 0);
   const drawMs = [];
   const readbackMs = [];
@@ -66,7 +75,7 @@ try {
     if (delta < 64) failures.push(files[index] + ':static');
   }
   if (failures.length) throw Error('batch failures: ' + failures.join(','));
-  report = {ok:true,offset:${offset},limit:${limit},count:files.length,files,
+  report = {ok:true,offset:${offset},limit:${limit},count:files.length,prewarm:${prewarm},prewarmMs,files,
     drawMs:{median:percentile(drawMs,.5),p95:percentile(drawMs,.95),max:Math.max(...drawMs)},
     readbackMs:{median:percentile(readbackMs,.5),p95:percentile(readbackMs,.95),max:Math.max(...readbackMs)},
     steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
