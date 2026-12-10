@@ -134,13 +134,18 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const profile = mkdtempSync(join(tmpdir(), "led-animation-batch-"));
+let stderr = "";
 const browser = spawn(edge, ["--headless=new", "--no-first-run", "--disable-background-networking",
   "--disable-extensions", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
   "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port],
-  {stdio:"ignore", windowsHide:true});
+  {stdio:["ignore","ignore","pipe"], windowsHide:true});
+browser.stderr?.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-4000); });
 let timer;
 try {
   const result = await Promise.race([outcome, new Promise(resolve => {
+    browser.once("error", error => resolve({ok:false,error:String(error)}));
+    browser.once("exit", (code, signal) => resolve({ok:false,error:`Edge exited: ${code} ${signal || "-"} ${stderr}`.trim()}));
+  }), new Promise(resolve => {
     timer = setTimeout(() => resolve({ok:false,error:"timeout"}), 90000);
   })]);
   assert.equal(result.ok, true, result.error);
