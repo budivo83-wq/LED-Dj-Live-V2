@@ -52,6 +52,8 @@ try {
   const steadyReadbackMs = [];
   const directReadMs = [];
   const rgbaCopyMs = [];
+  const coldReadSamples = [];
+  const steadyReadSamples = [];
   const percentile = (values, fraction) => {
     const sorted = [...values].sort((a,b) => a - b);
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] || 0;
@@ -70,6 +72,7 @@ try {
     const readStart = performance.now();
     const first = Uint8Array.from(renderer.readFrame());
     readbackMs.push(performance.now() - readStart);
+    coldReadSamples.push({file:files[index],ms:readbackMs.at(-1)});
     const changed = scene(modules[index].gpu, 1.19);
     const steadyDrawStart = performance.now();
     renderer.drawShaderScene(changed);
@@ -92,6 +95,7 @@ try {
     const steadyReadStart = performance.now();
     const second = Uint8Array.from(renderer.readFrame());
     steadyReadbackMs.push(performance.now() - steadyReadStart);
+    steadyReadSamples.push({file:files[index],ms:steadyReadbackMs.at(-1)});
     const delta = first.reduce((sum,value,pixel) => sum + Math.abs(value-second[pixel]),0);
     if (delta < 64) failures.push(files[index] + ':static');
   }
@@ -102,7 +106,9 @@ try {
     steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
     steadyReadbackMs:{median:percentile(steadyReadbackMs,.5),p95:percentile(steadyReadbackMs,.95),max:Math.max(...steadyReadbackMs)},
     directReadMs:{median:percentile(directReadMs,.5),p95:percentile(directReadMs,.95),max:Math.max(...directReadMs)},
-    rgbaCopyMs:{median:percentile(rgbaCopyMs,.5),p95:percentile(rgbaCopyMs,.95),max:Math.max(...rgbaCopyMs)}};
+    rgbaCopyMs:{median:percentile(rgbaCopyMs,.5),p95:percentile(rgbaCopyMs,.95),max:Math.max(...rgbaCopyMs)},
+    coldReadOutliers:coldReadSamples.sort((a,b) => b.ms - a.ms).slice(0,5),
+    steadyReadOutliers:steadyReadSamples.sort((a,b) => b.ms - a.ms).slice(0,5)};
 } catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
 await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
 </script>`;
