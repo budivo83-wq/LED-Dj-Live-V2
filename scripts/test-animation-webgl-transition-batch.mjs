@@ -13,6 +13,8 @@ assert.ok(edge, "Microsoft Edge is required");
 const argValue = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
 const bankOffset = Math.max(0, Number.parseInt(argValue("bank-offset") || "0", 10));
 const bankLimit = Math.max(1, Number.parseInt(argValue("bank-limit") || "3", 10));
+const setOffset = Math.max(0, Number.parseInt(argValue("set-offset") || "0", 10));
+const setLimit = Math.max(1, Number.parseInt(argValue("set-limit") || "1000", 10));
 const page = `<body><script type="module">
 let report;
 try {
@@ -37,6 +39,8 @@ try {
     }
   };
   collect(0, []);
+  const selectedSets = sets.slice(${setOffset}, ${setOffset + setLimit});
+  if (!selectedSets.length) throw Error('empty transition set batch');
   const canvas = document.createElement('canvas');
   const renderer = rendererModule.createShaderSceneRenderer(canvas, {asynchronousCompile:false});
   if (!renderer) throw Error('scene WebGL unavailable');
@@ -45,20 +49,20 @@ try {
     visibility:1, mix:1, paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
   const scene = (a,b,c) => ({enabled:true,width:30,height:10,time:.73,beat:.37,cross:0,master:1,gamma:1,
     brightnessLimit:1,blendMode:'add',layers:[{...layer(a),transition:c ? {...layer(c),progress:.5} : null},{...layer(b),mix:0}]});
-  for (const set of sets) {
+  for (const set of selectedSets) {
     if (!renderer.warmupShaderScene(scene(reps.get(set[0]), reps.get(set[1] ?? set[0]), set[2] ? reps.get(set[2]) : null))) {
       throw Error('transition warmup failed: ' + set.join(','));
     }
   }
   rendererModule.resetGpuShaderStats();
-  for (const set of sets) {
+  for (const set of selectedSets) {
     const a = reps.get(set[0]); const b = reps.get(set[1] ?? set[0]); const c = set[2] ? reps.get(set[2]) : a;
     if (!renderer.drawShaderScene(scene(a,b,c))) throw Error('transition draw failed: ' + set.join(','));
     if (!renderer.drawShaderScene(scene(b,a,c))) throw Error('reverse transition draw failed: ' + set.join(','));
   }
   const stats = rendererModule.getGpuShaderStats();
   if (stats.compileCount !== 0) throw Error('transition batch compiled after warmup: ' + stats.compileCount);
-  report = {ok:true,files:files.length,banks:banks.length,sets:sets.length,cacheHits:stats.cacheHits};
+  report = {ok:true,files:files.length,banks:banks.length,sets:selectedSets.length,setOffset:${setOffset},cacheHits:stats.cacheHits};
 } catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
 await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
 </script>`;
