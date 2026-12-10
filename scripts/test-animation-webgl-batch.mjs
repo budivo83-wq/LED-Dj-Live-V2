@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { LOCAL_MODULE_MANIFEST } from "../public/runtime/local_module_manifest.js";
+
+const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
+  .filter(Boolean).map(dir => join(dir, "Microsoft/Edge/Application/msedge.exe")).find(existsSync);
+assert.ok(edge, "Microsoft Edge is required");
+
+const argValue = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
+const offset = Math.max(0, Number.parseInt(argValue("offset") || process.env.WEBGL_BATCH_OFFSET || "0", 10));
+const limit = Math.max(1, Number.parseInt(argValue("limit") || process.env.WEBGL_BATCH_LIMIT || "10", 10));
+const files = LOCAL_MODULE_MANIFEST.l1_anims.slice(offset, offset + limit);
+assert.ok(files.length, `No L1 shaders in batch offset=${offset} limit=${limit}`);
+
+const page = `<body><script type="module">
+let report;
+try {
+  const files = ${JSON.stringify(files)};
+  const rendererModule = await import('/gpu_renderer.js');
+  const modules = [];
+  for (const file of files) modules.push(await import('/l1_anims/' + file));
+  const canvas = document.createElement('canvas');
+  const renderer = rendererModule.createShaderSceneRenderer(canvas, { asynchronousCompile:false });
+  if (!renderer) throw Error('scene WebGL unavailable');
+  renderer.resize(96, 64);
+  const layer = (gpu, time=.73) => ({gpu, params:[.42,.63,.57,.71], time, beat:.37, master:1,
+    visibility:1, mix:1, paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
+  const scene = (gpu, time=.73) => ({enabled:true,width:30,height:10,time,beat:.37,cross:0,master:1,gamma:1,
+    brightnessLimit:1,blendMode:'add',layers:[layer(gpu,time),layer(gpu,time)]});
+  const energy = pixels => pixels.reduce((sum,value) => sum + value, 0);
+  const failures = [];
+  for (let index = 0; index < modules.length; index++) {
+    const thumb = document.createElement('canvas');
+    thumb.width = 72; thumb.height = 48;
+    const ok = rendererModule.renderShaderLayerCanvas(thumb, modules[index].gpu,
+      {time:.37 + index * .01, beat:.37, params:[.42,.63,.57,.71]});
+    const thumbPixels = thumb.getContext('2d').getImageData(0,0,72,48).data;
+    if (!ok || energy(thumbPixels) === 0) failures.push(files[index] + ':thumbnail');
+    if (!renderer.drawShaderScene(scene(modules[index].gpu))) failures.push(files[index] + ':scene');
+    const first = Uint8Array.from(renderer.readFrame());
+    const changed = scene(modules[index].gpu, 1.19);
+    renderer.drawShaderScene(changed);
+    const second = Uint8Array.from(renderer.readFrame());
+    const delta = first.reduce((sum,value,pixel) => sum + Math.abs(value-second[pixel]),0);
+    if (delta < 64) failures.push(files[index] + ':static');
+  }
+  if (failures.length) throw Error('batch failures: ' + failures.join(','));
+  report = {ok:true,offset:${offset},limit:${limit},count:files.length,files};
+} catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
+await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
+</script>`;
+
+let finish;
+const outcome = new Promise(resolve => { finish = resolve; });
+const publicRoot = new URL("../public/", import.meta.url);
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://127.0.0.1");
+  if (url.pathname === "/result" && req.method === "POST") {
+    let body = ""; for await (const chunk of req) body += chunk;
+    res.end(); finish(JSON.parse(body)); return;
+  }
+  if (url.pathname === "/") { res.setHeader("Content-Type", "text/html"); res.end(page); return; }
+  if (!/^\/(gpu_renderer|shader_anim_engine)\.js$/.test(url.pathname)
+    && !/^\/runtime\/(audio_reactive_state|scene_bank_key|parallel_shader_compile)\.js$/.test(url.pathname)
+    && !/^\/l1_anims\/[a-z0-9_]+\.js$/.test(url.pathname)) { res.statusCode = 404; res.end(); return; }
+  res.setHeader("Content-Type", "text/javascript");
+  res.end(readFileSync(new URL("." + url.pathname, publicRoot)));
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const profile = mkdtempSync(join(tmpdir(), "led-animation-batch-"));
+const browser = spawn(edge, ["--headless=new", "--no-first-run", "--disable-background-networking",
+  "--disable-extensions", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+  "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port],
+  {stdio:"ignore", windowsHide:true});
+let timer;
+try {
+  const result = await Promise.race([outcome, new Promise(resolve => {
+    timer = setTimeout(() => resolve({ok:false,error:"timeout"}), 90000);
+  })]);
+  assert.equal(result.ok, true, result.error);
+  console.log(JSON.stringify(result));
+} finally {
+  clearTimeout(timer); browser.kill(); server.close(); server.closeAllConnections();
+}
