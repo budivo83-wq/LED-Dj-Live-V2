@@ -139,6 +139,7 @@
     "benchmark:artnet-loopback-60-deadline": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline",
     "benchmark:artnet-loopback-60-direct": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline --path=direct",
     "benchmark:artnet-loopback-real-frame": "node scripts/benchmark-artnet-loopback.mjs --fps=60 --frames=60 --clock=deadline --path=direct --strips=8 --pixels=300",
+    "benchmark:artnet-burnin": "node scripts/benchmark-artnet-burnin.mjs",
     "audit:gpu-readback": "node scripts/audit-gpu-readback.mjs",
     "audit:gpu-shader-complexity": "node scripts/audit-gpu-shader-complexity.mjs",
     "test:gpu-readback-stabilization-contract": "node scripts/test-gpu-readback-stabilization-contract.mjs",
