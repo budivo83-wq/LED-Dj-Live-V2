@@ -29,6 +29,10 @@ try {
   const renderer = rendererModule.createShaderSceneRenderer(canvas, { asynchronousCompile:false });
   if (!renderer) throw Error('scene WebGL unavailable');
   renderer.resize(96, 64);
+  const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+  if (!gl) throw Error('WebGL context unavailable for readback profile');
+  const profileRgba = new Uint8Array(96 * 64 * 4);
+  const profileRgb = new Uint8Array(96 * 64 * 3);
   const layer = (gpu, time=.73) => ({gpu, params:[.42,.63,.57,.71], time, beat:.37, master:1,
     visibility:1, mix:1, paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
   const scene = (gpu, time=.73) => ({enabled:true,width:30,height:10,time,beat:.37,cross:0,master:1,gamma:1,
@@ -46,6 +50,8 @@ try {
   const readbackMs = [];
   const steadyDrawMs = [];
   const steadyReadbackMs = [];
+  const directReadMs = [];
+  const rgbaCopyMs = [];
   const percentile = (values, fraction) => {
     const sorted = [...values].sort((a,b) => a - b);
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] || 0;
@@ -68,6 +74,21 @@ try {
     const steadyDrawStart = performance.now();
     renderer.drawShaderScene(changed);
     steadyDrawMs.push(performance.now() - steadyDrawStart);
+    const directReadStart = performance.now();
+    gl.readPixels(0, 0, 96, 64, gl.RGBA, gl.UNSIGNED_BYTE, profileRgba);
+    directReadMs.push(performance.now() - directReadStart);
+    const copyStart = performance.now();
+    for (let y = 0; y < 64; y += 1) {
+      const sourceRow = 63 - y;
+      for (let x = 0; x < 96; x += 1) {
+        const source = (sourceRow * 96 + x) * 4;
+        const target = (y * 96 + x) * 3;
+        profileRgb[target] = profileRgba[source];
+        profileRgb[target + 1] = profileRgba[source + 1];
+        profileRgb[target + 2] = profileRgba[source + 2];
+      }
+    }
+    rgbaCopyMs.push(performance.now() - copyStart);
     const steadyReadStart = performance.now();
     const second = Uint8Array.from(renderer.readFrame());
     steadyReadbackMs.push(performance.now() - steadyReadStart);
@@ -79,7 +100,9 @@ try {
     drawMs:{median:percentile(drawMs,.5),p95:percentile(drawMs,.95),max:Math.max(...drawMs)},
     readbackMs:{median:percentile(readbackMs,.5),p95:percentile(readbackMs,.95),max:Math.max(...readbackMs)},
     steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
-    steadyReadbackMs:{median:percentile(steadyReadbackMs,.5),p95:percentile(steadyReadbackMs,.95),max:Math.max(...steadyReadbackMs)}};
+    steadyReadbackMs:{median:percentile(steadyReadbackMs,.5),p95:percentile(steadyReadbackMs,.95),max:Math.max(...steadyReadbackMs)},
+    directReadMs:{median:percentile(directReadMs,.5),p95:percentile(directReadMs,.95),max:Math.max(...directReadMs)},
+    rgbaCopyMs:{median:percentile(rgbaCopyMs,.5),p95:percentile(rgbaCopyMs,.95),max:Math.max(...rgbaCopyMs)}};
 } catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
 await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
 </script>`;
