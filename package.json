@@ -29,6 +29,7 @@
     "check:gpu-gallery-sync": "node scripts/sync-gpu-animation-library.mjs --check",
     "test:gallery-library-index": "node scripts/test-gallery-library-index.mjs",
     "test:animation-webgl-edge": "node scripts/test-animation-webgl-edge.mjs",
+    "test:animation-webgl-edge-smoke": "node scripts/test-animation-webgl-edge.mjs --scene-smoke",
     "test:preview-budget-pressure-contract": "node scripts/test-preview-budget-pressure-contract.mjs",
     "test:cpu-animation-path-contract": "node scripts/test-cpu-animation-path-contract.mjs",
     "test:render-backend-policy": "node scripts/test-render-backend-policy.mjs",
