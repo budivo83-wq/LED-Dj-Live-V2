@@ -15,7 +15,9 @@ const argValue = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?
 const offset = Math.max(0, Number.parseInt(argValue("offset") || process.env.WEBGL_BATCH_OFFSET || "0", 10));
 const limit = Math.max(1, Number.parseInt(argValue("limit") || process.env.WEBGL_BATCH_LIMIT || "10", 10));
 const prewarm = process.argv.includes("--prewarm");
-const files = LOCAL_MODULE_MANIFEST.l1_anims.slice(offset, offset + limit);
+const reverse = process.argv.includes("--reverse");
+const selectedFiles = LOCAL_MODULE_MANIFEST.l1_anims.slice(offset, offset + limit);
+const files = reverse ? selectedFiles.reverse() : selectedFiles;
 assert.ok(files.length, `No L1 shaders in batch offset=${offset} limit=${limit}`);
 
 const page = `<body><script type="module">
@@ -100,7 +102,7 @@ try {
     if (delta < 64) failures.push(files[index] + ':static');
   }
   if (failures.length) throw Error('batch failures: ' + failures.join(','));
-  report = {ok:true,offset:${offset},limit:${limit},count:files.length,prewarm:${prewarm},prewarmMs,files,
+  report = {ok:true,offset:${offset},limit:${limit},count:files.length,prewarm:${prewarm},reverse:${reverse},prewarmMs,files,
     drawMs:{median:percentile(drawMs,.5),p95:percentile(drawMs,.95),max:Math.max(...drawMs)},
     readbackMs:{median:percentile(readbackMs,.5),p95:percentile(readbackMs,.95),max:Math.max(...readbackMs)},
     steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
