@@ -33,6 +33,14 @@ try {
   const scene = (gpu, time=.73) => ({enabled:true,width:30,height:10,time,beat:.37,cross:0,master:1,gamma:1,
     brightnessLimit:1,blendMode:'add',layers:[layer(gpu,time),layer(gpu,time)]});
   const energy = pixels => pixels.reduce((sum,value) => sum + value, 0);
+  const drawMs = [];
+  const readbackMs = [];
+  const steadyDrawMs = [];
+  const steadyReadbackMs = [];
+  const percentile = (values, fraction) => {
+    const sorted = [...values].sort((a,b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] || 0;
+  };
   const failures = [];
   for (let index = 0; index < modules.length; index++) {
     const thumb = document.createElement('canvas');
@@ -41,16 +49,28 @@ try {
       {time:.37 + index * .01, beat:.37, params:[.42,.63,.57,.71]});
     const thumbPixels = thumb.getContext('2d').getImageData(0,0,72,48).data;
     if (!ok || energy(thumbPixels) === 0) failures.push(files[index] + ':thumbnail');
+    const drawStart = performance.now();
     if (!renderer.drawShaderScene(scene(modules[index].gpu))) failures.push(files[index] + ':scene');
+    drawMs.push(performance.now() - drawStart);
+    const readStart = performance.now();
     const first = Uint8Array.from(renderer.readFrame());
+    readbackMs.push(performance.now() - readStart);
     const changed = scene(modules[index].gpu, 1.19);
+    const steadyDrawStart = performance.now();
     renderer.drawShaderScene(changed);
+    steadyDrawMs.push(performance.now() - steadyDrawStart);
+    const steadyReadStart = performance.now();
     const second = Uint8Array.from(renderer.readFrame());
+    steadyReadbackMs.push(performance.now() - steadyReadStart);
     const delta = first.reduce((sum,value,pixel) => sum + Math.abs(value-second[pixel]),0);
     if (delta < 64) failures.push(files[index] + ':static');
   }
   if (failures.length) throw Error('batch failures: ' + failures.join(','));
-  report = {ok:true,offset:${offset},limit:${limit},count:files.length,files};
+  report = {ok:true,offset:${offset},limit:${limit},count:files.length,files,
+    drawMs:{median:percentile(drawMs,.5),p95:percentile(drawMs,.95),max:Math.max(...drawMs)},
+    readbackMs:{median:percentile(readbackMs,.5),p95:percentile(readbackMs,.95),max:Math.max(...readbackMs)},
+    steadyDrawMs:{median:percentile(steadyDrawMs,.5),p95:percentile(steadyDrawMs,.95),max:Math.max(...steadyDrawMs)},
+    steadyReadbackMs:{median:percentile(steadyReadbackMs,.5),p95:percentile(steadyReadbackMs,.95),max:Math.max(...steadyReadbackMs)}};
 } catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
 await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
 </script>`;
