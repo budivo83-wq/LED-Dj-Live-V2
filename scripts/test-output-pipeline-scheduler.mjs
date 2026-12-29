@@ -95,4 +95,6 @@ const stalled = simulateCadence({ stallAt: 30 });
 assert.ok(stalled[30] - stalled[29] >= 500, 'test must exercise a long scheduler stall');
 assert.ok(stalled.slice(31).every((time, index) => time - stalled[index + 30] >= 15),
   'scheduler must resume normal cadence without catch-up bursts');
+simulateCadence({ frames: 12, sendMs: 25 });
+assert.equal(pauseUntil, 0, 'slow dispatch must not add an artificial output pause');
 console.log(`OUTPUT_PIPELINE_SCHEDULER: PASS (${fps.toFixed(2)} FPS with 4ms dispatch)`);

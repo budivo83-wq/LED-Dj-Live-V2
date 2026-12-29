@@ -781,6 +781,14 @@ select.palette-swatch-select option {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
+.manual-palette-save-row { display: flex; gap: 5px; margin-top: 6px; }
+.manual-palette-save-row input { min-width: 0; flex: 1 1 auto; background: #102329; color: #eff; border: 1px solid rgba(127,255,226,.2); border-radius: 4px; padding: 4px 5px; }
+.manual-palette-save-row button { border: 1px solid rgba(127,255,226,.25); border-radius: 5px; background: #102329; color: #7fffe2; cursor: pointer; padding: 4px 6px; font-size: 10px; }
+.manual-palette-gallery-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.manual-palette-gallery-row select { flex: 1 1 120px; min-width: 0; background: #102329; color: #eff; border: 1px solid rgba(127,255,226,.2); border-radius: 4px; padding: 3px; }
+.manual-palette-gallery-row button { border: 1px solid rgba(127,255,226,.2); border-radius: 4px; background: #102329; color: rgba(220,255,250,.8); cursor: pointer; padding: 3px 5px; font-size: 9px; }
+.manual-palette-gallery-preview { display: flex; gap: 3px; min-height: 12px; margin-top: 4px; align-items: center; color: rgba(220,255,250,.55); font-size: 9px; }
+.manual-palette-gallery-preview span { display: block; width: 42px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,.2); }
 
 .manual-palette-slot {
   display: block;
@@ -5980,6 +5988,153 @@ body.performance-page[data-preview-mode="pixel-small"] #ledCanvas {
   max-height: 3cm !important;
 }
 
+/* Central audio module: it participates in the same sortable stack as Preview,
+   Crossfader, FX, Pads and StepSeq. */
+.performance-page .audio-reactive-panel.center-sortable-block {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(0, 217, 255, .24);
+  border-radius: 14px;
+  background: rgba(2, 8, 14, .96);
+}
+.performance-page .audio-reactive-panel .audio-control-plane {
+  min-width: 0;
+}
+.performance-page .audio-reactive-panel .audio-control-head {
+  padding-right: 38px;
+}
+.performance-page .audio-reactive-panel .audio-control-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.performance-page .audio-reactive-panel .audio-control-collapse {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid rgba(57, 255, 226, .28);
+  border-radius: 8px;
+  background: rgba(3, 11, 21, .78);
+  color: #c7ffff;
+  cursor: pointer;
+}
+.performance-page .audio-reactive-panel.collapsed .audio-control-plane > :not(.audio-control-head) {
+  display: none !important;
+}
+.performance-page .audio-reactive-panel.collapsed .audio-control-plane {
+  min-height: 42px;
+  padding-block: 7px;
+}
+.performance-page .audio-router-group {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  border-block: 1px solid rgba(255,255,255,.1);
+  padding-block: 8px;
+}
+.performance-page .audio-router-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.performance-page .audio-router-title h5 { margin: 0 auto 0 0; color: #7fffe2; letter-spacing: .12em; }
+.performance-page .audio-router-title label { color: rgba(220,255,250,.72); font-size: 10px; }
+.performance-page .audio-router-title label input[type="range"] { width: 70px; vertical-align: middle; }
+.performance-page .audio-router-title output { color: #fff; min-width: 28px; display: inline-block; text-align: right; }
+.performance-page .audio-router-solo-status { color: rgba(220,255,250,.62); font-size: 10px; min-width: 62px; }
+.performance-page .audio-router-solo-status.active { color: #7fffe2; font-weight: 800; }
+.performance-page .audio-router-title select,
+.performance-page .audio-router-saved select,
+.performance-page .audio-router-saved input {
+  min-width: 0;
+  background: #102329;
+  color: #eff;
+  border: 1px solid rgba(127,255,226,.2);
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+.performance-page .audio-router-saved { display: flex; gap: 6px; flex-wrap: wrap; }
+.performance-page .audio-router-saved input { flex: 1 1 140px; }
+.performance-page .audio-router-preview {
+  min-height: 22px;
+  padding: 5px 7px;
+  border-left: 2px solid #7fffe2;
+  background: rgba(0,0,0,.18);
+  color: #eafffb;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.performance-page .audio-router-title button,
+.performance-page .audio-router-remove {
+  border: 1px solid rgba(127,255,226,.25);
+  border-radius: 5px;
+  background: #102329;
+  color: #eff;
+  cursor: pointer;
+  padding: 3px 7px;
+}
+.performance-page .audio-router-row {
+  display: grid;
+  grid-template-columns: 18px minmax(110px, 1fr) 14px minmax(130px, 1.2fr) minmax(100px, .9fr) minmax(220px, 1.8fr) 28px;
+  grid-template-areas:
+    "enabled source arrow target mode amount remove"
+    ". details details details details details .";
+  align-items: center;
+  gap: 5px;
+  row-gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(127,255,226,.08);
+  min-width: 0;
+}
+.performance-page .audio-router-row > .audio-router-enabled { grid-area: enabled; justify-self: center; }
+.performance-page .audio-router-row > .audio-router-source { grid-area: source; }
+.performance-page .audio-router-row > .audio-router-arrow { grid-area: arrow; }
+.performance-page .audio-router-row > .audio-router-target { grid-area: target; }
+.performance-page .audio-router-row > .audio-router-mode { grid-area: mode; }
+.performance-page .audio-router-row > .audio-router-amount { grid-area: amount; }
+.performance-page .audio-router-row > .audio-router-remove { grid-area: remove; justify-self: center; }
+.performance-page .audio-router-details { grid-area: details; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; align-items: center; min-width: 0; padding-top: 2px; }
+.performance-page .audio-router-details > .audio-router-learn { width: 100%; }
+.performance-page #audioRouterMatrix { overflow-x: auto; max-width: 100%; }
+.performance-page .audio-router-matrix { min-width: max-content; }
+.performance-page .audio-router-matrix { width: 100%; border-collapse: collapse; font-size: 9px; color: rgba(220,255,250,.78); }
+.performance-page .audio-router-matrix th,
+.performance-page .audio-router-matrix td { padding: 3px 5px; border: 1px solid rgba(127,255,226,.12); text-align: center; }
+.performance-page .audio-router-matrix th { color: #7fffe2; font-weight: 800; }
+.performance-page .audio-router-row select,
+.performance-page .audio-router-row input { min-width: 0; }
+.performance-page .audio-router-row select { width: 100%; background: #102329; color: #eff; border: 1px solid rgba(127,255,226,.2); border-radius: 4px; padding: 3px; }
+.performance-page .audio-router-arrow { color: #7fffe2; text-align: center; }
+.performance-page .audio-router-amount { display: grid; grid-template-columns: auto minmax(60px, 1fr) 48px; gap: 4px; align-items: center; color: rgba(220,255,250,.62); font-size: 10px; min-width: 0; }
+.performance-page .audio-router-amount output { color: #fff; text-align: right; }
+.performance-page .audio-router-number-input { width: 54px; box-sizing: border-box; background: #102329; color: #eff; border: 1px solid rgba(127,255,226,.2); border-radius: 4px; padding: 2px 3px; }
+.performance-page .audio-router-time { display: flex; align-items: center; gap: 3px; color: rgba(220,255,250,.62); font-size: 10px; }
+.performance-page .audio-router-time input { width: 52px; box-sizing: border-box; background: #102329; color: #eff; border: 1px solid rgba(127,255,226,.2); border-radius: 4px; padding: 3px; }
+.performance-page .audio-router-remove { padding: 1px 5px; }
+.performance-page .audio-router-route-action { border: 1px solid rgba(127,255,226,.18); border-radius: 5px; background: #102329; color: rgba(220,255,250,.72); cursor: pointer; padding: 3px 5px; font-size: 9px; }
+.performance-page .audio-router-live { color: #7fffe2; font-size: 10px; white-space: nowrap; }
+.performance-page .audio-router-row.dragging { opacity: .45; outline: 1px dashed #7fffe2; }
+.performance-page .audio-router-learn { border: 1px solid rgba(255,224,88,.28); border-radius: 5px; background: #2a2812; color: #fff3a0; cursor: pointer; padding: 3px 6px; }
+.performance-page .audio-router-route-toggle { border: 1px solid rgba(127,255,226,.25); border-radius: 5px; background: #102329; color: rgba(220,255,250,.72); cursor: pointer; padding: 3px 6px; font-size: 10px; }
+.performance-page .audio-router-route-toggle.active { color: #061512; background: #7fffe2; border-color: #7fffe2; box-shadow: 0 0 8px rgba(127,255,226,.35); }
+.performance-page .audio-router-mute.active { color: #fff; background: #b94a63; border-color: #ff7f8e; box-shadow: 0 0 8px rgba(255,127,142,.3); }
+.performance-page .audio-router-curve-preview { width: 64px; height: 22px; border: 1px solid rgba(127,255,226,.16); background: rgba(0,0,0,.18); }
+.performance-page .audio-router-curve-preview polyline { fill: none; stroke: #7fffe2; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.performance-page .audio-router-group:not(.details-open) .audio-router-detail { display: none !important; }
+@media (max-width: 760px) {
+  .performance-page .audio-router-row {
+    grid-template-columns: 18px minmax(0, 1fr) 14px minmax(0, 1fr) 28px;
+    grid-template-areas:
+      "enabled source arrow target remove"
+      ". mode mode amount amount"
+      ". details details details details";
+  }
+  .performance-page .audio-router-details { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+}
+
 /* DUAL SMALL: show the composed pixel monitor and the GPU shader monitor
    together without enlarging either canvas or starting another render loop. */
 body.performance-page[data-preview-mode="dual-small"] .preview-box {
@@ -5988,7 +6143,8 @@ body.performance-page[data-preview-mode="dual-small"] .preview-box {
   gap: 4px;
   height: 6.4cm !important;
   min-height: 6.4cm !important;
-  max-height: 6.4cm !important;
+  max-height: none !important;
+  overflow: hidden !important;
   aspect-ratio: auto !important;
   background: #000;
 }
@@ -6006,6 +6162,92 @@ body.performance-page[data-preview-mode="dual-small"] #shaderPreviewCanvas {
 body.performance-page[data-preview-mode="dual-small"] #shaderPreviewCanvas {
   border-top: 1px solid rgba(0, 217, 255, 0.28);
   order: -1;
+}
+/* DUAL BIG keeps both consumers visible while giving the split preview the
+   same vertical budget as the normal large monitor. */
+body.performance-page[data-preview-mode="dual-big"] .preview-box {
+  display: flex !important;
+  flex-direction: column;
+  gap: 6px;
+  height: clamp(30vh, 42vh, 52vh) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
+  aspect-ratio: auto !important;
+  background: #000;
+}
+body.performance-page[data-preview-mode="dual-big"] #ledCanvas,
+body.performance-page[data-preview-mode="dual-big"] #shaderPreviewCanvas {
+  position: relative !important;
+  inset: auto !important;
+  display: block !important;
+  width: 100% !important;
+  height: calc(50% - 3px) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  flex: 1 1 50%;
+}
+body.performance-page[data-preview-mode="dual-big"] #shaderPreviewCanvas {
+  border-top: 1px solid rgba(0, 217, 255, 0.35);
+  order: -1;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-plane {
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 6px !important;
+  padding: 8px !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-settings {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+  align-items: center !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-settings label {
+  min-width: 0 !important;
+  white-space: nowrap !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-settings label:first-child {
+  grid-column: 1 / -1;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-settings input[type="range"] {
+  min-width: 0 !important;
+  width: 100% !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-overview,
+body.performance-page[data-preview-mode="dual-small"] .audio-control-clock {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-overview span,
+body.performance-page[data-preview-mode="dual-small"] .audio-control-clock span {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-group:has(#audioControlContinuous),
+body.performance-page[data-preview-mode="dual-small"] .audio-control-group:has(#audioControlEvents) {
+  min-width: 0 !important;
+}
+body.performance-page[data-preview-mode="dual-small"] #audioControlContinuous,
+body.performance-page[data-preview-mode="dual-small"] #audioControlEvents {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px 10px !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-metric {
+  min-width: 0 !important;
+  grid-template-columns: 44px minmax(0, 1fr) 28px !important;
+  gap: 4px !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-metric small {
+  display: none !important;
+}
+body.performance-page[data-preview-mode="dual-small"] .audio-control-trace {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
 body.performance-page[data-preview-mode="dual-small"] .preview-box::before,
 body.performance-page[data-preview-mode="dual-small"] .preview-box::after {

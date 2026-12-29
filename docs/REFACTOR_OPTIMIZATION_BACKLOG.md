@@ -78,48 +78,12 @@
   analýzy mimo RAF vyžaduje samostatné ověření časování a audio lifecycle.
   Mikrofon, živý prohlížeč a fyzický výstup zatím nebyly ověřeny.
 
-## Optimalizace přípravy Scene Morph — 2026-11-30
-
-- `blendGraph` normalizuje vstupní grafy jednou a znovu používá jejich mapy
-  uzlů. U každé změny uzlu odpadá redundantní vstupní normalizace; výstup
-  iterace už je normalizovaný. Zachováno průběžné řazení a přečíslování pořadí,
-  protože hromadná aplikace všech změn pořadí by změnila chování morphu.
-- `test:generator-morph-equivalence` porovnává veřejné morph API s původním
-  algoritmem grafu uloženým jako testovací reference: 100 kompletních stavů
-  a RGB snímků, pět křivek, mezní průběhy přechodu, změny pořadí, vlastní,
-  vypnuté, smazané a pouze cílové uzly; kontroluje také neměnnost vstupu.
-  Test je součástí QA skupiny `performance`.
-- `benchmark:generator-morph`: střídavé měření původní a optimalizované
-  přípravy, 800 vzorků na variantu po zahřátí. První lokální běh:
-  medián 1,724 → 0,867 ms, p95 2,611 → 1,373 ms. Bez časové podmínky v testu.
-  Jde o přípravu morphu v Node, nikoli o celkové FPS nebo fyzický výstup.
-
-## Navazující balík — 2026-11-30
-
-- Scene Morph UI má samostatný čas poslední obnovy (120 ms), nezávislý na
-  ukládání snapshotu (500 ms). Dokončení přechodu se zobrazí ihned.
-- Obnova panelu z render smyčky nepřestavuje seznam cílových scén; ten se
-  aktualizuje při ostatních obnovách panelu.
-- `benchmark:generator-render` nyní porovnává sestavení plánu při každém
-  snímku, cachovaný plán se stabilním patchem, cachovaný plán s novým
-  dynamickým patchem a přípravu Scene Morph včetně renderu. Pořadí scénářů
-  rotuje; osm celých RGB snímků ověřuje shodu cachovaného a nového plánu.
-- První lokální běh 300×8, 60 vzorků: mediány 1,434 / 1,437 / 1,397 / 3,314 ms;
-  p95 1,838 / 1,768 / 1,780 / 4,036 ms ve výše uvedeném pořadí. Scénáře
-  mají různý obsah, nejde o srovnání před/po optimalizaci ani důkaz zrychlení.
-- Benchmark nezahrnuje skutečnou audio analýzu, celý `draw()`, canvas, DOM,
-  publikaci, síť ani fyzický výstup. Dynamické řízení nahrazuje deterministická
-  modulace; arming morphu a storage jsou mimo měřenou smyčku.
-- Další krok: profilovat normalizaci a blend grafu při morphu a teprve podle
-  výsledků měnit cache. Poté oddělit audio výpočet od kreslení UI.
-
 ## Výchozí stav (2026-11-08)
 
 - Audit: 533 textových/kódových souborů, 3,74 MiB.
 - `check:full`: 519 JavaScript souborů bez chyb.
 - `qa:core`: prošel.
-- Step38V test generátoru: prošel.
-- Největší aktivní hotspoty: `public/performance.css`, `public/generator.js`, `public/animations.js`, `src/output/artnet_sync_live_sender_22dq.js`, `public/runtime/quick_step_automator.js`, `public/app.js`.
+- Největší aktivní hotspoty: `public/performance.css`, `public/animations.js`, `src/output/artnet_sync_live_sender_22dq.js`, `public/runtime/quick_step_automator.js`, `public/app.js`.
 - Existující změna uživatele v `data/artnet-live-config.json` zůstává mimo rozsah commitů.
 
 ## Prioritní úkoly
@@ -135,7 +99,6 @@
 ### P1 — render a output hotpath
 
 - [x] Zabránit opakované normalizaci neměnné výchozí konfigurace beat intelligence.
-- [ ] Změřit alokace a dobu `renderGeneratorFrame` před/po změnách.
 - [ ] Oddělit výpočet neměnných frame závislostí od per-layer práce v `render_pipeline.js`.
 - [x] Cachovat normalizované RGB ruční palety a invalidovat cache při změně barvy nebo aktivního slotu.
 - [ ] Prověřit serializaci diagnostiky a snapshotů mimo kritickou render/output cestu.
@@ -153,7 +116,6 @@
 - [ ] Omezit DOM rebuildy diagnostických panelů na změnu signatury stavu.
 - [ ] Prověřit `innerHTML` v aktivních smyčkách a přesunout statické části do šablon.
 - [ ] Sjednotit telemetry budget a obnovovací periody podle aktivní obrazovky.
-- [x] Přidat jednoduchý benchmark pro generátorový render (`npm run benchmark:generator-render`).
 - [ ] Doplnit preview FPS, output FPS a queue pressure benchmark do stejného měřicího workflow.
 
 ## Analýza a pořadí provádění — 2026-11-20
@@ -162,18 +124,16 @@ Výchozí ověření v aktuální pracovní kopii:
 
 - `check:full`: 559 JavaScript souborů bez syntaktických chyb.
 - `qa:core`: prošel, včetně import auditu a output boundary kontraktů.
-- `test:generator-step38v`: prošel.
 - `test:output-pipeline-scheduler`: prošel před i po první změně.
 - Aktivní runtime audit nyní eviduje 316 live public modulů, 184 staged/server modulů a 0 nedosažitelných public modulů.
 
 Největší potvrzené oblasti pro další práci:
 
 1. `public/runtime/render_pipeline.js` (1600 řádků): oddělit neměnné frame závislosti od per-layer práce a změřit CPU render bez změny frame kontraktu.
-2. `public/generator.js` + `public/runtime/generator_engine.js`: přidat opakovatelný benchmark a sledovat alokace při dvojím renderu/live publish cestě.
 3. `public/runtime/output_pipeline.js` + Art-Net/Serial adaptéry: sjednotit cancellation a shutdown napříč transporty; zachovat single-writer a backpressure kontrakty.
 4. Diagnostika/UI: teprve po hotpath měření omezovat DOM rebuildy a snapshot serializaci podle signatury změny.
 
-První provedený zásah je explicitní `dispose()` output scheduleru s regresním testem. Druhý zásah přesunul neměnné frame výpočty mimo pixelovou smyčku generátoru a přidal měření 300×8 renderu. Další změny budou izolované po jednom tématu a před každou optimalizací vznikne měřitelný baseline.
+První provedený zásah je explicitní `dispose()` output scheduleru s regresním testem. Další změny budou izolované po jednom tématu a před každou optimalizací vznikne měřitelný baseline.
 
 ## Pravidla postupného provádění
 

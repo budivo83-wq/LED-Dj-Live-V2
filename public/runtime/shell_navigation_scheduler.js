@@ -3,7 +3,6 @@ export const SHELL_VIEW_KEY = "led-shell-view-v1";
 export const SHELL_VIEWS = Object.freeze([
   "index.html",
   "animations.html",
-  "generator.html",
   "mapping.html",
   "settings.html",
   "audio-analysis.html",

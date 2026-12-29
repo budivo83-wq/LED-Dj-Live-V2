@@ -50,7 +50,6 @@
       <button class="nav active" type="button" onclick="location.href='index.html'">PERFORMANCE</button>
       <button class="nav" type="button" onclick="location.href='animations.html'">GALLERY</button>
       <button class="nav" type="button" onclick="location.href='audio-analysis.html'">AUDIO ANALYSIS</button>
-      <button class="nav" type="button" onclick="location.href='generator.html'">GENERATOR</button>
       <button class="nav" type="button" onclick="location.href='mapping.html'">MAPPING</button>
       <button class="nav" type="button" onclick="location.href='settings.html'">SETTINGS</button>
       <div id="topbarCrossSlot" class="topbar-cross-slot" aria-label="Topbar crossfader slot"></div>
@@ -91,7 +90,6 @@
     <button id="menuSettingsBtn" data-href="settings.html" type="button">SETTINGS</button>
     <button data-href="live-input.html" type="button">LIVE INPUT</button>
     <button id="menuAnimationsBtn" data-href="animations.html" type="button">GALLERY</button>
-    <button data-href="generator.html" type="button">GENERATOR</button>
     <button id="menuMappingBtn" data-href="mapping.html" type="button">MAPPING V2</button>
     <button id="menuShortsBtn" data-href="shorts.html" type="button">SHORTS</button>
     <button id="menuFullscreenBtn" type="button">FULLSCREEN OFF</button>
@@ -156,6 +154,8 @@
 
       <div class="layer-tools left transform-grid">
         <button id="l1_params_random" type="button">RAND PARAM</button>
+        <button id="l1_params_reset" type="button" title="Reset parametrů L1">RESET PARAM</button>
+        <button id="l1_copy_to_l2" type="button" title="Kopírovat parametry a transformaci do L2">COPY → L2</button>
         <label><input id="l1_reverse" type="checkbox"> FLIP</label>
         <label><input id="l1_mirror_x" type="checkbox"> MIR X</label>
         <label><input id="l1_mirror_y" type="checkbox"> MIR Y</label>
@@ -222,6 +222,7 @@
                 <button id="l1_manual_palette_slot_2" class="manual-palette-slot-select" type="button">C3</button>
               </div>
             </div>
+            <div class="manual-palette-save-row"><input id="l1_manual_palette_name" type="text" maxlength="40" placeholder="Palette name"><button id="l1_manual_palette_save" type="button">SAVE TO GALLERY</button></div><div class="manual-palette-gallery-row"><select id="l1_manual_palette_gallery" aria-label="Custom palettes"><option value="">CUSTOM PALETTES</option></select><button id="l1_manual_palette_load" type="button">LOAD</button><button id="l1_manual_palette_update" type="button">UPDATE</button><button id="l1_manual_palette_delete" type="button">DELETE</button><button id="l1_manual_palette_export" type="button">EXPORT</button><button id="l1_manual_palette_import" type="button">IMPORT</button><input id="l1_manual_palette_import_file" type="file" accept="application/json" hidden></div><div id="l1_manual_palette_gallery_preview" class="manual-palette-gallery-preview" aria-label="Custom palette preview"></div>
           </div>
           <div class="manual-palette-block">
             <div class="manual-palette-head">
@@ -288,6 +289,10 @@
               <div class="shader-inspector-head">
                 <h4>SHADER INSPECTOR <button id="shaderInspectorToggle" type="button" aria-expanded="true" aria-label="Toggle shader inspector">â–˛</button></h4>
                 <div class="shader-inspector-tools">
+                  <button id="gpuReloadButton" type="button" title="Znovu připravit aktuální GPU shader">RELOAD GPU</button>
+                  <select id="performanceBenchmarkFps" aria-label="Benchmark FPS"><option value="30">30 FPS</option><option value="60" selected>60 FPS</option></select>
+                  <button id="performanceBenchmarkButton" type="button" title="Změřit skutečný preview/output výkon">BENCH</button>
+                  <small id="performanceBenchmarkStatus" aria-live="polite">--</small>
                   <small id="shaderDebugInfo">--</small>
                 </div>
               </div>
@@ -602,6 +607,8 @@
 
       <div class="layer-tools right transform-grid">
         <button id="l2_params_random" type="button">RAND PARAM</button>
+        <button id="l2_params_reset" type="button" title="Reset parametrů L2">RESET PARAM</button>
+        <button id="l2_copy_to_l1" type="button" title="Kopírovat parametry a transformaci do L1">COPY → L1</button>
         <label><input id="l2_reverse" type="checkbox"> FLIP</label>
         <label><input id="l2_mirror_x" type="checkbox"> MIR X</label>
         <label><input id="l2_mirror_y" type="checkbox"> MIR Y</label>
@@ -668,6 +675,7 @@
                 <button id="l2_manual_palette_slot_2" class="manual-palette-slot-select" type="button">C3</button>
               </div>
             </div>
+            <div class="manual-palette-save-row"><input id="l2_manual_palette_name" type="text" maxlength="40" placeholder="Palette name"><button id="l2_manual_palette_save" type="button">SAVE TO GALLERY</button></div><div class="manual-palette-gallery-row"><select id="l2_manual_palette_gallery" aria-label="Custom palettes"><option value="">CUSTOM PALETTES</option></select><button id="l2_manual_palette_load" type="button">LOAD</button><button id="l2_manual_palette_update" type="button">UPDATE</button><button id="l2_manual_palette_delete" type="button">DELETE</button><button id="l2_manual_palette_export" type="button">EXPORT</button><button id="l2_manual_palette_import" type="button">IMPORT</button><input id="l2_manual_palette_import_file" type="file" accept="application/json" hidden></div><div id="l2_manual_palette_gallery_preview" class="manual-palette-gallery-preview" aria-label="Custom palette preview"></div>
           </div>
           <div class="manual-palette-block">
             <div class="manual-palette-head">
@@ -782,7 +790,7 @@ window.budiArtNetPreviewLiveOn = async function(){
 };
 </script>
 <script src="runtime/quick_step_automator.js?v=37ee-original-shader-preview"></script>
-<script src="runtime/center_block_sorter.js?v=step37j-center-stage-dnd"></script>
+<script src="runtime/center_block_sorter.js?v=step37k-audio-center-stage-dnd"></script>
 <script src="runtime/adaptive_fps_governor_13bu.js?v=13bu-k"></script>
 </body>
 </html>

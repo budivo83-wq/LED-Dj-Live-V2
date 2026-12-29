@@ -30,7 +30,12 @@ const ARTNET_MASTER_MIRROR_FLAG = "budilightArtNetMasterMirror22EJ";
 const ARTNET_MASTER_MIRROR_FPS_KEY = "budilightArtNetMasterMirrorFps22EJ";
 const DEFAULT_ARTNET_MASTER_MIRROR_FPS = 60;
 const DEFAULT_AUTHORITY_STATS_PUBLISH_MS = 250;
-const DEFAULT_AUTHORITY_FRAME_EVENT_MS = 0;
+// The live frame itself goes through FrameBus/direct consumers. This event is
+// diagnostic compatibility telemetry only; dispatching a CustomEvent for every
+// 60 FPS frame adds main-thread work without improving output timing.
+const DEFAULT_AUTHORITY_FRAME_EVENT_MS = 100;
+let artnetMirrorSettingsCache = null;
+let artnetMirrorSettingsCacheAt = 0;
 
 function getArtnetMirrorRuntime() {
   try {
@@ -51,21 +56,19 @@ function getArtnetMirrorRuntime() {
   }
 }
 
-function artnetMirrorEnabled() {
+function getArtnetMirrorSettings() {
+  const now = (typeof performance !== "undefined" && typeof performance.now === "function") ? performance.now() : Date.now();
+  if (artnetMirrorSettingsCache && now - artnetMirrorSettingsCacheAt < 250) return artnetMirrorSettingsCache;
+  let enabled = true;
+  let fps = DEFAULT_ARTNET_MASTER_MIRROR_FPS;
   try {
-    return globalThis.localStorage?.getItem?.(ARTNET_MASTER_MIRROR_FLAG) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-function artnetMirrorTargetFps() {
-  try {
-    const value = Number(globalThis.localStorage?.getItem?.(ARTNET_MASTER_MIRROR_FPS_KEY) || DEFAULT_ARTNET_MASTER_MIRROR_FPS);
-    return Number.isFinite(value) ? Math.max(1, Math.min(60, value)) : DEFAULT_ARTNET_MASTER_MIRROR_FPS;
-  } catch {
-    return DEFAULT_ARTNET_MASTER_MIRROR_FPS;
-  }
+    enabled = globalThis.localStorage?.getItem?.(ARTNET_MASTER_MIRROR_FLAG) !== "0";
+    const value = Number(globalThis.localStorage?.getItem?.(ARTNET_MASTER_MIRROR_FPS_KEY) || fps);
+    fps = Number.isFinite(value) ? Math.max(1, Math.min(60, value)) : fps;
+  } catch {}
+  artnetMirrorSettingsCache = { enabled, fps };
+  artnetMirrorSettingsCacheAt = now;
+  return artnetMirrorSettingsCache;
 }
 
 function hasDirectArtNetPerformanceTransport() {
@@ -80,7 +83,8 @@ function mirrorPacketToArtnetMaster(packet) {
   const runtime = getArtnetMirrorRuntime();
   if (!runtime) return;
   if (globalThis.__budilightArtNetMasterMirror22EJ) return;
-  if (!artnetMirrorEnabled()) return;
+  const mirrorSettings = getArtnetMirrorSettings();
+  if (!mirrorSettings.enabled) return;
   if (hasDirectArtNetPerformanceTransport()) {
     runtime.skipped += 1;
     return;
@@ -93,7 +97,7 @@ function mirrorPacketToArtnetMaster(packet) {
     return;
   }
   const now = (typeof performance !== "undefined" && typeof performance.now === "function") ? performance.now() : Date.now();
-  const minPeriodMs = Math.max(16, 1000 / artnetMirrorTargetFps());
+  const minPeriodMs = Math.max(16, 1000 / mirrorSettings.fps);
   if (runtime.inFlight || (now - Number(runtime.lastSentAt || 0)) < minPeriodMs) {
     runtime.skipped += 1;
     return;

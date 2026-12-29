@@ -6,6 +6,7 @@ const FOLDER_ALIASES = {
   l2_palettes: "l1_palettes"
 };
 const ANIMATION_LIBRARY_SYNC_KEY = "led-animation-library-sync-v1";
+const MODULE_LOAD_TIMEOUT_MS = 3500;
 
 function sourceMapForList(list) {
   if (!list || typeof list !== "object") return null;
@@ -48,10 +49,24 @@ export function createModuleLoader() {
     if (!canonicalPath || canonicalPath.endsWith("/")) return null;
     if (cache.has(canonicalPath)) return cache.get(canonicalPath);
 
-    const promise = import(`../${canonicalPath}`).catch((error) => {
+    const importPromise = import(`../${canonicalPath}`).catch((error) => {
       console.warn(`Cannot load module: ${canonicalPath}`, error);
       cache.delete(canonicalPath);
       return null;
+    });
+    const timeoutToken = Symbol("module-load-timeout");
+    let timeoutId = 0;
+    const timeoutPromise = new Promise(resolve => {
+      timeoutId = setTimeout(() => resolve(timeoutToken), MODULE_LOAD_TIMEOUT_MS);
+    });
+    const promise = Promise.race([importPromise, timeoutPromise]).then((result) => {
+      clearTimeout(timeoutId);
+      if (result === timeoutToken) {
+        cache.delete(canonicalPath);
+        console.warn(`Module load timed out after ${MODULE_LOAD_TIMEOUT_MS} ms: ${canonicalPath}`);
+        return null;
+      }
+      return result;
     });
     cache.set(canonicalPath, promise);
     return promise;

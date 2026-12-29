@@ -64,11 +64,18 @@ stopping.scheduler.start();
 stopping.fire();
 assert.equal(stopping.timers.size, 0, 'stop inside tick must not rearm');
 
-const failure = harness(() => { throw Error('analysis failed'); });
+let recoveryTick = 0;
+const failure = harness(() => {
+  recoveryTick += 1;
+  if (recoveryTick === 1) throw Error('analysis failed');
+});
 failure.scheduler.start();
 failure.fire();
 assert.equal(failure.errors.length, 1);
-assert.equal(failure.timers.size, 0, 'failure must stop the loop');
+assert.equal(failure.timers.size, 1, 'one bad frame must keep the loop alive');
+failure.fire();
+assert.equal(failure.errors.length, 1, 'successful recovery must clear the error streak');
+assert.equal(failure.timers.size, 1, 'recovered loop must remain scheduled');
 assert.throws(() => createAudioAnalysisScheduler({ tick() {}, intervalMs: 0 }), TypeError);
 
 // Exercise the real BPM publisher on scheduler ticks without any RAF callback.

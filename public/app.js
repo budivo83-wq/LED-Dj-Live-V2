@@ -45,6 +45,11 @@ function applyLocalPreviewRuntimeProfile(profile){
 const RUNTIME_PROFILE = applyLocalPreviewRuntimeProfile(window.RUNTIME_PROFILE || {});
 window.RUNTIME_PROFILE = RUNTIME_PROFILE;
 const RUNTIME_ONLY = RUNTIME_PROFILE.runtimeOnly === true;
+// Keep the physical/output route on the deterministic CPU compositor while
+// WebGL preview remains enabled on its isolated canvas. This is the final
+// driver-safety barrier: a bad transition shader cannot blank the live output
+// or stall the browser process.
+const GPU_OUTPUT_CPU_SAFE_MODE = true;
 
 // STEP37CF: main UI deferred tasks use the shared runtime loop registry when available.
 function runtimeLoopRegistry37CF() {
@@ -117,7 +122,6 @@ import { createUiBindings } from "./ui_bindings.js";
 import { createUiPickers } from "./ui_pickers.js";
 import {
   startupStepRuntime,
-  preloadEverythingForStartupRuntime,
   preloadThumbnailCacheRuntime,
   finishStartupProfilingRuntime
 } from "./runtime_boot.js";
@@ -135,7 +139,8 @@ import {
   setMasterFlashRuntimeAction
 } from "./runtime/live_actions.js";
 import { createOutputPipeline } from "./runtime/output_pipeline.js";
-import { createLayerSwitching } from "./runtime/layer_switching.js";
+import { createLayerSwitching, transitionEntryActive } from "./runtime/layer_switching.js";
+import { createFrameBufferPool } from "./runtime/frame_buffer_pool.js";
 import { bindRuntimeStateSync } from "./runtime/global_sync.js";
 import { createModuleWarmup } from "./runtime/module_warmup.js";
 import { bindKeyboardInput, bindViewportLifecycle } from "./runtime/input_bindings.js";
@@ -278,7 +283,12 @@ const stagePixelPreviewRenderer = createLedRenderer(stagePixelPreviewCanvas, S, 
 // Keep the output WebGL context alive from boot so its scene-program cache is
 // warmed together with the visible preview contexts instead of being created
 // on the first random transition.
-let gpuOutputRenderer = createShaderSceneRenderer(document.createElement("canvas"));
+let gpuOutputRenderer = createShaderSceneRenderer(document.createElement("canvas"), {
+  compileOnDraw: false,
+  asynchronousCompile: true,
+  onContextLost: () => handleGpuContextLost("output-context-lost"),
+  onContextRestored: () => handleGpuContextRestored("output-context-restored")
+});
 let gpuTransitionFallbackUntil = 0;
 let gpuOutputBlendMode = null;
 let gpuReadbackFallbackUntil = 0;
@@ -288,13 +298,32 @@ let gpuFadeOriginFrame = null;
 let gpuPendingFadeOriginFrame = null;
 let gpuTransitionFrame = null;
 let gpuFadeStartedAt = 0;
+let gpuFadeUsesSceneTimeline = false;
+const gpuFrameBufferPool = createFrameBufferPool({ slots: 4 });
+
+function releaseGpuStableFrame(frame) {
+  gpuFrameBufferPool.release(frame);
+}
 const isTypingTarget = isTypingTargetRuntime;
 const shaderSwitchCpuFallbackMs = createShaderSwitchCpuFallbackMs({ headless: HEADLESS, shellViewOnly: SHELL_VIEW_ONLY });
 function initPostLoginTransition() {
   initPostLoginTransitionRuntime({ sessionStorageRef: sessionStorage, documentRef: document, windowRef: window });
 }
-const shaderPreviewRenderer = shaderPreviewCanvas ? createShaderSceneRenderer(shaderPreviewCanvas) : null;
-const stageShaderPreviewRenderer = stageShaderPreviewCanvas ? createShaderSceneRenderer(stageShaderPreviewCanvas) : null;
+// Keep visible preview compilation asynchronous. The visible canvas is warmed
+// explicitly below; compiling the whole shader bank synchronously on the first
+// paint can freeze Chromium/ANGLE for several seconds.
+const shaderPreviewRenderer = shaderPreviewCanvas ? createShaderSceneRenderer(shaderPreviewCanvas, {
+  compileOnDraw: false,
+  asynchronousCompile: true,
+  onContextLost: () => handleGpuContextLost("preview-context-lost"),
+  onContextRestored: () => handleGpuContextRestored("preview-context-restored")
+}) : null;
+const stageShaderPreviewRenderer = stageShaderPreviewCanvas ? createShaderSceneRenderer(stageShaderPreviewCanvas, {
+  compileOnDraw: false,
+  asynchronousCompile: true,
+  onContextLost: () => handleGpuContextLost("stage-context-lost"),
+  onContextRestored: () => handleGpuContextRestored("stage-context-restored")
+}) : null;
 const previewCanvasResize = createAppPreviewCanvasResize({
   canvas,
   previewRenderer,
@@ -330,6 +359,7 @@ window.addEventListener("led-preview-layout-changed", () => {
 const { state, settings, transitionSettings, modules, transitions } = createAppState();
 const renderLoopState = createRendererLoopState();
 let t = renderLoopState.getTime();
+const getVisualTime = () => performance.now() / 1000;
 let beatStartedAt = performance.now();
 let lastBeatResetId = 0;
 let lastTap = 0;
@@ -418,6 +448,17 @@ const gpuWarmupSeen = new Set();
 let fullGpuPrewarmStarted = false;
 let gpuReady = false;
 let gpuWarmupAttemptAt = 0;
+let gpuWatchdogFailures = 0;
+let gpuWatchdogLastAt = 0;
+let gpuWatchdogRetryTimer = 0;
+let gpuWatchdogLastReason = "none";
+const GPU_WATCHDOG_FAILURE_LIMIT = 3;
+const GPU_WATCHDOG_COOLDOWN_MS = 1800;
+const GPU_WATCHDOG_SLOW_FRAME_MS = 80;
+let gpuWatchdogDisabledUntil = 0;
+let gpuWatchdogCooldowns = 0;
+let performanceBenchmarkTimer = 0;
+let performanceBenchmarkRunning = false;
 let cpuPrewarmDone = false;
 let cpuPrewarmRunning = false;
 const shaderNeighborWarmupCanvas = document.createElement("canvas");
@@ -441,6 +482,7 @@ let startupFrameCount = 0;
 let startupLastFrameAt = 0;
 let startupStableSince = 0;
 let startupOverlayClosed = false;
+let visibleShaderWarmupScheduled = false;
 const {
   uiPickerBridge,
   facade: {
@@ -516,23 +558,23 @@ const gpuWarmupQueueRuntime = createGpuWarmupQueueRuntime({
   gpuWarmupClock,
   schedulerDebugState,
   rememberShaderWarmupScene,
-  isSceneReady: (scene) => (gpuOutputRenderer || shaderPreviewRenderer || previewRenderer)
-    ?.canDrawShaderScene?.(scene) === true,
-  warmupScene: (scene) => {
-    // The visible Shader tab has its own WebGL renderer. Keep the output
-    // renderer as a fallback for headless/live paths, but do not warm only the
-    // hidden canvas or the first Shader frame can still hit a cold program.
-    const renderers = [gpuOutputRenderer, shaderPreviewRenderer, previewRenderer]
-      .filter(Boolean)
-      .filter((renderer, index, list) => list.indexOf(renderer) === index);
-    // Warm the authoritative RGB renderer first. Each renderer owns a separate
-    // WebGL context, so a successful preview compile does not prepare output.
-    const renderer = renderers[0];
-    return renderer?.canDrawShaderScene?.(scene) === true
-      || renderer?.warmupShaderScene?.(scene) === true;
+  isSceneReady: (scene) => {
+    const renderer = gpuOutputRenderer || shaderPreviewRenderer || previewRenderer;
+    return typeof renderer?.isShaderSceneReady === "function"
+      ? renderer.isShaderSceneReady(scene) === true
+      : renderer?.canDrawShaderScene?.(scene) === true;
   },
-  isTransitionActive: () => Object.values(transitions).some((entry) => entry
-    && performance.now() - Number(entry.startedAt || 0) < Math.max(1, Number(entry.duration || 0))),
+  warmupScene: (scene) => {
+    // Startup warmup must not synchronously compile the same large scene in
+    // multiple WebGL contexts. The visible preview is warmed after READY;
+    // compiling it here can freeze Chromium/ANGLE while the loading overlay is
+    // still waiting for its first stable frames.
+    const renderer = gpuOutputRenderer;
+    return typeof renderer?.isShaderSceneReady === "function"
+      ? renderer.isShaderSceneReady(scene) === true
+      : renderer?.canDrawShaderScene?.(scene) === true;
+  },
+  isTransitionActive: () => Object.values(transitions).some((entry) => transitionEntryActive(entry, performance.now())),
   canAutoEnableGpu: () => !DISABLE_LIVE_GPU_AUTOSWITCH || !startupOverlayClosed,
   isGpuEnabled: () => Boolean(settings.gpuEnabled),
   onGpuReady: () => {
@@ -544,6 +586,157 @@ const gpuWarmupQueueRuntime = createGpuWarmupQueueRuntime({
     gpuWarmupScheduled = value;
   }
 });
+
+function scheduleGpuWatchdogRetry(reason = "draw-failed") {
+  gpuWatchdogLastReason = String(reason || "draw-failed");
+  gpuWatchdogLastAt = performance.now();
+  if (gpuWatchdogRetryTimer || !canUseGpuRender() || performance.now() < gpuWatchdogDisabledUntil) return;
+  const delay = Math.min(1200, 120 * Math.max(1, gpuWatchdogFailures));
+  gpuWatchdogRetryTimer = window.setTimeout(() => {
+    gpuWatchdogRetryTimer = 0;
+    const scene = createGpuSceneCandidate({ forceEnabled: true });
+    if (scene) {
+      gpuReady = false;
+      gpuWarmupAttemptAt = performance.now();
+      scheduleGpuWarmup(scene);
+    }
+    scheduleNextDraw(performance.now());
+  }, delay);
+}
+
+function reportGpuWatchdogSuccess() {
+  gpuWatchdogFailures = 0;
+  gpuWatchdogLastReason = "none";
+  gpuWatchdogDisabledUntil = 0;
+  try {
+    window.leddjGpuDiagnostics = {
+      ...(window.leddjGpuDiagnostics || {}),
+      fault: "none",
+      watchdog: "ok",
+      gpuReady,
+      at: Date.now()
+    };
+  } catch {}
+}
+
+function reportGpuWatchdogFailure(reason = "draw-failed") {
+  gpuWatchdogFailures = Math.min(8, gpuWatchdogFailures + 1);
+  const now = performance.now();
+  gpuWatchdogLastAt = now;
+  gpuWatchdogLastReason = String(reason || "draw-failed");
+  if (gpuWatchdogFailures >= GPU_WATCHDOG_FAILURE_LIMIT) {
+    gpuWatchdogDisabledUntil = now + GPU_WATCHDOG_COOLDOWN_MS;
+    gpuWatchdogCooldowns += 1;
+    gpuReady = false;
+    gpuWarmupQueueRuntime.cancelGpuWarmups?.("watchdog:" + gpuWatchdogLastReason);
+    try {
+      window.leddjGpuDiagnostics = {
+        ...(window.leddjGpuDiagnostics || {}),
+        fault: gpuWatchdogLastReason,
+        watchdog: "cooldown",
+        failures: gpuWatchdogFailures,
+        cooldownMs: GPU_WATCHDOG_COOLDOWN_MS,
+        cooldowns: gpuWatchdogCooldowns,
+        at: Date.now()
+      };
+    } catch {}
+    return;
+  }
+  scheduleGpuWatchdogRetry(reason);
+  try {
+    window.leddjGpuDiagnostics = {
+      ...(window.leddjGpuDiagnostics || {}),
+      fault: String(reason),
+      watchdog: `retry-${gpuWatchdogFailures}`,
+      gpuReady,
+      at: Date.now()
+    };
+  } catch {}
+}
+
+function handleGpuContextLost(reason = "gpu-context-lost") {
+  gpuReady = false;
+  gpuLastScene = null;
+  releaseGpuStableFrame(gpuFadeOriginFrame);
+  releaseGpuStableFrame(gpuPendingFadeOriginFrame);
+  gpuFrameBufferPool.releaseAll();
+  gpuFadeOriginFrame = null;
+  gpuPendingFadeOriginFrame = null;
+  gpuLastOutputFrame = null;
+  reportGpuWatchdogFailure(reason);
+}
+
+function handleGpuContextRestored(reason = "gpu-context-restored") {
+  gpuReady = false;
+  gpuWarmupAttemptAt = 0;
+  gpuWatchdogLastReason = reason;
+  scheduleGpuWatchdogRetry(reason);
+}
+
+function reloadGpuRenderer() {
+  gpuWatchdogFailures = 0;
+  gpuWatchdogLastReason = "manual-reload";
+  gpuReady = false;
+  gpuWarmupAttemptAt = 0;
+  gpuWatchdogDisabledUntil = 0;
+  gpuLastScene = null;
+  gpuLastOutputFrame = null;
+  releaseGpuStableFrame(gpuFadeOriginFrame);
+  releaseGpuStableFrame(gpuPendingFadeOriginFrame);
+  gpuFrameBufferPool.releaseAll();
+  gpuFadeOriginFrame = null;
+  gpuPendingFadeOriginFrame = null;
+  gpuFadeUsesSceneTimeline = false;
+  scheduleGpuWatchdogRetry("manual-reload");
+  syncShaderInspector();
+  return true;
+}
+
+function runPerformanceBenchmark(targetValue = 60) {
+  if (performanceBenchmarkRunning) return false;
+  const target = Math.max(30, Math.min(60, Number(targetValue) || 60));
+  const status = controls.performanceBenchmarkStatus;
+  const button = controls.performanceBenchmarkButton;
+  const originalPreviewFps = settings.previewFps;
+  const before = readPerfProfileSnapshot?.() || {};
+  const startedAt = performance.now();
+  performanceBenchmarkRunning = true;
+  if (button) button.disabled = true;
+  if (status) status.textContent = `MEASURING ${target} FPS…`;
+  settings.previewFps = target;
+  scheduleNextDraw(startedAt);
+  performanceBenchmarkTimer = window.setTimeout(() => {
+    performanceBenchmarkTimer = 0;
+    const after = readPerfProfileSnapshot?.() || {};
+    const elapsed = Math.max(1, performance.now() - startedAt) / 1000;
+    const renderFrames = Math.max(0, Number(after.renderFrames || 0) - Number(before.renderFrames || 0));
+    const outputTicks = Math.max(0, Number(after.outputTicks || 0) - Number(before.outputTicks || 0));
+    const drops = Math.max(0, Number(after.outputDropped || 0) - Number(before.outputDropped || 0));
+    const measuredPreview = renderFrames / elapsed;
+    const measuredOutput = outputTicks / elapsed;
+    if (originalPreviewFps == null) delete settings.previewFps;
+    else settings.previewFps = originalPreviewFps;
+    performanceBenchmarkRunning = false;
+    if (button) button.disabled = false;
+    if (status) status.textContent = `${measuredPreview.toFixed(1)} / ${measuredOutput.toFixed(1)} FPS · ${drops} drops`;
+    try {
+      window.leddjPerformanceBenchmark = {
+        targetFps: target,
+        previewFps: Number(measuredPreview.toFixed(2)),
+        outputFps: Number(measuredOutput.toFixed(2)),
+        drops,
+        renderAvgMs: Number(after.renderAvgMs || 0),
+        outputTickAvgMs: Number(after.outputTickAvgMs || 0),
+        elapsedMs: Math.round(elapsed * 1000),
+        at: Date.now()
+      };
+    } catch {}
+  }, 3000);
+  return true;
+}
+
+try { window.leddjReloadGpu = reloadGpuRenderer; } catch {}
+try { window.leddjRunPerformanceBenchmark = runPerformanceBenchmark; } catch {}
 // runtimeTrace stays in the extracted app_runtime_trace module; keep this marker for source-trace contract tests.
 const appRuntimeTrace = createAppRuntimeTrace({
   windowRef: window,
@@ -701,7 +894,7 @@ layerModuleSwitcher = createLayerModuleSwitcher({
   setLastOutputFrameAt: (value) => { lastOutputFrameAt = value; },
   setGpuReady: (value) => { gpuReady = value; },
   getGpuReady: () => gpuReady,
-  isGpuRenderActive: () => canUseGpuRender(),
+  isGpuRenderActive: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE,
   getShaderPreloadManager: () => shaderPreloadManager,
   schedulerDebugState,
   preloadNeighborShaders,
@@ -712,11 +905,8 @@ layerModuleSwitcher = createLayerModuleSwitcher({
   scheduleCpuPrewarm,
   scheduleNearbyWarmup,
   startLayerTransition,
-  isTransitionActive: () => Object.values(transitions).some((entry) => {
-    if (!entry) return false;
-    const duration = Math.max(1, Number(entry.duration || 0));
-    return performance.now() - Number(entry.startedAt || 0) < duration;
-  }),
+  cancelLayerTransition: (...args) => layerSwitching?.cancelLayerTransition?.(...args),
+  isTransitionActive: () => Object.values(transitions).some((entry) => transitionEntryActive(entry, performance.now())),
   renderPipeline: () => renderPipeline,
   shellViewOnly: SHELL_VIEW_ONLY,
   isOutputEnabled: () => isProtocolOutputEnabled()
@@ -731,6 +921,7 @@ managedTimeout37CF('app:startup-guard-failsafe', () => {
       greetingEnabled: settings.welcomeEnabled !== false,
       greetingText: settings.welcomeText || "vítej borče"
     });
+    scheduleVisibleShaderWarmupAfterReady();
   }
   try { console.warn("[startup] guard failsafe released output gate"); } catch {}
 }, STARTUP_GUARD_FAILSAFE_MS, { managed: false, group: 'startup' });
@@ -1011,6 +1202,12 @@ async function init() {
     thumbCache: pickerRuntimeState.thumbCache,
     runtimeProfile: RUNTIME_PROFILE
   })));
+  controls.gpuReloadButton?.addEventListener("click", () => {
+    window.leddjReloadGpu?.();
+  });
+  controls.performanceBenchmarkButton?.addEventListener("click", () => {
+    runPerformanceBenchmark(controls.performanceBenchmarkFps?.value || 60);
+  });
   ({
     layerRuntime,
     frameComposer,
@@ -1047,6 +1244,7 @@ async function init() {
     clamp01,
     fallbackColor,
     getBeatPosition,
+    getVisualTime,
     transitionProgress,
     easeInOut,
     widthRef: () => W,
@@ -1112,6 +1310,7 @@ async function init() {
     reportOutputFrame,
     drawLayerRawPreview,
     getBeatPosition,
+    getVisualTime,
     setRenderTime: (value) => { t = value; renderLoopState.setTime(value); },
     updateStartupOverlayHealth,
     getLastPreviewRenderer: () => lastPreviewRenderer,
@@ -1129,7 +1328,7 @@ async function init() {
     // GPU mode is authoritative once selected. gpuReady is only a warmup
     // diagnostic and can briefly be false while a scene/program is queued;
     // using it here reintroduced a one-frame CPU flash on cold transitions.
-    isGpuOnlyRender: () => canUseGpuRender(),
+    isGpuOnlyRender: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE,
     runtimeProfile: RUNTIME_PROFILE,
     onMetrics: captureRenderPipelineMetric,
     onGpuDrawFailed: (kind) => {
@@ -1144,6 +1343,30 @@ async function init() {
       forceCpuPreviewUntil = 0;
       lastGpuFaultAt = performance.now();
       lastGpuFaultKind = faultKind;
+      if (faultKind.includes("preview")) {
+        // A compile-free preview miss is isolated to the inspector canvas. It
+        // must never consume the physical-output watchdog budget: after three
+        // shader preview misses the old code disabled the live GPU route,
+        // producing the observed blink followed by a dark output.
+        try {
+          window.leddjGpuDiagnostics = {
+            ...(window.leddjGpuDiagnostics || {}),
+            fault: faultKind,
+            watchdog: "preview-isolated",
+            gpuReady,
+            at: Date.now()
+          };
+        } catch {}
+        return;
+      }
+      reportGpuWatchdogFailure(faultKind);
+      try {
+        window.leddjGpuDiagnostics = {
+          fault: faultKind,
+          gpuReady,
+          at: Date.now()
+        };
+      } catch {}
     }
   });
   installRuntimeDebugHook({
@@ -1240,6 +1463,7 @@ async function init() {
     warmupStoredShaderModules,
     preloadEverythingForStartup,
     scheduleFullGpuPrewarm,
+    isTransitionActive: () => Object.values(transitions).some((entry) => transitionEntryActive(entry, performance.now())),
     runtimeProfile: RUNTIME_PROFILE,
     startupFrameGuardRef: (value) => { startupFrameGuard = value; },
     startupReadyAtRef: (value) => { startupReadyAt = value; },
@@ -1265,13 +1489,22 @@ initAudioControlPlane();
 
 function bindPerformanceAudioBpm() {
   const hasBroadcastChannel = typeof BroadcastChannel === "function";
+  const audioBpmRouteEnabled = () => {
+    try {
+      const config = globalThis.leddjGetAudioRouterConfig?.();
+      return config?.active === true && config.routes?.some((route) => route.enabled !== false
+        && (route.mode === "quantizeToBeat" || route.mode === "quantizeToBar"));
+    } catch { return false; }
+  };
   const accept = (payload) => {
     if (payload?.type !== "audio-analysis-bridge" && payload?.type !== "audio-analysis-bpm") return;
     const at = Number(payload.at);
     const age = Date.now() - at;
     if (!Number.isFinite(at) || age > 1500 || age < -500) return;
     if (payload?.type === "audio-analysis-bridge") setAudioReactiveSnapshot(payload);
-    bpmEngine?.setAudioBpm?.(payload.bpm, payload.bpmConfidence);
+    // Audio BPM is a control signal only for explicit beat/bar-quantized
+    // routes. It must not retime the global beat engine while Router is off.
+    if (audioBpmRouteEnabled()) bpmEngine?.setAudioBpm?.(payload.bpm, payload.bpmConfidence);
   };
   try {
     window.addEventListener('message', (event) => accept(event.data));
@@ -1665,6 +1898,37 @@ function stopBackgroundDrawWorker() {
   renderPipeline?.stopBackgroundDrawWorker();
 }
 
+function scheduleVisibleShaderWarmupAfterReady() {
+  if (visibleShaderWarmupScheduled) return;
+  visibleShaderWarmupScheduled = true;
+  const warmVisibleRenderers = () => {
+    try {
+      const scene = createGpuSceneCandidate({ forceEnabled: true });
+      // Module loading can finish just after READY. Keep the retryable state
+      // when that happens; otherwise the preview could stay blank forever.
+      if (!scene) {
+        visibleShaderWarmupScheduled = false;
+        return;
+      }
+      const mode = String(document.body?.dataset?.previewMode || state.previewMode || "").toLowerCase();
+      const renderer = mode === "stage"
+        && document.body?.dataset?.stagePreviewVariant === "shader"
+        ? stageShaderPreviewRenderer
+        : (mode === "shader" || mode.startsWith("dual") ? shaderPreviewRenderer : null);
+      if (renderer) {
+        renderer?.isShaderSceneReady?.(scene);
+      }
+    } catch (error) {
+      visibleShaderWarmupScheduled = false;
+      try { console.warn("[gpu] deferred visible shader warmup failed", error); } catch {}
+    }
+  };
+  managedTimeout37CF("app:visible-shader-warmup-after-ready", warmVisibleRenderers, 350, {
+    managed: false,
+    group: "startup"
+  });
+}
+
 function updateStartupOverlayHealth(now) {
   if (!startupProfiling.enabled || startupOverlayClosed || !startupOverlay?.root) return;
   if (!startupReadyAt) return;
@@ -1697,11 +1961,23 @@ function updateStartupOverlayHealth(now) {
       greetingEnabled: settings.welcomeEnabled !== false,
       greetingText: settings.welcomeText || "vítej borče"
     });
+    scheduleVisibleShaderWarmupAfterReady();
   }
 }
 
 function scheduleGpuWarmup(scene) {
   gpuWarmupQueueRuntime.scheduleGpuWarmup(scene);
+}
+
+function warmupInitialGpuScene(scene) {
+  if (!scene) return false;
+  // Startup prewarm owns compilation; never enqueue a post-READY compile.
+  // The initial scene is the one exception to deferred warmup: it must be
+  // prepared asynchronously by the renderer so the first operator change
+  // cannot trigger a blocking WebGL compile in the click path.
+  // The paced queue scheduler performs the compile after startup; never block
+  // the READY transition on a driver compile.
+  return gpuReady;
 }
 
 function processGpuWarmupQueue(deadline) {
@@ -1830,47 +2106,58 @@ function syncShaderInspector(detail = null) {
   appDelegates.syncShaderInspector(detail);
 }
 
-function createGpuScene() {
+function createGpuScene(options = {}) {
   if (startupFrameGuard) return null;
   if (!canUseGpuRender()) return null;
+  const scene = createGpuSceneCandidate(options);
+  if (scene) scheduleVisibleShaderWarmupAfterReady();
   if (!gpuReady) {
     const now = performance.now();
-    const scene = createGpuSceneCandidate();
     if (scene && shouldTryGpuAutoSwitch(now)) {
       gpuWarmupAttemptAt = now;
       scheduleGpuWarmup(scene);
     }
     return scene;
   }
-  return createGpuSceneCandidate();
+  return scene;
 }
 
 function renderGpuFrame() {
-  const outputActive = Boolean(isProtocolOutputEnabled());
+  if (performance.now() < gpuWatchdogDisabledUntil) return null;
+  // `state.enabled` only means the engine is running. It is not proof that a
+  // physical Art-Net/serial route is consuming frames. Keep readback disabled
+  // for preview-only operation because readPixels is a synchronous GPU/CPU
+  // barrier.
+  const outputActive = Boolean(isAnyLiveOutputRouteEnabled());
   const previewMode = String(document.body?.dataset?.previewMode || "").toLowerCase();
   const backend = decideRenderBackend({
     forceCpuRender: FORCE_CPU_RENDER,
-    gpuAllowed: canUseGpuRender(),
+    gpuAllowed: !GPU_OUTPUT_CPU_SAFE_MODE && canUseGpuRender(),
     gpuSceneAvailable: Boolean(gpuOutputRenderer || shaderPreviewRenderer),
     outputActive,
     previewMode,
     shaderPreviewSize: document.body?.dataset?.shaderPreviewSize
   });
-  if (!backend.needsCpuFrame || !backend.useGpuScene) return null;
+  if (!backend.needsCpuFrame || !backend.useGpuScene || !backend.needsGpuReadback) return null;
   // Shader-only preview can draw directly to its WebGL canvas. Pixel and Stage
   // views need a composed RGB frame, so use the GPU readback path there too;
   // otherwise every animation switch falls back to a synchronous CPU render.
   const now = performance.now();
   if (!gpuOutputRenderer) {
     const canvas = document.createElement("canvas");
-    gpuOutputRenderer = createShaderSceneRenderer(canvas);
+    gpuOutputRenderer = createShaderSceneRenderer(canvas, {
+      compileOnDraw: false,
+      asynchronousCompile: true,
+      onContextLost: () => handleGpuContextLost("output-context-lost"),
+      onContextRestored: () => handleGpuContextRestored("output-context-restored")
+    });
   }
   if (!gpuOutputRenderer?.drawShaderScene || !gpuOutputRenderer?.readFrame) return null;
   const gpuRenderStartedAt = performance.now();
   // Keep the fullscreen GPU scene driven by the live render clock. The CPU
   // compositor intentionally caches its layer timestamp, which is not safe
   // to reuse for the synchronous GPU readback path.
-  t = getBeatPosition();
+  t = getVisualTime();
   renderLoopState.setTime(t);
   const scene = createGpuSceneCandidate({ forceEnabled: true });
   if (!scene) return renderGpuLastSceneFrame(gpuRenderStartedAt);
@@ -1880,11 +2167,17 @@ function renderGpuFrame() {
   gpuOutputBlendMode = blendMode;
   gpuOutputRenderer.resize?.(W, H);
   let drawScene = scene;
+  const isReadyWithoutScheduling = (candidate) => {
+    if (typeof gpuOutputRenderer.isShaderSceneReady === "function") {
+      return gpuOutputRenderer.isShaderSceneReady(candidate) === true;
+    }
+    return gpuOutputRenderer.canDrawShaderScene?.(candidate) === true;
+  };
   // Use the existing GPU fade program when available. Once a software fade
   // has begun, finish it on that path to avoid jumping between fade origins.
   const nativeGpuTransition = transitionScene
     && !gpuFadeOriginFrame && !gpuPendingFadeOriginFrame
-    && gpuOutputRenderer.canDrawShaderScene?.(scene) === true;
+    && isReadyWithoutScheduling(scene);
   // The live/output renderer must never synchronously compile a cold
   // transition program or fall back to the expensive per-pixel compositor.
   // If the current scene is ready but its previous/fade program is not, show
@@ -1895,39 +2188,78 @@ function renderGpuFrame() {
       blendTransition: null,
       layers: scene.layers.map((layer) => ({ ...layer, transition: null }))
     };
-    if (gpuOutputRenderer.canDrawShaderScene?.(immediateScene)) {
+    if (isReadyWithoutScheduling(immediateScene)) {
       drawScene = immediateScene;
     } else {
-      if (!gpuPendingFadeOriginFrame && gpuLastOutputFrame) gpuPendingFadeOriginFrame = gpuLastOutputFrame.slice();
-      // Start/poll compilation without running the CPU compositor on a cold
-      // switch. The previous shader keeps animating with current audio.
-      gpuOutputRenderer.warmupShaderScene?.(immediateScene);
+      if (!gpuPendingFadeOriginFrame && gpuLastOutputFrame) {
+        gpuPendingFadeOriginFrame = gpuFrameBufferPool.copy(gpuLastOutputFrame, [gpuFadeOriginFrame]);
+      }
+      // Never compile a cold shader from the render tick. WebGL compilation
+      // can block Chromium/ANGLE for many seconds on the large scene banks,
+      // which freezes transitions and the Audio Analysis bridge together.
+      // Do not enqueue work from the render tick. Startup prewarm is the only
+      // compiler owner; the previous valid frame remains visible until the
+      // next cache-ready scene is selected.
       return renderGpuLastSceneFrame(gpuRenderStartedAt);
     }
   }
   const drawn = gpuOutputRenderer.drawShaderScene(drawScene);
-  if (drawn === false) return transitionScene ? null : renderGpuLastSceneFrame(gpuRenderStartedAt);
-  const frame = gpuOutputRenderer.readFrame();
-  if (!(frame instanceof Uint8Array) || frame.byteLength !== W * H * 3) {
+  if (drawn === false) {
+    reportGpuWatchdogFailure("draw-failed");
     return transitionScene ? null : renderGpuLastSceneFrame(gpuRenderStartedAt);
   }
+  const frame = gpuOutputRenderer.readFrame();
+  if (!(frame instanceof Uint8Array) || frame.byteLength !== W * H * 3) {
+    reportGpuWatchdogFailure("readback-failed");
+    return transitionScene ? null : renderGpuLastSceneFrame(gpuRenderStartedAt);
+  }
+  const renderMs = Math.max(0, performance.now() - gpuRenderStartedAt);
+  if (renderMs > GPU_WATCHDOG_SLOW_FRAME_MS) {
+    reportGpuWatchdogFailure("gpu-slow-frame");
+    if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
+      return {
+        frame: gpuLastOutputFrame,
+        renderMs,
+        renderer: "gpu-watchdog-hold"
+      };
+    }
+  }
+  // Black is a valid shader result: blackout, strobe gates and dark palettes
+  // must be published as frames. Readback type and byte length above are the
+  // renderer validity checks; luminance is not a GPU health signal.
+  reportGpuWatchdogSuccess();
   gpuLastScene = drawScene;
   let outputFrame = frame;
   // Compilation may finish after the original transition deadline. Still
   // fade into the newly ready target instead of clearing its pending origin.
   const softwareTransition = !nativeGpuTransition && (transitionScene
     || gpuPendingFadeOriginFrame
-    || (gpuFadeOriginFrame && performance.now() - gpuFadeStartedAt < 350));
+    || (gpuFadeOriginFrame && !gpuFadeUsesSceneTimeline
+      && performance.now() - gpuFadeStartedAt < 350));
   if (softwareTransition) {
+    if (transitionScene) gpuFadeUsesSceneTimeline = true;
     if (gpuPendingFadeOriginFrame) {
       gpuFadeOriginFrame = gpuPendingFadeOriginFrame;
       gpuPendingFadeOriginFrame = null;
-      gpuFadeStartedAt = performance.now();
+      // Keep the original transition timeline. Resetting the fade clock when
+      // the target shader becomes ready made a cold switch pause and then
+      // replay a second full fade from 0%, which looked like a stutter.
+      if (!gpuFadeStartedAt) gpuFadeStartedAt = performance.now();
     } else if (!gpuFadeOriginFrame) {
-      gpuFadeOriginFrame = gpuLastOutputFrame ? gpuLastOutputFrame.slice() : null;
+      gpuFadeOriginFrame = gpuLastOutputFrame
+        ? gpuFrameBufferPool.copy(gpuLastOutputFrame, [gpuPendingFadeOriginFrame])
+        : null;
       gpuFadeStartedAt = performance.now();
     }
-    const transitionProgressValue = Math.max(0, Math.min(1, (performance.now() - gpuFadeStartedAt) / 350));
+    const sceneProgress = Math.max(
+      Number(scene.blendTransition?.progress || 0),
+      ...(scene.layers || []).map((layer) => Number(layer?.transition?.progress || 0))
+    );
+    const fallbackProgress = gpuFadeStartedAt
+      ? (performance.now() - gpuFadeStartedAt) / 350
+      : 0;
+    const transitionProgressValue = Math.max(0, Math.min(1,
+      transitionScene ? sceneProgress : fallbackProgress));
     if (gpuFadeOriginFrame && gpuFadeOriginFrame.length === frame.length && transitionProgressValue < 1) {
       // Reuse the transition scratch buffer. This path can run for every
       // output tick during a fade; allocating a full RGB frame here creates
@@ -1943,16 +2275,18 @@ function renderGpuFrame() {
       }
     }
   } else {
+    releaseGpuStableFrame(gpuFadeOriginFrame);
+    releaseGpuStableFrame(gpuPendingFadeOriginFrame);
     gpuFadeOriginFrame = null;
     gpuPendingFadeOriginFrame = null;
     gpuFadeStartedAt = 0;
+    gpuFadeUsesSceneTimeline = false;
   }
   // The WebGL readback renderer alternates its two internal buffers. Keep the
   // latest buffer by reference; copying the full RGB frame every tick caused
   // avoidable allocations and reduced steady-state FPS. A defensive copy is
   // made only when a transition needs a stable fade origin.
   gpuLastOutputFrame = outputFrame;
-  const renderMs = Math.max(0, performance.now() - gpuRenderStartedAt);
   return {
     frame: outputFrame,
     renderMs,
@@ -1961,13 +2295,18 @@ function renderGpuFrame() {
 }
 
 function renderGpuLastSceneFrame(startedAt = performance.now(), renderer = "gpu-scene-hold") {
+  // A fallback is entered specifically because the next scene is not ready
+  // or its readback failed. Re-drawing the previous scene here would add a
+  // second GPU draw + synchronous readPixels during the same output tick,
+  // exactly where transition latency is already highest. The last published
+  // buffer is the stable frame the caller needs while warmup continues.
+  if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
+    return { frame: gpuLastOutputFrame, renderMs: Math.max(0, performance.now() - startedAt), renderer: "gpu-buffer-hold" };
+  }
   if (!gpuOutputRenderer?.drawShaderScene || !gpuOutputRenderer?.readFrame || !gpuLastScene) {
-    if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
-      return { frame: gpuLastOutputFrame, renderMs: Math.max(0, performance.now() - startedAt), renderer: "gpu-buffer-hold" };
-    }
     return null;
   }
-  const now = getBeatPosition();
+  const now = getVisualTime();
   const scene = refreshGpuSceneRuntime(gpuLastScene, now);
   if (gpuOutputRenderer.drawShaderScene(scene) === false) {
     if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
@@ -1982,6 +2321,9 @@ function renderGpuLastSceneFrame(startedAt = performance.now(), renderer = "gpu-
 }
 
 function createGpuSceneCandidate(options = {}) {
+  // GPU animation time must not inherit the audio BPM clock. Audio enters the
+  // shader only through the Performance Audio Router parameters and bus.
+  const visualTime = performance.now() / 1000;
   return createGpuSceneCandidateRuntime({
     forceCpuRender: FORCE_CPU_RENDER,
     state,
@@ -2004,8 +2346,8 @@ function createGpuSceneCandidate(options = {}) {
     clampInt,
     width: W,
     height: H,
-    time: t,
-    beat: getBeatPosition(),
+    time: visualTime,
+    beat: visualTime,
     settings
   }, options);
 }
@@ -2800,8 +3142,12 @@ function stepBlend(direction) {
   appCoreDelegates.stepBlend(direction);
 }
 
-function startLayerTransition(layer, previousModules, previousState) {
-  appCoreDelegates.startLayerTransition(layer, previousModules, previousState);
+function startLayerTransition(layer, previousModules, previousState, options) {
+  // Preserve explicit transition controls from live actions. Dropping the
+  // fourth argument made callers requesting an immediate switch or a custom
+  // duration silently fall back to the default fade, which looked like a
+  // random transition jump when actions arrived close together.
+  appCoreDelegates.startLayerTransition(layer, previousModules, previousState, options);
 }
 
 function startBlendTransition(previousMode) {

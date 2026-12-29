@@ -3,9 +3,9 @@ import { getAudioAnimationProfile, listAudioAnimationProfiles, saveAudioAnimatio
 
 const storage = new Map();
 const fakeStorage = { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
-const bass = getAudioAnimationProfile('Bass Pressure', null, fakeStorage);
-assert.equal(bass[0].target, 'scale');
-assert.ok(listAudioAnimationProfiles().includes('shader_drop_mandala'));
-saveAudioAnimationProfile('shader_drop_mandala', [{ target: 'intensity', source: 'drop', mode: 'trigger', amount: 0.9 }], fakeStorage);
-assert.equal(getAudioAnimationProfile('Drop Mandala', null, fakeStorage)[0].amount, 0.9);
+const prism = getAudioAnimationProfile('Prism Field', null, fakeStorage);
+assert.equal(prism[0].target, 'shaderParam0');
+assert.ok(listAudioAnimationProfiles().includes('shader_stellar_gate'));
+saveAudioAnimationProfile('shader_stellar_gate', [{ target: 'shaderParam3', source: 'onset', mode: 'trigger', amount: 0.9 }], fakeStorage);
+assert.equal(getAudioAnimationProfile('Stellar Gate', null, fakeStorage)[0].amount, 0.9);
 console.log('Audio animation profiles: PASS (built-ins, normalization, per-animation persistence).');

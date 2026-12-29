@@ -41,6 +41,7 @@ export function buildShaderWarmupSnapshotRuntime(deps) {
     cross: source.cross ?? state.cross,
     master: source.master ?? state.master,
     gamma: source.gamma ?? settings.gamma,
+    contrast: source.contrast ?? settings.contrast,
     brightnessLimit: source.brightnessLimit ?? settings.brightnessLimit,
     blendMode: source.blendMode ?? state.blendMode,
     time: source.time ?? t,

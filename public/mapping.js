@@ -45,7 +45,7 @@ const state = {
   mapping: normalizeMappingV2(loadMappingV2(localStorage)),
   selectedId: null,
   dirty: false,
-  previewMode: localStorage.getItem('led-engine-mapping-preview-mode') === '2d' ? '2d' : 'routing',
+  previewMode: localStorage.getItem('led-engine-mapping-preview-mode') === 'routing' ? 'routing' : '2d',
   drag2d: null,
   canvasItems: [],
   selectedProbePartIndex: 0,
@@ -110,6 +110,12 @@ const els = {
   previewModeRouting: $('previewModeRouting'),
   previewMode2d: $('previewMode2d'),
   reset2dLayout: $('reset2dLayout'),
+  layoutToolbar: $('layoutToolbar'),
+  layoutColumns: $('layoutColumns'),
+  layoutRowGap: $('layoutRowGap'),
+  layoutSnap: $('layoutSnap'),
+  layoutToolsToggle: $('layoutToolsToggle'),
+  arrangeGridLayout: $('arrangeGridLayout'),
   previewModeHint: $('previewModeHint'),
   summaryReadout: $('summaryReadout'),
   segmentList: $('segmentList'),
@@ -336,6 +342,10 @@ function init() {
   els.previewModeRouting?.addEventListener('click', () => setPreviewMode('routing'));
   els.previewMode2d?.addEventListener('click', () => setPreviewMode('2d'));
   els.reset2dLayout?.addEventListener('click', reset2dLayout);
+  els.arrangeGridLayout?.addEventListener('click', arrangeGridLayout);
+  els.layoutToolsToggle?.addEventListener('click', toggleLayoutTools);
+  els.layoutColumns?.addEventListener('change', syncLayoutGridSettings);
+  els.layoutRowGap?.addEventListener('change', syncLayoutGridSettings);
   els.saveMapping.addEventListener('click', () => { saveAndApply(); });
   els.exportMapping.addEventListener('click', exportMapping);
   els.importMapping.addEventListener('click', importMapping);
@@ -348,6 +358,16 @@ function init() {
   controls.segmentGrid?.addEventListener("keydown", stopSegmentFormControlKeys, true);
 
   els.segmentList.addEventListener('click', (event) => {
+    const reorderButton = event.target.closest('[data-reorder-strip]');
+    if (reorderButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      const card = reorderButton.closest('[data-segment-id]');
+      if (!card) return;
+      const direction = reorderButton.dataset.reorderStrip === 'up' ? -1 : 1;
+      reorderSegmentById(card.dataset.segmentId, direction);
+      return;
+    }
     if (isSegmentFormControl(event.target)) return;
     const card = event.target.closest('[data-segment-id]');
     if (!card) return;
@@ -366,7 +386,8 @@ function init() {
   let draggedSegmentId = '';
   els.segmentList.addEventListener('dragstart', (event) => {
     const card = event.target.closest('[data-segment-id]');
-    if (!card || isSegmentFormControl(event.target)) {
+    const handle = event.target.closest('[data-drag-handle]');
+    if (!card || (isSegmentFormControl(event.target) && !handle)) {
       event.preventDefault();
       return;
     }
@@ -395,13 +416,7 @@ function init() {
     const from = state.mapping.segments.findIndex((segment) => segment.id === draggedSegmentId);
     const to = Number(card.dataset.segmentIndex);
     if (from < 0 || !Number.isInteger(to) || from === to) return;
-    const segments = state.mapping.segments.slice();
-    const [moved] = segments.splice(from, 1);
-    segments.splice(to, 0, moved);
-    state.mapping = normalizeMappingV2({ ...state.mapping, segments });
-    state.selectedId = moved.id;
-    markDirty();
-    scheduleMappingRender37BP({ summary: true, diagnostics: true, preview: true, list: true, editor: true, globals: true, reason: 'reorder-strip-list' });
+    reorderSegment(from, to);
     draggedSegmentId = '';
   });
   els.segmentList.addEventListener('keydown', (event) => {
@@ -461,6 +476,34 @@ function init() {
   renderAll();
 }
 
+function reorderSegmentById(segmentId, direction) {
+  const from = state.mapping.segments.findIndex((segment) => segment.id === segmentId);
+  if (from < 0) return;
+  reorderSegment(from, from + (direction < 0 ? -1 : 1));
+}
+
+function reorderSegment(from, to) {
+  const segments = state.mapping.segments.slice();
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= segments.length || to >= segments.length || from === to) return;
+  const [moved] = segments.splice(from, 1);
+  segments.splice(to, 0, moved);
+  // The list order is the physical pixel-row order. Keep explicit Universe and
+  // startAddress on each strip untouched; only its source row changes.
+  const ordered = segments.map((segment, index) => ({
+    ...segment,
+    source: { ...segment.source, y: index }
+  }));
+  state.mapping = normalizeMappingV2({
+    ...state.mapping,
+    virtual: { ...state.mapping.virtual, height: Math.max(1, ordered.length) },
+    segments: ordered
+  });
+  state.selectedId = moved.id;
+  markDirty();
+  scheduleMappingRender37BP({ summary: true, diagnostics: true, preview: true, list: true, editor: true, globals: true, reason: 'reorder-strip-list' });
+  setStatus(`Řádek ${to + 1}: ${moved.label || moved.id}; Universe zůstal zachován.`);
+}
+
 function isSegmentFormControl(target) {
   return Boolean(target?.closest?.('input, select, textarea, button, label'));
 }
@@ -476,6 +519,7 @@ function preserveViewport(action) {
 }
 
 function stopSegmentFormControlBubble(event) {
+  if (event.target?.closest?.('[data-reorder-strip], [data-drag-handle]')) return;
   if (!isSegmentFormControl(event.target)) return;
   event.stopPropagation();
 }
@@ -555,6 +599,8 @@ function syncGlobalInputs() {
   els.stripCount.value = state.mapping.segments.length;
   const selected = selectedSegment() || state.mapping.segments[0];
   els.defaultPixels.value = selected?.physical?.pixelCount || 300;
+  if (els.layoutColumns) els.layoutColumns.value = String(state.mapping.layout?.columns || 4);
+  if (els.layoutRowGap) els.layoutRowGap.value = String(state.mapping.layout?.rowGap || 20);
 }
 
 function syncGlobalFromInputs() {
@@ -593,7 +639,12 @@ function stripCardHtml(segment, index, selectedId) {
           <strong>${index + 1}. ${escapeHtml(segment.label || segment.id)}</strong>
           <span>${buildStripHeadline(segment)}</span>
         </div>
-        <label class="mini-switch" title="Zapnout/vypnout strip"><input data-field="enabled" type="checkbox" ${checked}><span>${segment.enabled ? 'ON' : 'OFF'}</span></label>
+        <div class="strip-order-tools" aria-label="Pořadí řádku">
+          <button type="button" data-drag-handle class="strip-drag-handle" title="Přetáhni za úchyt pro změnu pořadí" aria-label="Přetáhnout strip">⋮⋮</button>
+          <button type="button" data-reorder-strip="up" title="Posunout řádek nahoru" aria-label="Posunout nahoru" ${index === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" data-reorder-strip="down" title="Posunout řádek dolů" aria-label="Posunout dolů" ${index === state.mapping.segments.length - 1 ? 'disabled' : ''}>↓</button>
+          <label class="mini-switch" title="Zapnout/vypnout strip"><input data-field="enabled" type="checkbox" ${checked}><span>${segment.enabled ? 'ON' : 'OFF'}</span></label>
+        </div>
       </div>
       <div class="strip-meta-row">
         ${badgeHtml(`PX ${p.pixelCount}`)}
@@ -621,6 +672,9 @@ function stripCardHtml(segment, index, selectedId) {
         ${inlineField('pixelStart', 'Source start', 'number', p.pixelStart, '0', '2000000', '1')}
         <label class="field"><span>Direction</span><select data-field="direction">${options(['forward','reverse'], p.direction)}</select></label>
         <label class="field"><span>Color</span><select data-field="colorOrder">${options(['RGB','RBG','GRB','GBR','BRG','BGR'], p.colorOrder)}</select></label>
+        <div class="form-section-title">2D position</div>
+        ${inlineField('sourceX', 'X position', 'number', segment.source?.x || 0, '0', '65535', '1')}
+        ${inlineField('sourceY', 'Y position', 'number', segment.source?.y || 0, '0', '65535', '1')}
         <div class="form-section-title">Correction</div>
         ${inlineRange('brightness', 'Intensity', c.brightness, '0', '1', '0.01')}
         ${inlineRange('gamma', 'Gamma', c.gamma, '0.1', '5', '0.05')}
@@ -822,6 +876,10 @@ function updateStripFromInlineControl(event) {
     updated = { ...current, physical: { ...p, direction: String(raw || 'forward') } };
   } else if (fieldName === 'colorOrder') {
     updated = { ...current, physical: { ...p, colorOrder: String(raw || 'RGB') } };
+  } else if (fieldName === 'sourceX') {
+    updated = { ...current, source: { ...current.source, x: clampInt(raw, 0, 65535, current.source?.x || 0) } };
+  } else if (fieldName === 'sourceY') {
+    updated = { ...current, source: { ...current.source, y: clampInt(raw, 0, 65535, current.source?.y || 0) } };
   } else if (fieldName === 'brightness') {
     updated = { ...current, correction: { ...c, brightness: clampNum(raw, 0, 1, c.brightness) } };
   } else if (fieldName === 'gamma') {
@@ -839,11 +897,12 @@ function updateStripFromInlineControl(event) {
 
   const readout = card.querySelector(`[data-readout="${fieldName}"]`);
   if (readout) readout.textContent = formatNum(control.value);
+  const positionField = ['sourceX', 'sourceY'].includes(String(fieldName || ''));
   const heavyField = ['pixelCount', 'output', 'universe', 'startAddress', 'universeSize', 'outputIp', 'artnetPort', 'pixelStart', 'routeSegments', 'direction', 'colorOrder', 'enabled'].includes(String(fieldName || ''));
   scheduleMappingRender37BP({
     summary: true,
-    diagnostics: heavyField || event.type === 'change',
-    preview: heavyField || event.type === 'change',
+    diagnostics: positionField ? false : (heavyField || event.type === 'change'),
+    preview: positionField ? true : (heavyField || event.type === 'change'),
     editor: false,
     reason: `inline-${fieldName}`
   });
@@ -1470,14 +1529,26 @@ function drawRoutingPreview() {
 function setPreviewMode(mode) {
   state.previewMode = mode === '2d' ? '2d' : 'routing';
   localStorage.setItem('led-engine-mapping-preview-mode', state.previewMode);
+  document.body.classList.toggle('layout-2d-active', state.previewMode === '2d');
   if (els.previewModeRouting) els.previewModeRouting.classList.toggle('active', state.previewMode === 'routing');
   if (els.previewMode2d) els.previewMode2d.classList.toggle('active', state.previewMode === '2d');
+  if (els.layoutToolbar) els.layoutToolbar.classList.toggle('layout-toolbar-hidden', state.previewMode !== '2d');
+  if (state.previewMode !== '2d') {
+    document.body.classList.remove('layout-tools-open');
+    els.layoutToolsToggle?.setAttribute('aria-expanded', 'false');
+  }
+  syncGlobalInputs();
   if (els.previewModeHint) {
     els.previewModeHint.textContent = state.previewMode === '2d'
       ? 'Drag strips in the canvas to place them in the virtual 2D layout. The position is saved with the mapping.'
       : 'Each row is one whole strip. Internal dividers show where that strip is split into patch parts or universes.';
   }
   scheduleMappingRender37BP({ summary: false, preview: true, reason: `preview-mode-${state.previewMode}` });
+}
+
+function toggleLayoutTools() {
+  const isOpen = document.body.classList.toggle('layout-tools-open');
+  els.layoutToolsToggle?.setAttribute('aria-expanded', String(isOpen));
 }
 
 function mappingCanvasMetrics() {
@@ -1582,12 +1653,13 @@ function move2dDrag(event) {
   const point = canvasPointTo2d(event);
   const dx = (point.x - drag.startX) / Math.max(0.0001, drag.scale);
   const dy = (point.y - drag.startY) / Math.max(0.0001, drag.scale);
-  const nextX = Math.max(0, Math.round(drag.originX + dx));
-  const nextY = Math.max(0, Math.round(drag.originY + dy));
-  const segments = state.mapping.segments.map((segment) => segment.id === drag.id
-    ? { ...segment, source: { ...segment.source, x: nextX, y: nextY } }
-    : segment);
-  state.mapping = normalizeMappingV2({ ...state.mapping, segments, virtual: { ...state.mapping.virtual, width: Math.max(state.mapping.virtual.width, nextX + (selectedSegment()?.source?.width || 1)), height: Math.max(state.mapping.virtual.height, nextY + (selectedSegment()?.source?.height || 1)) } });
+  const snap = clampInt(els.layoutSnap?.value, 1, 500, 10);
+  const roundedX = Math.round((drag.originX + dx) / snap) * snap;
+  const roundedY = Math.round((drag.originY + dy) / snap) * snap;
+  const nextX = Math.max(0, roundedX);
+  const nextY = Math.max(0, roundedY);
+  const draggedSegment = state.mapping.segments.find((segment) => segment.id === drag.id);
+  if (draggedSegment) draggedSegment.source = { ...draggedSegment.source, x: nextX, y: nextY };
   state.dirty = true;
   scheduleMappingRender37BP({ summary: false, preview: true, reason: '2d-drag' });
   event.preventDefault();
@@ -1596,8 +1668,20 @@ function move2dDrag(event) {
 function end2dDrag(event) {
   if (!state.drag2d || (event.pointerId != null && state.drag2d.pointerId !== event.pointerId)) return;
   els.canvas.releasePointerCapture?.(state.drag2d.pointerId);
+  const draggedSegment = state.mapping.segments.find((segment) => segment.id === state.drag2d.id);
+  if (draggedSegment) {
+    const width = Math.max(1, Number(draggedSegment.source?.x || 0) + Number(draggedSegment.source?.width || draggedSegment.physical?.pixelCount || 1));
+    const height = Math.max(1, Number(draggedSegment.source?.y || 0) + Number(draggedSegment.source?.height || 1));
+    state.mapping.virtual = {
+      ...state.mapping.virtual,
+      width: Math.max(Number(state.mapping.virtual?.width || 1), width),
+      height: Math.max(Number(state.mapping.virtual?.height || 1), height)
+    };
+    state.mapping = normalizeMappingV2(state.mapping);
+  }
   state.drag2d = null;
   els.canvas.classList.remove('dragging');
+  scheduleMappingRender37BP({ summary: true, preview: true, list: true, reason: '2d-drag-end' });
 }
 
 function reset2dLayout() {
@@ -1610,6 +1694,48 @@ function reset2dLayout() {
   state.mapping = normalizeMappingV2({ ...state.mapping, virtual: { ...state.mapping.virtual, height }, segments });
   state.dirty = true;
   scheduleMappingRender37BP({ summary: true, diagnostics: true, preview: true, list: true, editor: true, globals: true, reason: 'reset-2d-layout' });
+}
+
+function syncLayoutGridSettings() {
+  const columns = clampInt(els.layoutColumns?.value, 1, 64, state.mapping.layout?.columns || 4);
+  const rowGap = clampInt(els.layoutRowGap?.value, 0, 10000, state.mapping.layout?.rowGap || 20);
+  state.mapping = normalizeMappingV2({
+    ...state.mapping,
+    layout: { ...state.mapping.layout, columns, rowGap, units: 'grid' }
+  });
+  state.dirty = true;
+  syncGlobalInputs();
+  scheduleMappingRender37BP({ summary: true, preview: true, reason: 'layout-grid-settings' });
+}
+
+function arrangeGridLayout() {
+  syncLayoutGridSettings();
+  const columns = clampInt(state.mapping.layout?.columns, 1, 64, 4);
+  const rowGap = clampInt(state.mapping.layout?.rowGap, 0, 10000, 20);
+  const columnGap = 40;
+  const maxStripWidth = Math.max(1, ...state.mapping.segments.map((segment) => Number(segment.source?.width || segment.physical?.pixelCount || 1)));
+  const segments = state.mapping.segments.map((segment, index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    const height = Math.max(1, Number(segment.source?.height || 1));
+    return {
+      ...segment,
+      source: {
+        ...segment.source,
+        x: column * (maxStripWidth + columnGap),
+        y: row * (height + rowGap)
+      }
+    };
+  });
+  const width = Math.max(1, ...segments.map((segment) => Number(segment.source.x || 0) + Number(segment.source.width || segment.physical.pixelCount || 1)));
+  const height = Math.max(1, ...segments.map((segment) => Number(segment.source.y || 0) + Number(segment.source.height || 1)));
+  state.mapping = normalizeMappingV2({
+    ...state.mapping,
+    virtual: { ...state.mapping.virtual, width, height },
+    segments
+  });
+  state.dirty = true;
+  scheduleMappingRender37BP({ summary: true, diagnostics: true, preview: true, list: true, globals: true, reason: 'arrange-grid-layout' });
 }
 
 function selectSegmentFromCanvas(event) {
@@ -2163,6 +2289,10 @@ async function sendProbeFrame(kind = 'part') {
       sourceMode: 'explicit-frame',
       mode: 'udp-armed',
       armed: true,
+      // Probe buttons are explicit operator actions. This allows the live
+      // sender guard to distinguish a deliberate mapping test from an
+      // autonomous/debug writer while the master output is running.
+      operatorIntent: true,
       artSyncMode: 'off'
     };
     publishMappingCommand37BL('mapping-test', { kind, stripIndex: selectedIndex(), partIndex: state.selectedProbePartIndex }, `mapping-probe-${kind}`);
@@ -2186,7 +2316,8 @@ function setSelectedStripEnabled(enabled) {
   const segment = selectedSegment();
   if (index < 0 || !segment) return renderProbeStatus('no strip selected');
   setStripEnabledAt(index, enabled);
-  renderProbeStatus(enabled ? 'selected strip ON | press SAVE + APPLY PATCH' : 'selected strip OFF | will be black after SAVE + APPLY PATCH');
+  scheduleLivePatchApply(`selected-strip-${enabled ? 'on' : 'off'}`, 30);
+  renderProbeStatus(enabled ? 'selected strip ON | live patch queued' : 'selected strip OFF | live patch queued');
 }
 
 function setAllStripsEnabled(enabled) {
@@ -2194,7 +2325,8 @@ function setAllStripsEnabled(enabled) {
   state.mapping = normalizeMappingV2({ ...state.mapping, segments: nextSegments });
   markDirty();
   scheduleRenderAll37BP("deferred-render-all");
-  renderProbeStatus(enabled ? 'all strips ON | press SAVE + APPLY PATCH' : 'all strips OFF | output will blackout after SAVE + APPLY PATCH');
+  scheduleLivePatchApply(`all-strips-${enabled ? 'on' : 'off'}`, 30);
+  renderProbeStatus(enabled ? 'all strips ON | live patch queued' : 'all strips OFF | live patch queued');
 }
 
 function setStripEnabledAt(index, enabled) {
@@ -2245,7 +2377,8 @@ function applySelectedStripRgbOrder(order = 'rgb') {
   state.mapping = normalizeMappingV2({ ...state.mapping, segments: nextSegments });
   markDirty();
   scheduleRenderAll37BP("deferred-render-all");
-  renderProbeStatus(`RGB order saved as ${nextOrder.toUpperCase()} | press SAVE + APPLY PATCH`);
+  scheduleLivePatchApply(`rgb-order-${nextOrder}`, 30);
+  renderProbeStatus(`RGB order saved as ${nextOrder.toUpperCase()} | live patch queued`);
 }
 
 async function blackoutProbeFrame() {

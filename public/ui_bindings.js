@@ -1,4 +1,5 @@
 import { bindPreviewWindow } from './runtime/preview_window.js';
+import { deleteCustomPalette, exportCustomPalettes, getCustomPalette, importCustomPalettes, listCustomPalettes, saveCustomPalette } from './runtime/custom_palette_gallery.js';
 
 export function createUiBindings(deps) {
   const {
@@ -82,11 +83,10 @@ export function createUiBindings(deps) {
 
       const switchOptions = {
         warmup: false,
-        // DROP changes both layers in one gesture. Starting two fades here
-        // forces a cold previous+current GPU transition program and can block
-        // the render loop while WebGL compiles it. Keep the performance pad
-        // immediate; regular selector changes retain the configured fade.
-        transition: false,
+        // DROP changes both layers in one gesture. The transition pipeline now
+        // uses a bounded frame-level fade, so both layers keep the configured
+        // fade time without compiling on the live render tick.
+        transition: true,
         preferLoaded: true,
         coalesce: true,
         dropIfBusy: true,
@@ -338,9 +338,15 @@ export function createUiBindings(deps) {
         if (button.id === "previewTabDual") {
           shaderPreviewZoomed = false;
           applyShaderPreviewZoomClass();
+          if (mode === "dual") {
+            state.dualPreviewMode = state.dualPreviewMode === "big" ? "small" : "big";
+            changedReason = `dual-${state.dualPreviewMode}-cycle`;
+          } else {
+            state.dualPreviewMode = "small";
+            changedReason = "dual-small-select";
+          }
           setPreviewMode?.("dual");
           lastNonDebugPreviewMode = "dual";
-          changedReason = "dual-small-select";
         }
         if (button.id === "previewTabDebug") {
           if (mode === "debug") {
@@ -441,13 +447,37 @@ export function createUiBindings(deps) {
   }
 
   function bindStepper(prefix, layer, stateKey, listKey, folder, moduleKey) {
-    byId(`${prefix}_prev`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, -1, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
-    byId(`${prefix}_next`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, 1, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
-    byId(`${prefix}_reset`).addEventListener("click", () => randomizeSingleFile(layer, stateKey, listKey, folder, moduleKey, { warmup: false, transition: true, queueAll: true, coalesce: false, debounceMs: 0 }));
+    // Rapid random/next clicks must keep only the current switch and one latest
+    // pending target. queueAll built an unbounded transition tail; each item
+    // then imported, committed and started another fade after the operator had
+    // already moved on, which could leave the render loop apparently frozen.
+    const switchOptions = { warmup: false, transition: true, queueAll: false, coalesce: true, debounceMs: 12 };
+    byId(`${prefix}_prev`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, -1, switchOptions));
+    byId(`${prefix}_next`).addEventListener("click", () => stepFile(layer, stateKey, listKey, folder, moduleKey, 1, switchOptions));
+    byId(`${prefix}_reset`).addEventListener("click", () => randomizeSingleFile(layer, stateKey, listKey, folder, moduleKey, switchOptions));
   }
 
   function bindLayerTools(layer) {
     byId(`${layer}_params_random`)?.addEventListener("click", () => randomizeLayerParams(layer));
+    byId(`${layer}_params_reset`)?.addEventListener("click", () => {
+      const params = state[layer]?.params;
+      if (!Array.isArray(params)) return;
+      for (let index = 0; index < params.length; index += 1) params[index] = 0.5;
+      syncControls();
+      commitState();
+    });
+    const targetLayer = layer === "l1" ? "l2" : "l1";
+    byId(`${layer}_copy_to_${targetLayer}`)?.addEventListener("click", () => {
+      const source = state[layer];
+      const target = state[targetLayer];
+      if (!source || !target) return;
+      target.params = Array.isArray(source.params) ? source.params.slice(0, 4) : target.params;
+      target.reverse = source.reverse === true;
+      target.mirrorX = source.mirrorX === true;
+      target.mirrorY = source.mirrorY === true;
+      syncControls();
+      commitState();
+    });
     bindCheckbox(`${layer}_reverse`, state[layer], "reverse");
     bindCheckbox(`${layer}_mirror_x`, state[layer], "mirrorX");
     bindCheckbox(`${layer}_mirror_y`, state[layer], "mirrorY");
@@ -524,7 +554,84 @@ export function createUiBindings(deps) {
     const toggle = layerButtons[`${layer}_manual_palette_toggle`];
     const wheel = layerButtons[`${layer}_manual_palette_wheel`];
     const picker = wheel?.closest(".manual-palette-picker");
+    const saveButton = layerButtons[`${layer}_manual_palette_save`];
+    const nameInput = layerButtons[`${layer}_manual_palette_name`];
+    const gallerySelect = layerButtons[`${layer}_manual_palette_gallery`];
+    const loadButton = layerButtons[`${layer}_manual_palette_load`];
+    const updateButton = layerButtons[`${layer}_manual_palette_update`];
+    const deleteButton = layerButtons[`${layer}_manual_palette_delete`];
+    const galleryPreview = layerButtons[`${layer}_manual_palette_gallery_preview`];
+    const exportButton = layerButtons[`${layer}_manual_palette_export`];
+    const importButton = layerButtons[`${layer}_manual_palette_import`];
+    const importFile = layerButtons[`${layer}_manual_palette_import_file`];
     if (!toggle || !wheel) return;
+
+    saveButton?.addEventListener("click", () => {
+      const name = nameInput?.value?.trim();
+      const palette = state[layer].manualPalette;
+      const saved = saveCustomPalette(name, palette.colors);
+      if (!saved) {
+        nameInput?.focus();
+        return;
+      }
+      refreshCustomGallery();
+      saveButton.textContent = "SAVED";
+      setTimeout(() => { if (saveButton.isConnected) saveButton.textContent = "SAVE TO GALLERY"; }, 900);
+    });
+    const refreshCustomGallery = () => {
+      if (!gallerySelect) return;
+      gallerySelect.innerHTML = '<option value="">CUSTOM PALETTES</option>' + listCustomPalettes().map(name => `<option value="${name}">${name}</option>`).join('');
+      renderGalleryPreview();
+    };
+    const renderGalleryPreview = () => {
+      if (!galleryPreview) return;
+      const colors = getCustomPalette(gallerySelect?.value);
+      galleryPreview.innerHTML = colors?.length
+        ? colors.map(color => `<span style="background:rgb(${color.join(',')})" title="rgb(${color.join(',')})"></span>`).join('')
+        : '<small>Vyber vlastní paletu</small>';
+    };
+    refreshCustomGallery();
+    gallerySelect?.addEventListener("change", () => {
+      if (gallerySelect.value && nameInput) nameInput.value = gallerySelect.value;
+      renderGalleryPreview();
+    });
+    loadButton?.addEventListener("click", () => {
+      const colors = getCustomPalette(gallerySelect?.value);
+      if (!colors) return;
+      const palette = state[layer].manualPalette;
+      palette.colors = colors.map(color => `#${color.map(channel => Math.round(channel).toString(16).padStart(2, "0")).join("")}`);
+      while (palette.colors.length < 3) palette.colors.push("#000000");
+      palette.active = [true, true, colors.length > 2];
+      palette.enabled = true;
+      syncControls();
+      commitState();
+    });
+    updateButton?.addEventListener("click", () => {
+      const name = gallerySelect?.value || nameInput?.value?.trim();
+      const palette = state[layer].manualPalette;
+      if (!name || !saveCustomPalette(name, palette.colors)) return;
+      refreshCustomGallery();
+      if (gallerySelect) gallerySelect.value = name;
+      if (nameInput) nameInput.value = name;
+      renderGalleryPreview();
+      updateButton.textContent = "UPDATED";
+      setTimeout(() => { if (updateButton.isConnected) updateButton.textContent = "UPDATE"; }, 900);
+    });
+    deleteButton?.addEventListener("click", () => {
+      if (!gallerySelect?.value || !deleteCustomPalette(gallerySelect.value)) return;
+      refreshCustomGallery();
+    });
+    exportButton?.addEventListener("click", () => {
+      const blob = new Blob([exportCustomPalettes()], { type: "application/json" });
+      const url = URL.createObjectURL(blob); const link = document.createElement("a");
+      link.href = url; link.download = "leddj-custom-palettes.json"; link.click(); URL.revokeObjectURL(url);
+    });
+    importButton?.addEventListener("click", () => importFile?.click());
+    importFile?.addEventListener("change", async () => {
+      const file = importFile.files?.[0]; if (!file) return;
+      try { importCustomPalettes(await file.text()); refreshCustomGallery(); } catch {}
+      importFile.value = "";
+    });
 
     toggle.addEventListener("click", () => {
       const previousState = cloneLayerState(state[layer]);

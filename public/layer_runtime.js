@@ -28,6 +28,7 @@ export function createLayerRuntime(deps) {
     clamp01,
     fallbackColor,
     getBeatPosition,
+    getVisualTime = () => performance.now() / 1000,
     transitionProgress,
     easeInOut,
     WRef,
@@ -48,6 +49,7 @@ export function createLayerRuntime(deps) {
     table: new Uint8ClampedArray(256)
   };
   const manualPaletteRgbCache = new WeakMap();
+  const manualPaletteGpuPayloadCache = new WeakMap();
   const phasePreservingTime = createPhasePreservingTime();
   let frameOutputCorrectionTable = null;
   let frameRenderTime = null;
@@ -69,6 +71,7 @@ export function createLayerRuntime(deps) {
     if (previous && previous.t === renderT && previous.params === params
       && previous.speed === params?.[1] && previous.modules === layerModules
       && previous.audioState === audioState) return previous;
+    const normParams = normalizedParams(params);
     const next = {
       t: renderT,
       params,
@@ -77,10 +80,10 @@ export function createLayerRuntime(deps) {
       audioState,
       layerT: phasePreservingTime(layerState, layerTime(layerState), params,
         layerModules?.anim?.name || layerModules?.anim?.meta?.name || layerState?.animationId || ''),
-      normParams: normalizedParams(params),
+      normParams,
       audioParams: audioReactiveParams(
         layerModules?.anim?.name || layerModules?.anim?.meta?.name || layerModules?.anim?.id || layerState?.animationId,
-        normalizedParams(params),
+        normParams,
         audioState
       ),
       invWidth: frameWidth > 1 ? 1 / (frameWidth - 1) : 0,
@@ -135,18 +138,23 @@ export function createLayerRuntime(deps) {
   function applyOutputCorrection(color) {
     const table = frameOutputCorrectionTable || getOutputCorrectionTable();
     return [
-      table[color[0] | 0] | 0,
-      table[color[1] | 0] | 0,
-      table[color[2] | 0] | 0
+      table[outputCorrectionIndex(color[0])] | 0,
+      table[outputCorrectionIndex(color[1])] | 0,
+      table[outputCorrectionIndex(color[2])] | 0
     ];
   }
 
   function applyOutputCorrectionInPlace(color, target) {
     const table = frameOutputCorrectionTable || getOutputCorrectionTable();
-    target[0] = table[color[0] | 0] | 0;
-    target[1] = table[color[1] | 0] | 0;
-    target[2] = table[color[2] | 0] | 0;
+    target[0] = table[outputCorrectionIndex(color[0])] | 0;
+    target[1] = table[outputCorrectionIndex(color[1])] | 0;
+    target[2] = table[outputCorrectionIndex(color[2])] | 0;
     return target;
+  }
+
+  function outputCorrectionIndex(value) {
+    const numeric = Number(value);
+    return Math.max(0, Math.min(255, Number.isFinite(numeric) ? numeric : 0)) | 0;
   }
 
   function getOutputCorrectionTable() {
@@ -160,7 +168,10 @@ export function createLayerRuntime(deps) {
     const table = outputCorrectionCache.table;
     for (let value = 0; value < 256; value += 1) {
       const normalized = clamp01((value / 255) * gain);
-      table[value] = clamp(Math.pow(normalized, gamma) * 255) | 0;
+      // Gamma is a display/LED response compensation. Applying gamma directly
+      // (pow(value, 2.2)) crushes the midtones and made the default output
+      // visibly too dark. Use the inverse curve consistently with the GPU.
+      table[value] = clamp(Math.pow(normalized, 1 / gamma) * 255) | 0;
     }
     outputCorrectionCache.key = key;
     return table;
@@ -231,6 +242,30 @@ export function createLayerRuntime(deps) {
     return rgb;
   }
 
+  function gpuManualPalettePreviewPayload(palette) {
+    if (!palette || typeof palette !== "object") {
+      return { enabled: false, count: 0, colors: new Float32Array(9) };
+    }
+    const rgb = getManualPaletteRgbColors(palette);
+    const cached = manualPaletteGpuPayloadCache.get(palette);
+    if (cached && cached.rgb === rgb && cached.enabled === Boolean(palette.enabled)) return cached.payload;
+    const colors = new Float32Array(9);
+    const active = palette.enabled ? rgb.slice(0, 3) : [];
+    active.forEach((color, index) => {
+      const offset = index * 3;
+      colors[offset] = clamp01((Number(color?.[0]) || 0) / 255);
+      colors[offset + 1] = clamp01((Number(color?.[1]) || 0) / 255);
+      colors[offset + 2] = clamp01((Number(color?.[2]) || 0) / 255);
+    });
+    const payload = {
+      enabled: Boolean(palette?.enabled),
+      count: active.length,
+      colors
+    };
+    manualPaletteGpuPayloadCache.set(palette, { rgb, enabled: payload.enabled, payload });
+    return payload;
+  }
+
   function renderLayerColor(layerKey, layerState, layerModules, x, y) {
     if (!layerModules.anim?.render || (!layerModules.palette?.color && !layerState.manualPalette?.enabled)) {
       return fallbackColor(x, y);
@@ -246,13 +281,22 @@ export function createLayerRuntime(deps) {
         // RGB-returning musical shaders must still pass through the selected
         // layer palette. Treat shader luminance as the palette coordinate so
         // palette selection remains authoritative for every animation type.
-        const red = clamp(rendered[0]);
-        const green = clamp(rendered[1]);
-        const blue = clamp(rendered[2]);
-        const paletteValue = clamp01((red * 0.2126 + green * 0.7152 + blue * 0.0722) / 255);
+        // Musical RGB shaders return normalized channels (0..1), while a few
+        // legacy modules still return byte channels (0..255). The old code
+        // clamped first and then divided by 255 unconditionally, collapsing
+        // normalized RGB into the very first dark palette stop. That made
+        // most palettes look like the same weak blue/red base.
+        const rawRed = Number(rendered[0]) || 0;
+        const rawGreen = Number(rendered[1]) || 0;
+        const rawBlue = Number(rendered[2]) || 0;
+        const byteScale = Math.max(Math.abs(rawRed), Math.abs(rawGreen), Math.abs(rawBlue)) > 1 ? 1 / 255 : 1;
+        const red = clamp(rawRed * byteScale);
+        const green = clamp(rawGreen * byteScale);
+        const blue = clamp(rawBlue * byteScale);
+        const paletteValue = clamp01(red * 0.2126 + green * 0.7152 + blue * 0.0722);
         if (layerState.manualPalette?.enabled) return manualPaletteColor(layerState.manualPalette, paletteValue);
         const color = layerModules.palette?.color?.(paletteValue);
-        return color ? [clamp(color[0]), clamp(color[1]), clamp(color[2])] : [red, green, blue];
+        return color ? [clamp(color[0]), clamp(color[1]), clamp(color[2])] : [red * 255, green * 255, blue * 255];
       }
       const value = normalizeValue(rendered);
       if (layerState.manualPalette?.enabled) return manualPaletteColor(layerState.manualPalette, value);
@@ -363,15 +407,23 @@ export function createLayerRuntime(deps) {
       return;
     }
 
+    const gpuPreviewModule = modules[layer].anim?.gpu;
+    // Raw selector previews use a synchronous WebGL program path. Never let
+    // that cold compile run while the live renderer owns the frame deadline;
+    // a layer change must remain non-blocking and the selector can retry once
+    // live output is stopped.
+    const gpuPreviewRequested = !FORCE_CPU_LAYER_PREVIEW
+      && !liveOutputActive
+      && Boolean(gpuPreviewModule);
     if (
-      !FORCE_CPU_LAYER_PREVIEW &&
-      modules[layer].anim?.gpu &&
-      !state[layer].manualPalette?.enabled &&
-      renderShaderLayerCanvas(previewCanvas, modules[layer].anim.gpu, {
+      gpuPreviewRequested &&
+      renderShaderLayerCanvas(previewCanvas, gpuPreviewModule, {
+        nonBlocking: true,
         time: layerTime(state[layer]),
-        beat: getBeatPosition(),
+        beat: getVisualTime(),
         params: audioReactiveParams(modules[layer].anim.name || modules[layer].anim.meta?.name || modules[layer].anim.id || state[layer].animationId, normalizedParams(state[layer].params), getAudioReactiveState()),
         paletteFile: state[layer].paletteFile,
+        manualPalette: gpuManualPalettePreviewPayload(state[layer].manualPalette),
         flip: state[layer].reverse,
         mirrorX: state[layer].mirrorX,
         mirrorY: state[layer].mirrorY
@@ -381,6 +433,25 @@ export function createLayerRuntime(deps) {
         const cached = previewContext.getImageData(0, 0, previewCanvas.width, previewCanvas.height);
         rawPreviewSessionCache.write(cacheKey, cached);
       }
+      updateAnimationSelectorBackground(layer, previewCanvas, now);
+      return;
+    }
+
+    // GPU animations must not silently fall through to the legacy CPU
+    // compositor. That made a failed/cold shader look like a successful CPU
+    // preview and hid the real GPU problem. Keep the selector visibly marked
+    // as GPU-pending; the next preview tick retries the WebGL renderer.
+    if (gpuPreviewRequested) {
+      previewContext.fillStyle = "#10131c";
+      previewContext.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+      previewContext.strokeStyle = "#ffb347";
+      previewContext.lineWidth = 2;
+      previewContext.strokeRect(1, 1, Math.max(0, previewCanvas.width - 2), Math.max(0, previewCanvas.height - 2));
+      previewContext.fillStyle = "#ffb347";
+      previewContext.font = "10px sans-serif";
+      previewContext.textAlign = "center";
+      previewContext.textBaseline = "middle";
+      previewContext.fillText("GPU shader čeká", previewCanvas.width / 2, previewCanvas.height / 2);
       updateAnimationSelectorBackground(layer, previewCanvas, now);
       return;
     }

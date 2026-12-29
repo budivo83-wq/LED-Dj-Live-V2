@@ -30,6 +30,7 @@ export function createLayerModuleSwitcher({
   scheduleCpuPrewarm,
   scheduleNearbyWarmup,
   startLayerTransition,
+  cancelLayerTransition,
   getGpuReady = () => true,
   isGpuRenderActive = () => false,
   isTransitionActive = () => false,
@@ -52,6 +53,33 @@ export function createLayerModuleSwitcher({
   function clearManaged37CE(id) {
     try { window.__budilightRuntimeLoopRegistry37CE?.clear?.(id); } catch {}
     try { clearTimeout(id); } catch {}
+  }
+
+  function waitForRenderOpportunity() {
+    return new Promise((resolve) => {
+      let settled = false;
+      let fallbackTimer = 0;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer) clearManaged37CE(fallbackTimer);
+        resolve();
+      };
+      const hiddenWindow = typeof document !== "undefined" && document.hidden === true;
+      if (hiddenWindow || typeof requestAnimationFrame !== "function") {
+        managedTimeout37CE('next-frame-hidden-resolve', finish, 0, { managed: false });
+        return;
+      }
+      // RAF gives the active output clock one opportunity to run. The timer
+      // prevents a throttled or hidden window from holding module loading
+      // indefinitely when RAF never arrives.
+      fallbackTimer = managedTimeout37CE('next-frame-timeout', finish, 32, { managed: false });
+      try {
+        requestAnimationFrame(() => managedTimeout37CE('next-frame-resolve', finish, 0, { managed: false }));
+      } catch {
+        finish();
+      }
+    });
   }
 
   function scheduleUiSync(delayMs = 0) {
@@ -84,6 +112,10 @@ export function createLayerModuleSwitcher({
 
   async function switchLayerModule(layer, stateKey, folder, moduleKey, file, options = {}) {
     if (!file) return;
+    // Cancel the visible transition immediately, before the dynamic import.
+    // Otherwise an old fade can keep the renderer on an obsolete scene while
+    // the newly selected module is still loading.
+    cancelLayerTransition?.(layer, "new-module-request");
     const switchGeneration = ++warmupGeneration37EQ;
     const previousModules = captureLayerModules(layer);
     const previousState = cloneLayerState(state[layer]);
@@ -123,10 +155,7 @@ export function createLayerModuleSwitcher({
     const sourceList = moduleKey === "anim" ? lists?.[`${layer}Anims`] : lists?.[`${layer}Palettes`];
     // Yield one frame before the dynamic import. This lets any currently due
     // output tick run before the browser evaluates a new shader/animation module.
-    await new Promise((resolve) => {
-      try { requestAnimationFrame(() => managedTimeout37CE('next-frame-resolve', resolve, 0, { managed: false })); }
-      catch { managedTimeout37CE('next-frame-resolve-fallback', resolve, 0, { managed: false }); }
-    });
+    await waitForRenderOpportunity();
     const loadedModule = await loadModule(resolveModulePath(folder, file, sourceList));
 
     if (pendingModuleLoads[layer][moduleKey] !== loadId) {
@@ -153,60 +182,26 @@ export function createLayerModuleSwitcher({
       getShaderPreloadManager?.()?.markShaderSwitch?.(switchedAt);
       schedulerDebugState.lastShaderSwitchAt = switchedAt;
     }
-    // STEP22NY: keep the animation switch hot path output-safe.  The old path
-    // did neighbor shader preload, current-scene warmup and CPU prewarm right
-    // inside the click/change await chain; on Raspberry/Chromium that produces
-    // the visible 0.5-2s freeze and drops the ArtNet stream.  Commit the module
-    // first, start the fade, and let warmups run later only when the browser is idle.
-    const deferWarmup = (cb, delay = 650) => {
-      const run = () => {
-        if (switchGeneration !== warmupGeneration37EQ) return;
-        if (isTransitionActive()) {
-          managedTimeout37CE('deferred-warmup-after-transition', run, 350, { liveFactor: 1.5, hiddenFactor: 2, maxMs: 2500 });
-          return;
-        }
-        try { cb?.(); } catch (error) { console.warn("deferred switch warmup failed", error); }
-      };
-      if (typeof requestIdleCallback === "function") managedTimeout37CE('deferred-warmup-idle', () => requestIdleCallback(run, { timeout: 1200 }), delay, { liveFactor: 1.8, hiddenFactor: 3, maxMs: 5000 });
-      else managedTimeout37CE('deferred-warmup', run, delay, { liveFactor: 1.8, hiddenFactor: 3, maxMs: 5000 });
-    };
-    if (moduleKey === "anim") {
-      rememberShaderWarmupScene();
-      rememberShaderModuleWarmup(layer, folder, options.files, file);
-      if (allowWarmup) deferWarmup(() => preloadNeighborShaders(layer, folder, lists[`${layer}Anims`], file), 900);
-      // Runtime GPU path: queue the selected scene even when optional
-      // neighbour warmups are disabled. Compilation waits until the fade ends;
-      // output holds the last valid GPU frame instead of using CPU fallback.
-      // Queue immediately; the queue itself waits for an active fade to end.
-      // Waiting 900ms here left the scene cold after the 350ms fade and made
-      // the transition look frozen or fall through to bootstrap rendering.
-      deferWarmup(() => warmupCurrentShaderScene(), 120);
-    }
-    if (allowWarmup && !strictStartupPrewarm) deferWarmup(() => warmupCurrentShaderScene(), 750);
-    setCpuPrewarmDone(false);
-    if (allowWarmup) deferWarmup(() => scheduleCpuPrewarm(), 1200);
-    // STEP22OA: pre-import only the two neighbours after the switch has settled.
-    // This removes most freezes on +/- / random without compiling shaders in the
-    // click path. The queue itself is idle-chunked in module_warmup.js.
-    if (allowWarmup && options.files && typeof scheduleNearbyWarmup === "function") {
-      deferWarmup(() => scheduleNearbyWarmup(folder, options.files, file), 1800);
-    }
+    // Runtime switches perform no delayed snapshot, neighbour import, CPU
+    // prewarm or GPU warmup. Those jobs used to wake 120-1800 ms after a click
+    // and caused intermittent freezes after an otherwise smooth fade. The
+    // complete catalog is prepared at startup; runtime only swaps the module
+    // and advances the transition state.
     // Run the configured fade unless a live performance action explicitly
     // requests an immediate switch (DROP uses this to avoid compiling a cold
-    // transition shader twice while changing both layers).
-    // Animation module swaps can require a cold GPU program. A fade would
-    // then force the live path through the slower compatibility compositor.
-    // Keep animation changes frame-safe and immediate; blend transitions and
-    // parameter transitions remain available elsewhere.
-    // A GPU fade needs the target scene program to be ready. On the first
-    // switch after a cold runner, starting the fade first makes the render
-    // path compile synchronously and freezes the whole app. Switch directly,
-    // then let the deferred warmup prepare later fades. CPU-only rendering
-    // keeps its normal transitions.
+    // transition shader twice while changing both layers). Palette changes
+    // are uniform-only: fading them through the full previous-layer shader
+    // evaluates the animation twice per pixel and causes a visible hitch.
+    // Keep the transition metadata even while a target GPU program is pending.
+    // The render pipeline uses a bounded CPU fade during this window, so the
+    // operator gets the configured fade instead of an immediate cut and a cold
+    // shader cannot block the live loop.
     const allowAnimationFade = options.transition !== false
-      && (!isGpuRenderActive() || getGpuReady() === true);
+      && options.allowShaderTransition !== false;
     if (allowAnimationFade) {
-      startLayerTransition(layer, previousModules, previousState);
+      startLayerTransition(layer, previousModules, previousState, {
+        durationMs: undefined
+      });
     } else {
       startLayerTransition(layer, null, null);
     }

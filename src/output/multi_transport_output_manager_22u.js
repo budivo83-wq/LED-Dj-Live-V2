@@ -72,7 +72,7 @@ function createArtNetAdapter(options = {}) {
   const scheduler = options.scheduler || createArtNetTransportScheduler22P({
     host: options.host || options.targetIp || '2.1.1.30',
     port: options.port || 6454,
-    fps: options.fps || 44,
+    fps: options.fps || 60,
     stripCount: options.stripCount || 8,
     pixelsPerStrip: options.pixelsPerStrip || 300,
     pixelsPerUniverse: options.pixelsPerUniverse || 170,

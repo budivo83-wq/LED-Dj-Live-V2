@@ -54,7 +54,7 @@ export function createUiStateSync(deps) {
 
   function stableFxSignature(name) {
     const fx = state?.[name] || {};
-    return [fx.mode, fx.amount, fx.rate, fx.flash, fx.hold].join("|");
+    return `${fx.mode ?? ""}|${fx.amount ?? ""}|${fx.rate ?? ""}|${fx.flash ?? ""}|${fx.hold ?? ""}`;
   }
 
   function runDirtySync(region, signature, fn) {
@@ -105,7 +105,22 @@ export function createUiStateSync(deps) {
     if (!el) return;
     const next = String(value);
     if (sameUiValue(`style:${key}:${prop}`, next)) return;
-    el.style.setProperty(prop, next);
+    if (next) el.style.setProperty(prop, next);
+    else el.style.removeProperty(prop);
+  }
+
+  function setDisabledOnce(el, disabled) {
+    if (!el) return;
+    const next = Boolean(disabled);
+    if (el.disabled === next) return;
+    el.disabled = next;
+  }
+
+  function setAttributeOnce(el, name, value) {
+    if (!el) return;
+    const next = String(value);
+    if (el.getAttribute(name) === next) return;
+    el.setAttribute(name, next);
   }
 
   function syncOutputCards(detail) {
@@ -113,13 +128,13 @@ export function createUiStateSync(deps) {
     const serialFps = Math.max(0, Math.round(Number(currentSerialSettings?.fps || 0) || 0));
     const serialText = detail.serial ? `SER ${serialFps || "ON"}` : "SER OFF";
     const liveOutputLiteUi = detail.enabled === true;
-    documentRef.body?.classList?.toggle("live-output-lite-ui", liveOutputLiteUi);
+    setClassOnce(documentRef.body, "live-output-lite-ui", liveOutputLiteUi, "body");
     if (controls.outputState) setTextOnce(controls.outputState, detail.enabled ? "ON" : "OFF", "outputState");
     if (controls.outputDetail) {
       const mode = String(detail.outputMode || "preview").toUpperCase();
       const outputText = detail.enabled ? mode : "PREVIEW";
       setTextOnce(controls.outputDetail, `${outputText} | ${serialText}`, "outputDetail");
-      controls.outputDetail.title = detail.serial ? `Serial output active, ${serialFps || 0} FPS` : "Serial output off";
+      setAttributeOnce(controls.outputDetail, "title", detail.serial ? `Serial output active, ${serialFps || 0} FPS` : "Serial output off");
     }
   }
 
@@ -138,7 +153,11 @@ export function createUiStateSync(deps) {
     const compileMs = Number(detail?.shaderLastCompileMs || 0).toFixed(1);
     const lazyQueued = Number(detail?.shaderLazyQueued || 0);
     const drops = Number(detail?.outputDropped || 0);
-    const info = `Renderer ${renderer} | GPU ${getGpuReady() ? "READY" : "WARMUP"} | Mode ${mode} | Compile ${compileMs}ms | LazyQ ${lazyQueued} | Drop ${drops} | Blend ${state.blendMode}`;
+    const gpuDiagnostics = globalThis.leddjGpuDiagnostics || {};
+    const gpuFault = gpuDiagnostics.fault || "none";
+    const gpuWatchdog = gpuDiagnostics.watchdog || "idle";
+    const fps = Number(detail?.previewFps || detail?.fps || 0);
+    const info = `Renderer ${renderer} | GPU ${getGpuReady() ? "READY" : "WARMUP"} | Mode ${mode} | FPS ${fps > 0 ? fps.toFixed(1) : "—"} | Compile ${compileMs}ms | LazyQ ${lazyQueued} | Drop ${drops} | Fault ${gpuFault} | Watchdog ${gpuWatchdog} | Blend ${state.blendMode}`;
 
     if (controls.shaderDebugInfo) setTextOnce(controls.shaderDebugInfo, info, "shaderDebugInfo");
     if (controls.shaderL1Name) setTextOnce(controls.shaderL1Name, l1Gpu?.functionName || state.l1.animFile || "--", "shaderL1Name");
@@ -172,15 +191,12 @@ export function createUiStateSync(deps) {
     uiSync?.renderBlendOptions();
   }
 
-  function syncPaletteSelectPreview(select, paletteModule, file) {
+  function syncPaletteSelectPreview(select, paletteModule, file, key = "palette") {
     if (!select) return;
     const gradient = paletteModule?.color ? paletteSelectGradient(paletteModule) : "";
-    if (gradient) {
-      select.style.setProperty("--palette-swatch", gradient);
-    } else {
-      select.style.removeProperty("--palette-swatch");
-    }
-    select.title = cleanModuleName(file || select.value || "--");
+    setStyleOnce(select, "--palette-swatch", gradient, `${key}:swatch`);
+    const title = cleanModuleName(file || select.value || "--");
+    setAttributeOnce(select, "title", title);
   }
 
   function paletteSelectGradient(paletteModule) {
@@ -214,20 +230,20 @@ export function createUiStateSync(deps) {
     palette.selected = selected;
     palette.colors = colors;
     palette.active = active;
-    root.classList.toggle("active", palette.enabled);
-    root.classList.toggle("is-collapsed", manualPaletteCollapsed[layer] === true);
-    root.style.setProperty("--manual-selected-color", selectedColor);
-    root.style.setProperty("--manual-c1", colors[0]);
-    root.style.setProperty("--manual-c2", colors[1]);
-    root.style.setProperty("--manual-c3", colors[2]);
-    toggle.textContent = `MAN PAL ${palette.enabled ? "ON" : "OFF"}`;
-    toggle.classList.toggle("active", palette.enabled);
-    toggle.style.setProperty("--manual-selected-color", selectedColor);
-    toggle.style.setProperty("--manual-gradient", manualGradient);
+    setClassOnce(root, "active", palette.enabled, `${layer}_manual_palette`);
+    setClassOnce(root, "is-collapsed", manualPaletteCollapsed[layer] === true, `${layer}_manual_palette`);
+    setStyleOnce(root, "--manual-selected-color", selectedColor, `${layer}_manual_palette`);
+    setStyleOnce(root, "--manual-c1", colors[0], `${layer}_manual_palette`);
+    setStyleOnce(root, "--manual-c2", colors[1], `${layer}_manual_palette`);
+    setStyleOnce(root, "--manual-c3", colors[2], `${layer}_manual_palette`);
+    setTextOnce(toggle, `MAN PAL ${palette.enabled ? "ON" : "OFF"}`, `${layer}_manual_palette_toggle`);
+    setClassOnce(toggle, "active", palette.enabled, `${layer}_manual_palette_toggle`);
+    setStyleOnce(toggle, "--manual-selected-color", selectedColor, `${layer}_manual_palette_toggle`);
+    setStyleOnce(toggle, "--manual-gradient", manualGradient, `${layer}_manual_palette_toggle`);
     if (collapse) {
       const collapsed = manualPaletteCollapsed[layer] === true;
-      collapse.textContent = collapsed ? "▼" : "▲";
-      collapse.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      setTextOnce(collapse, collapsed ? "▼" : "▲", `${layer}_manual_palette_collapse`);
+      setAttributeOnce(collapse, "aria-expanded", collapsed ? "false" : "true");
     }
     drawManualPaletteWheel(wheel, colors[selected]);
 
@@ -235,12 +251,12 @@ export function createUiStateSync(deps) {
       const button = layerButtons[`${layer}_manual_palette_slot_${index}`];
       const wrap = layerButtons[`${layer}_manual_palette_slot_wrap_${index}`];
       if (!button) continue;
-      button.classList.toggle("active", selected === index);
-      button.classList.toggle("enabled", active[index]);
-      button.style.setProperty("--slot-color", colors[index]);
-      button.title = colors[index];
-      wrap?.classList.toggle("enabled", active[index]);
-      wrap?.classList.toggle("selected", selected === index);
+      setClassOnce(button, "active", selected === index, `${layer}_manual_palette_slot_${index}`);
+      setClassOnce(button, "enabled", active[index], `${layer}_manual_palette_slot_${index}`);
+      setStyleOnce(button, "--slot-color", colors[index], `${layer}_manual_palette_slot_${index}`);
+      setAttributeOnce(button, "title", colors[index]);
+      setClassOnce(wrap, "enabled", active[index], `${layer}_manual_palette_slot_wrap_${index}`);
+      setClassOnce(wrap, "selected", selected === index, `${layer}_manual_palette_slot_wrap_${index}`);
     }
   }
 
@@ -277,20 +293,25 @@ export function createUiStateSync(deps) {
     setClassOnce(controls.previewPanel, "active", state.previewOpen, "previewPanel");
     setClassOnce(controls.previewBtn, "active", state.previewOpen, "previewBtn");
     syncFullscreenButtonLabel(controls.menuFullscreenBtn, documentRef);
-    syncPreviewModeControls();
+    runDirtySync("transportPreviewHelpers", [
+      state.previewOpen, state.previewMode, state.pixelPreviewMode, state.shaderPreviewMode,
+      state.stagePreviewVariant, settings?.previewMode, settings?.masterDisplayMode
+    ].join("|"), syncPreviewModeControls);
     setValueOnce(controls.master, state.master, "master");
-    syncMasterValue();
+    runDirtySync("transportMasterHelper", [state.enabled, state.master].join("|"), syncMasterValue);
     setValueOnce(controls.cross, state.cross, "cross");
     setStyleOnce(controls.cross, "--cross-pos", `${state.cross * 100}%`, "cross");
-    syncCrossMouseControl();
+    runDirtySync("transportCrossHelper", [
+      state.enabled, state.previewOpen, state.cross, settings?.crossfaderPlacement
+    ].join("|"), syncCrossMouseControl);
     setSelectValueOnce(controls.bpmSource, state.bpmSource, "bpmSource");
     setValueOnce(controls.bpm, state.bpm, "bpm");
     setTextOnce(controls.bpmValue, state.bpm.toFixed(1), "bpmValue");
     const audioBpm = state.bpmSource === "audio";
-    if (controls.bpm) controls.bpm.disabled = audioBpm;
-    if (controls.bpmMinus) controls.bpmMinus.disabled = audioBpm;
-    if (controls.bpmPlus) controls.bpmPlus.disabled = audioBpm;
-    if (controls.tapBtn) controls.tapBtn.disabled = audioBpm;
+    setDisabledOnce(controls.bpm, audioBpm, "bpm");
+    setDisabledOnce(controls.bpmMinus, audioBpm, "bpmMinus");
+    setDisabledOnce(controls.bpmPlus, audioBpm, "bpmPlus");
+    setDisabledOnce(controls.tapBtn, audioBpm, "tapBtn");
   }
 
   function syncLayerRegion(layer) {
@@ -299,7 +320,7 @@ export function createUiStateSync(deps) {
     const palette = controls[`${layer}Palette`];
     setSelectValueOnce(anim, layerState.animFile, `${layer}Anim`);
     setSelectValueOnce(palette, layerState.paletteFile, `${layer}Palette`);
-    syncPaletteSelectPreview(palette, modules[layer].palette, layerState.paletteFile);
+    syncPaletteSelectPreview(palette, modules[layer].palette, layerState.paletteFile, `${layer}Palette`);
     for (let index = 0; index < 4; index += 1) {
       setValueOnce(sliders[`${layer}_p${index + 1}`], layerState.params[index], `${layer}_p${index + 1}`);
     }

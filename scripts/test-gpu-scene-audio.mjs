@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createGpuSceneCandidateRuntime, refreshGpuSceneRuntime } from '../public/runtime/gpu_scene_orchestration.js';
 import { setAudioReactiveSnapshot, audioReactiveParams } from '../public/runtime/audio_reactive_state.js';
+import { saveAudioRouterConfig } from '../public/runtime/audio_router.js';
 
 const layer = () => ({ params: [0.2, 0.2, 0.2, 0.2], master: 1 });
 const anim = { name: 'Bass Pressure', gpu: { functionName: 'testBass' } };
@@ -16,6 +17,7 @@ const deps = {
   settings: { brightnessLimit: 1, gamma: 1 }, time: 12.5, width: 16, height: 16
 };
 const at = Date.now();
+saveAudioRouterConfig({ active: true, routes: [{ source: 'bass', target: 'shaderParam3', mode: 'add', amount: 0.5, curve: 'linear' }] });
 setAudioReactiveSnapshot({ enabled: true, at, values: { bass: 1, beatPulse: 1 } });
 const first = createGpuSceneCandidateRuntime(deps);
 assert.ok(first.layers[0].params[3] > 0.2);

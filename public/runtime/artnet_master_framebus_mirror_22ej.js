@@ -9,8 +9,6 @@
   const CHANNEL_NAME = 'budilight-master-framebus-v1';
   const DEFAULT_FPS = 60;
   const OUTPUT_LOCK_FLAG = 'budilightOutputLock37AP';
-  const GENERATOR_LIVE_LOCK_KEY_38L = 'budilight.generator.live.lock.v1';
-  const GENERATOR_LIVE_LOCK_TTL_MS_38L = 3500;
 
   function isShellViewOnly(){
     try {
@@ -89,9 +87,6 @@
     outputLockOwner: '',
     outputLockActive: false,
     outputLockSuppressed: 0,
-    generatorLiveSuppressed38L: 0,
-    generatorLiveLockOwner38L: '',
-    generatorLiveLockAgeMs38L: null,
     lastLockUpdateAt: 0,
     routeRegistryAllowed: false,
     routeRegistryOwner: '',
@@ -125,11 +120,11 @@
     if (!force && state.configCacheAt && now - state.configCacheAt < 500) return;
     state.configCacheAt = now;
     try { state.configCacheEnabled = localStorage.getItem(FLAG) !== '0'; } catch { state.configCacheEnabled = true; }
-    // Keep Performance on the HTTP binary endpoint by default. Generator uses
-    // this same path successfully, while a stale/competing WebSocket server
-    // can accept packets without updating the live master frame. WS remains an
-    // explicit opt-in via localStorage for deployments that own the socket.
-    try { state.configCacheWsPreferred = localStorage.getItem(WS_FLAG) === '1'; } catch { state.configCacheWsPreferred = false; }
+    // Prefer the persistent low-latency master-frame WebSocket by default.
+    // HTTP remains an automatic fallback while the socket is connecting or
+    // unavailable, and an explicit localStorage value of 0 still disables WS
+    // for deployments that intentionally do not own the socket endpoint.
+    try { state.configCacheWsPreferred = localStorage.getItem(WS_FLAG) !== '0'; } catch { state.configCacheWsPreferred = true; }
     try { state.outputLockEnabled = localStorage.getItem(OUTPUT_LOCK_FLAG) !== '0'; } catch { state.outputLockEnabled = true; }
     try {
       const n = Number(localStorage.getItem(FPS_KEY) || DEFAULT_FPS);
@@ -293,26 +288,6 @@
     const c = len > 2 ? frame[len - 1] : 0;
     return `${Number(packet.frameId || 0)}:${len}:${a}:${b}:${c}:${Number(packet.width || 0)}:${Number(packet.height || 0)}`;
   }
-  function readGeneratorLiveLock38L(){
-    try {
-      const raw = localStorage.getItem(GENERATOR_LIVE_LOCK_KEY_38L);
-      if (!raw) return null;
-      const lock = JSON.parse(raw);
-      const ageMs = Date.now() - Number(lock?.at || lock?.updatedAt || 0);
-      const active = lock?.active === true && ageMs >= 0 && ageMs <= GENERATOR_LIVE_LOCK_TTL_MS_38L;
-      state.generatorLiveLockOwner38L = String(lock?.owner || '');
-      state.generatorLiveLockAgeMs38L = Number.isFinite(ageMs) ? ageMs : null;
-      return { lock, active, ageMs };
-    } catch {
-      state.generatorLiveLockOwner38L = '';
-      state.generatorLiveLockAgeMs38L = null;
-      return null;
-    }
-  }
-  function generatorLiveOwnsMaster38L(){
-    const result = readGeneratorLiveLock38L();
-    return Boolean(result?.active);
-  }
   function sourceOf(packet){
     return String(packet?.source || packet?.producer || packet?.meta?.source || packet?.meta?.producer || '').trim().toLowerCase();
   }
@@ -369,12 +344,6 @@
     updateOutputLock(state.enabled);
     if (!state.enabled) { state.lastSkipReason = 'mirror-disabled'; return false; }
     if (!packet || !(packet.frame instanceof Uint8Array)) { state.lastSkipReason = 'no-frame'; return false; }
-    if (generatorLiveOwnsMaster38L()) {
-      state.generatorLiveSuppressed38L += 1;
-      state.skipped += 1;
-      state.lastSkipReason = 'generator-live-master-owner-active-38l';
-      return false;
-    }
     try {
       const watchdog = window.__budilightSingleWriterWatchdog37BE;
       if (watchdog && typeof watchdog.isWriteAllowed === 'function') {
@@ -639,7 +608,7 @@
     updateActualFps(performance.now());
   }
   window.addEventListener?.('storage', function(event){
-    if (!event || event.key === FLAG || event.key === FPS_KEY || event.key === GENERATOR_LIVE_LOCK_KEY_38L) refreshConfigStateNow();
+    if (!event || event.key === FLAG || event.key === FPS_KEY) refreshConfigStateNow();
   });
   managedInterval37CG('artnet:refresh-config-state', refreshConfigStateNow, 8000, { liveFactor: 2, hiddenFactor: 3, maxMs: 30000 });
   // STEP22MD: removed the old 125ms disabled poll loop completely.

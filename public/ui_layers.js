@@ -190,7 +190,24 @@ export function createUiLayerHelpers(deps) {
 
   function transitionProgress(transition) {
     if (!transition || transition.duration <= 0) return 1;
-    return clamp01((now() - transition.startedAt) / transition.duration);
+    if (transition.phase && transition.phase !== "running") return 1;
+    const current = now();
+    const startedAt = Number(transition.startedAt || 0);
+    const duration = Math.max(1, Number(transition.duration || 0));
+    const deadline = Number(transition.deadline || (startedAt + duration + 700));
+    if (current >= deadline) {
+      transition.phase = "timed-out";
+      transition.finishedAt = current;
+      transition.finishReason = "transition-timeout";
+      return 1;
+    }
+    const progress = clamp01((current - startedAt) / duration);
+    if (progress >= 1) {
+      transition.phase = "completed";
+      transition.finishedAt = current;
+      transition.finishReason = "duration-elapsed";
+    }
+    return progress;
   }
 
   function pickFile(current, files) {

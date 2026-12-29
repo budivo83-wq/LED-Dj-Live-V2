@@ -6,7 +6,7 @@ function clampNumber(value, fallback = 0) {
 export function createArtNetFrameSyncMonitor22T(options = {}) {
   const expectedUniverses = Math.max(1, Math.trunc(clampNumber(options.expectedUniverses, 16)));
   const artSync = options.artSync !== false;
-  let targetFps = Math.max(1, Math.trunc(clampNumber(options.fps, 44)));
+  let targetFps = Math.max(1, Math.trunc(clampNumber(options.fps, 60)));
   const expectedPackets = expectedUniverses + (artSync ? 1 : 0);
   const frameIntervalMs = () => 1000 / Math.max(1, targetFps);
 

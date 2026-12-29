@@ -58,6 +58,7 @@ export function createCrossControl({
   function handlePointerMove(event) {
     if (!isActive()) return;
     if (isTypingTarget?.(event.target)) return;
+    if (event.target?.closest?.('input[type="range"]')) return;
     event.preventDefault();
     const movement = Number.isFinite(event.movementX) ? event.movementX : 0;
     const fallback = event.clientX / Math.max(1, windowRef.innerWidth) - state.cross;
@@ -71,6 +72,7 @@ export function createCrossControl({
   function blockPointer(event) {
     if (!isActive()) return;
     if (!altControl) return;
+    if (event.target?.closest?.('input[type="range"]')) return;
     if (event.target === controls.crossMouseToggle || event.target === controls.cross) return;
     event.preventDefault();
     event.stopPropagation();

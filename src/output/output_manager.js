@@ -152,10 +152,14 @@ export class ArtNetOutput extends BaseOutput {
     const packets = splitRgbByUniverseMap({
       rgb: frame?.frame || frame?.payload || [],
       universeMap: this.universeMap,
-      sequence: this.sequence
+      sequence: this.sequence,
+      // Output owns the send immediately, so reusable packet slots are safe
+      // and avoid allocating one ArtDMX Uint8Array per universe per frame.
+      fastPath: true
     });
     this.sequence = (this.sequence + 1) & 0xff;
-    return this.options.artSync === false ? packets : [...packets, buildArtSyncPacket()];
+    if (this.options.artSync !== false) packets.push(buildArtSyncPacket());
+    return packets;
   }
 
   getStats() {

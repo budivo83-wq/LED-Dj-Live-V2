@@ -23,7 +23,6 @@ const checks = [
   'scripts/test-audio-event-observability-contract.mjs',
   'scripts/test-audio-beat-intelligence-contract.mjs',
   'scripts/test-audio-structure-contract.mjs',
-  'scripts/test-audio-generator-bridge-contract.mjs',
   'scripts/test-audio-mapping-contract.mjs',
   'scripts/test-audio-state-contract.mjs',
   'scripts/test-audio-safety-contract.mjs'

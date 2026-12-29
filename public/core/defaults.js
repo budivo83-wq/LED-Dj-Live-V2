@@ -6,7 +6,7 @@ export function createDefaultLayerState(colors) {
     animFile: "",
     // Keep the first-run output coherent with the cool shader look. Existing
     // persisted selections are restored unchanged by state.js.
-    paletteFile: "ocean_glow.js",
+    paletteFile: "aurora_voltage.js",
     params: [0.5, 0.5, 0.5, 0.5],
     master: 1,
     enabled: true,
@@ -33,6 +33,7 @@ export function createDefaultState() {
     previewMode: "pixel",
     pixelPreviewMode: "big",
     shaderPreviewMode: "big",
+    dualPreviewMode: "small",
     cross: 0.5,
     master: 1,
     bpm: 120,

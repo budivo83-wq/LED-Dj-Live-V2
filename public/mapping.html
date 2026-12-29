@@ -26,7 +26,6 @@
       <nav class="workspace-tabs" aria-label="Workspace navigation">
         <button class="nav" type="button" data-nav="index.html">PERFORMANCE</button>
         <button class="nav" type="button" data-nav="animations.html">GALLERY</button>
-        <button class="nav" type="button" data-nav="generator.html">GENERATOR</button>
         <button class="nav active" type="button">MAPPING</button>
         <button class="nav" type="button" data-nav="settings.html">SETTINGS</button>
         <button class="nav" type="button" data-nav="audio-analysis.html">AUDIO ANALYSIS</button>
@@ -53,7 +52,6 @@
       <button data-href="settings.html" type="button">SETTINGS</button>
     <button data-href="live-input.html" type="button">LIVE INPUT</button>
       <button data-href="animations.html" type="button">GALLERY</button>
-      <button data-href="generator.html" type="button">GENERATOR</button>
       <button data-href="mapping.html" type="button">MAPPING V2</button>
       <button data-href="shorts.html" type="button">SHORTS</button>
       <button id="menuFullscreenBtn" type="button">FULLSCREEN OFF</button>
@@ -72,7 +70,7 @@
             <label class="field"><span>New strip px</span><input id="defaultPixels" type="number" min="1" max="20000" step="1" value="300"></label>
           </div>
           <button type="button" id="applyStripCount" class="wide-btn">APPLY STRIP COUNT</button>
-          <p class="mini-note">`Patch parts` can be simple `150,150` or explicit `U0:0:150 | U1:0:150`. One strip stays one row in preview even when split across universes.</p>
+          <p class="mini-note">Pořadí karet = pořadí řádků pixelů. Přetáhni kartu za úchyt ⋮⋮ nebo použij ↑/↓. Universe a start address pásku zůstanou stejné.</p>
         </section>
 
         <section class="mapping-card">
@@ -148,12 +146,19 @@
             </div>
             <div class="preview-tools">
               <div class="preview-mode-toggle" role="group" aria-label="Preview mode">
-                <button type="button" id="previewModeRouting" class="active">ROUTING</button>
-                <button type="button" id="previewMode2d">2D LAYOUT</button>
+                <button type="button" id="previewModeRouting">ROUTING</button>
+                <button type="button" id="previewMode2d" class="active">2D LAYOUT</button>
               </div>
-              <button type="button" id="reset2dLayout" class="preview-reset">RESET 2D</button>
               <div class="preview-readout" id="summaryReadout">0 strips</div>
             </div>
+          </div>
+          <div class="layout-toolbar" id="layoutToolbar" aria-label="2D layout tools">
+            <label><span>Columns</span><input id="layoutColumns" type="number" min="1" max="64" step="1" value="4"></label>
+            <label><span>Row gap</span><input id="layoutRowGap" type="number" min="0" max="10000" step="1" value="20"></label>
+            <label><span>Snap px</span><input id="layoutSnap" type="number" min="1" max="500" step="1" value="10"></label>
+            <button type="button" id="layoutToolsToggle" aria-expanded="false">TOOLS</button>
+            <button type="button" id="arrangeGridLayout">ARRANGE GRID</button>
+            <button type="button" id="reset2dLayout" class="preview-reset">RESET 2D</button>
           </div>
           <div class="canvas-wrap strip-router-preview-wrap"><canvas id="previewCanvas" width="1200" height="340"></canvas></div>
         </section>

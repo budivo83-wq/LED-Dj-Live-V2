@@ -69,6 +69,8 @@ export function createStagePreviewRenderer({ canvas, storage = globalThis.localS
       const sh = Math.max(1, Number(source.height || 1));
       const y = offsetY + sy * scale;
       const w = Math.max(1, pixelCount * scale);
+      const hasSourceX = source.x !== undefined && source.x !== null;
+      const sx = hasSourceX ? clamp(source.x, 0, 65535, 0) : centeredStripStart(virtualWidth, pixelCount);
       const x = (width - w) / 2;
       const h = Math.max(14, sh * scale);
       const color = segment.enabled === false ? "rgba(100,110,120,.25)" : "rgba(255,255,255,.08)";
@@ -89,10 +91,12 @@ export function createStagePreviewRenderer({ canvas, storage = globalThis.localS
         const start = centeredStripStart(frameWidth, pixelCount);
         const reverse = String(physical.direction || "forward").toLowerCase() === "reverse";
         for (let pixel = 0; pixel < drawablePixels; pixel += 1) {
-          const sourceX = start + (reverse ? pixelCount - 1 - pixel : pixel);
+          const sourceOffset = reverse ? pixelCount - 1 - pixel : pixel;
+          const sourceX = hasSourceX ? sx + sourceOffset : start + sourceOffset;
+          const sourceY = clamp(sy, 0, frameHeight - 1, sy);
           const targetOffset = pixel * 4;
           for (let c = 0; c < 3; c++) {
-            image.data[targetOffset + c] = sampleStripChannel(frame, index * frameWidth * 3, frameWidth, sourceX, c);
+            image.data[targetOffset + c] = sampleStripChannel(frame, sourceY * frameWidth * 3, frameWidth, sourceX, c);
           }
           image.data[targetOffset + 3] = 255;
         }

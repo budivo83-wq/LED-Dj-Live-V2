@@ -7,6 +7,7 @@ const scene = readFileSync("public/runtime/gpu_scene_orchestration.js", "utf8");
 assert.match(renderer, /const PALETTE_IDS = Object\.freeze\(/);
 assert.match(renderer, /const BLEND_MODE_IDS = Object\.freeze\(/);
 assert.match(renderer, /const FX_MODE_IDS = Object\.freeze\(/);
+assert.match(renderer, /const SCENE_SHADER_BANK_SIZE = 4;/);
 assert.match(renderer, /u_audioRhythm/);
 assert.match(renderer, /audioBeatPhase\(\)/);
 assert.match(renderer, /audioImpact\(\)/);

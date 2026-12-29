@@ -41,10 +41,10 @@ function normalizeFileList(payload, folder) {
 }
 
 const LOCAL_DEFAULT_FILES = Object.freeze({
-  l1_anims: ["shader_nebula.js"],
-  l2_anims: ["shader_nebula.js"],
-  l1_palettes: ["rainbow.js"],
-  l2_palettes: ["rainbow.js"]
+  l1_anims: ["shader_prism_field.js"],
+  l2_anims: ["shader_prism_field.js"],
+  l1_palettes: ["aurora_voltage.js"],
+  l2_palettes: ["aurora_voltage.js"]
 });
 
 function fallbackFilesForFolder(folder) {

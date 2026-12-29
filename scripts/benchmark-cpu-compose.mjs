@@ -16,6 +16,10 @@ const runtime = createLayerRuntime({ state, settings: { brightnessLimit: 0.9, ga
   transitions: {}, clamp01, clamp: value => Math.max(0, Math.min(255, value)),
   WRef: () => 300, HRef: () => 8, tRef: () => beat, RAW_PREVIEW_FPS: 30 });
 const composer = createFrameComposer({ clamp01, easeInOut: t => t * t * (3 - 2 * t),
+  // Keep both compositor variants on the same synthetic clock. Without this
+  // explicit clock the composer samples performance.now(), so the benchmark
+  // compares different visual times and falsely reports RGB mismatches.
+  getVisualTime: () => beat,
   getBeatPosition: () => beat, getState: () => state,
   getLayerRuntime: () => runtime, getLayerState: key => state[key],
   getLayerVisibility: () => 1, getTransitions: () => ({ blend: transition }),

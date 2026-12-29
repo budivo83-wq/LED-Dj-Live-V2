@@ -54,9 +54,19 @@ export function createGpuWarmupQueueRuntime({
     }
   }
 
+  function cancelGpuWarmups(reason = "watchdog") {
+    const dropped = gpuWarmupQueue.length;
+    gpuWarmupQueue.length = 0;
+    gpuWarmupSeen.clear();
+    setGpuWarmupScheduled(false);
+    schedulerDebugState.warmupQueue = 0;
+    schedulerDebugState.shaderWarmupQueue = 0;
+    schedulerDebugState.shaderWarmupCancelled = Number(schedulerDebugState.shaderWarmupCancelled || 0) + dropped;
+    schedulerDebugState.shaderWarmupCancelReason = String(reason || "watchdog");
+  }
+
   function scheduleGpuWarmup(scene) {
     if (!scene?.layers?.[0]?.gpu?.functionName || !scene?.layers?.[1]?.gpu?.functionName) return;
-    rememberShaderWarmupScene(scene);
     const key = warmupKey(scene);
     if (gpuWarmupSeen.has(key)) {
       // A pending item is already queued. A completed item may belong to a
@@ -76,6 +86,12 @@ export function createGpuWarmupQueueRuntime({
       for (const queuedScene of gpuWarmupQueue) gpuWarmupSeen.delete(warmupKey(queuedScene));
       gpuWarmupQueue.length = 0;
     }
+    // This function can be reached from every output tick while a target
+    // shader is cold. Persist the scene only after deduplication; doing it
+    // before this point caused structuredClone + sessionStorage JSON writes
+    // on every frame and produced intermittent frame drops during switches.
+    // Persistence is already deferred by the module switcher. A pending
+    // compiler may retry this queue every frame; never serialize/store here.
     gpuWarmupSeen.add(key);
     gpuWarmupQueue.push(scene);
     schedulerDebugState.warmupQueue = gpuWarmupQueue.length;
@@ -90,6 +106,7 @@ export function createGpuWarmupQueueRuntime({
 
   return {
     scheduleGpuWarmup,
-    processGpuWarmupQueue
+    processGpuWarmupQueue,
+    cancelGpuWarmups
   };
 }

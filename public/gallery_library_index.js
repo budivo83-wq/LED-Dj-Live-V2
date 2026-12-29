@@ -3,7 +3,10 @@ export function buildGalleryLibraryIndex(items = []) {
     const tags = Array.isArray(item?.tags) ? item.tags : [];
     const tagKeys = new Set(tags.map((tag) => normalizeKey(tag)));
     const source = String(item?.source || item?.file || "");
-    const engine = tagKeys.has("gpu") ? "gpu" : tagKeys.has("cpu") ? "cpu" : "unknown";
+    const builtinGpu = String(item?.source || item?.file || "").startsWith("l1_anims/")
+      || String(item?.source || item?.file || "").startsWith("l2_anims/");
+    const engine = item?.mod?.gpu || tagKeys.has("gpu") || builtinGpu
+      ? "gpu" : tagKeys.has("cpu") ? "cpu" : "unknown";
     const profile = Object.freeze({
       engine,
       tempo: tagKeys.has("ambient") ? "slow" : (tagKeys.has("beat") || tagKeys.has("bass") ? "fast" : "mid"),
@@ -44,7 +47,20 @@ export function galleryItemMatches(item, { query = "", filters = [], albumContai
   if (!active.length) return item.archived !== true;
   if (item.archived && !active.includes("archived")) return false;
   const tags = index.tagKeys || new Set((item.tags || []).map(normalizeKey));
-  return active.every((key) => key === "archived" ? item.archived === true : tags.has(key));
+  const text = String(index.searchText || "");
+  const styleTags = {
+    bass: ["bass", "subbass", "kick"],
+    ambient: ["ambient", "nebula", "dream", "veil", "fluid"],
+    glitch: ["glitch", "digital", "circuit", "broken"],
+    melodic: ["melodic", "chord", "harmonic", "arpeggio", "chime"],
+    reactive: ["reactive", "beat", "musical", "audio", "kick", "rhythm"]
+  };
+  return active.every((key) => {
+    if (key === "archived") return item.archived === true;
+    if (tags.has(key)) return true;
+    const aliases = styleTags[key];
+    return Array.isArray(aliases) && aliases.some((alias) => tags.has(alias) || text.includes(alias));
+  });
 }
 
 export function buildGalleryHealth(items = []) {

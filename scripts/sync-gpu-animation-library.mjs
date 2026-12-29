@@ -52,7 +52,12 @@ function normalizeGpuItem(file, existing, order) {
     origin: "builtin",
     enabledFor: ["l1", "l2"],
     tags,
-    params: Array.isArray(existing?.params) ? existing.params : [],
+    // The canonical module contract exposes four stable controls. Keeping the
+    // fallback here makes newly added gallery modules immediately editable even
+    // before an older catalog entry exists for them.
+    params: Array.isArray(existing?.params) && existing.params.length
+      ? existing.params
+      : ["Scale", "Speed", "Shape", "Intensity"],
     order,
     layerOrder: { l1: order, l2: order },
     readonly: true,

@@ -16,12 +16,12 @@ assert.deepEqual(normalizeFrameDimensions({ width: -4, height: Number.NaN }), { 
 assert.equal(expectedFrameByteLength({ width: 4, height: 2 }), 24);
 assert.equal(isValidFrameBytes(new Uint8Array(24), { width: 4, height: 2 }), true);
 assert.equal(isValidFrameBytes(new Uint8Array(23), { width: 4, height: 2 }), false);
-assert.equal(normalizeFrameSource(' generator-live '), 'generator-live');
+assert.equal(normalizeFrameSource(' audio-live '), 'audio-live');
 assert.equal(normalizeFrameSource('', 'fallback'), 'fallback');
 assert.deepEqual(normalizeFrameInput(new Uint8Array([1, 2])), {
   frame: new Uint8Array([1, 2]), frameId: 0, timestamp: 0, source: 'unknown', legacyBytes: true
 });
-assert.equal(normalizeFrameInput({ frame: new Uint8Array(3), frameId: 9, source: 'generator' }).frameId, 9);
+assert.equal(normalizeFrameInput({ frame: new Uint8Array(3), frameId: 9, source: 'audio' }).frameId, 9);
 assert.equal(normalizeFrameInput({ frame: [] }), null);
 
 let transported = null;

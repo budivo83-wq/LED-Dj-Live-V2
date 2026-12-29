@@ -107,7 +107,12 @@ function getCompiledPatchPlan(patch = null, width = 0, height = 0) {
     const srcRowOffset = stripIndex * normalizedWidth;
     const physicalPixelCount = clampInt(route.physicalPixelCount, 1, 65535, normalizedWidth);
     const centeredStart = (normalizedWidth - physicalPixelCount) / 2;
-    const srcPixelStart = srcRowOffset + Math.floor(centeredStart) + sourcePixelOffset;
+    const mappedSource = route.sourceX !== undefined || route.sourceY !== undefined;
+    const sourceX = clampInt(route.sourceX, 0, 65535, 0);
+    const sourceY = clampInt(route.sourceY, 0, 65535, stripIndex);
+    const srcPixelStart = mappedSource
+      ? sourceY * normalizedWidth + sourceX + sourcePixelOffset
+      : srcRowOffset + Math.floor(centeredStart) + sourcePixelOffset;
     const srcPixelEnd = srcPixelStart + pixelCount;
     const totalPixels = normalizedWidth * normalizedHeight;
     const dstByteStart = startAddress * 3;
@@ -123,11 +128,19 @@ function getCompiledPatchPlan(patch = null, width = 0, height = 0) {
       srcByteEnd,
       dstByteStart,
       pixelCount,
-      validSpan: Number.isInteger(centeredStart) && srcPixelStart >= srcRowOffset
-        && srcPixelEnd <= srcRowOffset + normalizedWidth && srcPixelEnd <= totalPixels,
+      validSpan: (
+        (!mappedSource && Number.isInteger(centeredStart) && srcPixelStart >= srcRowOffset
+          && srcPixelEnd <= srcRowOffset + normalizedWidth)
+        || (mappedSource && sourceX + sourcePixelOffset >= 0
+          && sourceX + sourcePixelOffset + pixelCount <= normalizedWidth
+          && sourceY >= 0 && sourceY < normalizedHeight)
+      ) && srcPixelStart >= 0 && srcPixelEnd <= totalPixels,
       firstColumn: Math.floor(centeredStart),
       halfPixel: !Number.isInteger(centeredStart),
       srcRowOffset,
+      mappedSource,
+      sourceX,
+      sourceY,
       sourcePixelOffset,
       totalPixels,
       physicalPixelCount,
@@ -216,11 +229,12 @@ export function splitRgbByArtnetPatch({ rgb = [], width = 0, height = 0, patch =
         const physicalSource = route.direction === 'reverse'
           ? Math.max(0, route.physicalPixelCount - 1 - (route.sourcePixelOffset + i))
           : route.sourcePixelOffset + i;
-        const x = route.firstColumn + physicalSource;
-        const srcPixel = route.srcRowOffset + x;
+        const x = route.mappedSource ? route.sourceX + physicalSource : route.firstColumn + physicalSource;
+        const y = route.mappedSource ? route.sourceY : Math.floor(route.srcRowOffset / plan.width);
+        const srcPixel = y * plan.width + x;
         const srcByte = srcPixel * 3;
         const dstByte = route.dstByteStart + i * 3;
-        const inside = x >= 0 && x < plan.width;
+        const inside = x >= 0 && x < plan.width && y >= 0 && y < plan.height;
         let r = inside ? bytes[srcByte] || 0 : 0;
         let g = inside ? bytes[srcByte + 1] || 0 : 0;
         let b = inside ? bytes[srcByte + 2] || 0 : 0;

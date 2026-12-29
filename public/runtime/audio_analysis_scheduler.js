@@ -10,6 +10,7 @@ export function createAudioAnalysisScheduler({ tick, onError = error => { throw 
   let timer = null;
   let generation = 0;
   let deadline = 0;
+  let consecutiveErrors = 0;
 
   function stop() {
     active = false;
@@ -24,7 +25,15 @@ export function createAudioAnalysisScheduler({ tick, onError = error => { throw 
       timer = null;
       const started = now();
       if (started < deadline) { schedule(version); return; }
-      try { tick(started); } catch (error) { stop(); onError(error); return; }
+      try {
+        tick(started);
+        consecutiveErrors = 0;
+      } catch (error) {
+        consecutiveErrors += 1;
+        // Keep one bad analyser frame from permanently killing the transport.
+        try { onError(error, { consecutiveErrors }); } catch {}
+        if (!active || version !== generation) return;
+      }
       if (!active || version !== generation) return;
       deadline += intervalMs;
       // Skip missed samples. Re-reading the same analyser in a catch-up burst

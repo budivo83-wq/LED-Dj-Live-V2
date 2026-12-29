@@ -1,38 +1,6 @@
 export const STEP22EJ_ARTNET_MASTER_FRAME_VERSION = 'STEP22EJ_ARTNET_MASTER_FRAMEBUS_BRIDGE';
 
 
-const GENERATOR_LIVE_SOURCE_PREFIX_38L = 'generator-live-master-frame';
-const GENERATOR_LIVE_SUPPRESS_PERFORMANCE_MS_38L = 1500;
-
-function classifyMasterFrameSource38L(source = '') {
-  const value = String(source || '').trim().toLowerCase();
-  const isGenerator = value.includes(GENERATOR_LIVE_SOURCE_PREFIX_38L) || value.includes('generator-live-master');
-  const isPerformance = value.includes('performance-framebus')
-    || value.includes('performance-master')
-    || value.includes('artnet-master-framebus-mirror')
-    || value.includes('browser-master-frame')
-    || value.includes('render-pipeline')
-    || value.includes('output-owned-render');
-  return { value, isGenerator, isPerformance };
-}
-
-function shouldDropForGeneratorLiveOwner38L({ latest = null, source = '', now = Date.now(), sourceBytes = 0 } = {}) {
-  const incoming = classifyMasterFrameSource38L(source);
-  const active = classifyMasterFrameSource38L(latest?.source || '');
-  const ageMs = latest ? now - Number(latest.publishedAt || latest.wallClock || 0) : Infinity;
-  if (incoming.isPerformance && active.isGenerator && ageMs >= 0 && ageMs <= GENERATOR_LIVE_SUPPRESS_PERFORMANCE_MS_38L) {
-    return {
-      drop: true,
-      reason: 'generator-live-master-owner-active-38l',
-      activeSource: latest.source,
-      incomingSource: source,
-      activeAgeMs: ageMs,
-      byteLength: sourceBytes
-    };
-  }
-  return { drop: false, reason: 'allowed' };
-}
-
 function clampInt(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -76,8 +44,6 @@ export function createArtNetMasterFrameStore22EJ(defaults = {}) {
     droppedCount: 0,
     duplicateCount: 0,
     lastError: null,
-    arbitrationDropCount38L: 0,
-    lastArbitrationDrop38L: null,
     defaults: { stripCount: 8, pixelsPerStrip: 300, ...defaults }
   };
 
@@ -90,13 +56,6 @@ export function createArtNetMasterFrameStore22EJ(defaults = {}) {
       const now = Date.now();
       const frameId = Number(input.frameId || 0);
       const source = String(input.source || 'performance-framebus-artnet-mirror');
-      const arbitration38L = shouldDropForGeneratorLiveOwner38L({ latest: state.latest, source, now, sourceBytes: normalized.frame.byteLength });
-      if (arbitration38L.drop) {
-        state.arbitrationDropCount38L += 1;
-        state.droppedCount += 1;
-        state.lastArbitrationDrop38L = Object.freeze({ ...arbitration38L, at: now });
-        return { ...status(), ok: true, accepted: false, dropped: true, blocked: true, reason: arbitration38L.reason, arbitration38L: state.lastArbitrationDrop38L };
-      }
       // STEP22MA: de-duplicate repeated browser mirror uploads of the exact same
       // frame. The server ArtNet sender is the only UDP writer; this protects
       // the master store from event+poll double publications during preview boot.
@@ -150,13 +109,6 @@ export function createArtNetMasterFrameStore22EJ(defaults = {}) {
       const now = Date.now();
       const frameId = Number(input.frameId || 0);
       const source = String(input.source || 'performance-framebus-artnet-mirror');
-      const arbitration38L = shouldDropForGeneratorLiveOwner38L({ latest: state.latest, source, now, sourceBytes: normalized.frame.byteLength });
-      if (arbitration38L.drop) {
-        state.arbitrationDropCount38L += 1;
-        state.droppedCount += 1;
-        state.lastArbitrationDrop38L = { ...arbitration38L, at: now };
-        return { ok: true, accepted: false, dropped: true, blocked: true, reason: arbitration38L.reason, arbitration38L: state.lastArbitrationDrop38L };
-      }
       if (state.latest
         && frameId > 0
         && Number(state.latest.frameId || 0) === frameId
@@ -227,6 +179,10 @@ export function createArtNetMasterFrameStore22EJ(defaults = {}) {
           physicalPixelCount: clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount),
           direction: String(route.direction || 'forward').toLowerCase() === 'reverse' ? 'reverse' : 'forward',
           colorOrder: String(route.colorOrder || 'RGB').toUpperCase(),
+          sourceX: clampInt(route.sourceX, 0, 65535, 0),
+          sourceY: clampInt(route.sourceY, 0, 65535, clampInt(route.stripIndex, 0, 65535, 0)),
+          sourceWidth: clampInt(route.sourceWidth, 1, 65535, clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount)),
+          sourceHeight: clampInt(route.sourceHeight, 1, 65535, 1),
           brightness: clampFloat(route.brightness, 0, 1, 1),
           gamma: clampFloat(route.gamma, 0.1, 5, 1),
           contrast: clampFloat(route.contrast, 0, 3, 1),
@@ -283,9 +239,6 @@ export function createArtNetMasterFrameStore22EJ(defaults = {}) {
       publishCount: state.publishCount,
       droppedCount: state.droppedCount,
       duplicateCount: state.duplicateCount,
-      arbitrationDropCount38L: state.arbitrationDropCount38L,
-      generatorLiveSuppressMs38L: GENERATOR_LIVE_SUPPRESS_PERFORMANCE_MS_38L,
-      lastArbitrationDrop38L: state.lastArbitrationDrop38L ? Object.freeze({ ...state.lastArbitrationDrop38L }) : null,
       lastError: state.lastError,
       latest: latest ? Object.freeze({
         frameId: latest.frameId,

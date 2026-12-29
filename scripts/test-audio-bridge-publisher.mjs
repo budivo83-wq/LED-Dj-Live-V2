@@ -20,7 +20,7 @@ function createPublisher(enabled = false) {
   vm.runInContext(source.slice(start, end), context);
   return { context, messages, writes, publish: context.publishAudioBridge };
 }
-const mapped = { 'Generator energy': 0.8 };
+const mapped = { Energy: 0.8 };
 const idle = createPublisher();
 for (let time = 0; time < 10000; time += 10) idle.publish(time, mapped);
 assert.equal(idle.messages.length, 10, 'Idle bridge must send one status per second');
@@ -30,13 +30,13 @@ assert.equal(idle.messages[0].mappingPreset, 'beat');
 idle.context.audioBridgeEnabled = true;
 idle.publish(10001, mapped);
 assert.equal(idle.messages.at(-1).enabled, true);
-assert.equal(idle.messages.at(-1).values['Generator energy'], 0.8);
+assert.equal(idle.messages.at(-1).values.Energy, 0.8);
 idle.context.audioBridgeEnabled = false;
 idle.publish(10002, mapped);
 assert.equal(idle.messages.at(-1).enabled, false, 'Disable must bypass throttling');
 idle.context.mappingPresetNode.value = 'ambient';
 idle.publish(10003, mapped);
-assert.equal(idle.messages.at(-1).mappingPreset, 'ambient', 'Preset changes must reach disabled generator UI');
+assert.equal(idle.messages.at(-1).mappingPreset, 'ambient', 'Preset changes must reach the bridge while audio mapping is disabled');
 const count = idle.messages.length;
 idle.publish(10004, mapped, true);
 assert.equal(idle.messages.length, count + 1, 'Explicit commands must publish immediately');

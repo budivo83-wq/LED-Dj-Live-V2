@@ -390,10 +390,12 @@ export function createOutputPipeline(deps) {
         overloadCount = Math.max(0, overloadCount - 1);
       }
       if (overloadCount >= 3) {
-        const pauseMs = Math.min(300, Math.round(intervalMs() * overloadCount));
-        const until = finishedAt + pauseMs;
-        setPauseUntil?.(until);
-        metrics.pausedMs = pauseMs;
+        // A slow dispatch already consumes its slot and the deadline below is
+        // moved behind `finishedAt`. Adding another 3-300 ms pause here made
+        // the latest-frame queue visibly blink/jump after transient network or
+        // serial pressure. Keep overload as a diagnostic signal, but let the
+        // monotonic deadline provide the only back-pressure.
+        metrics.pausedMs = 0;
       } else {
         metrics.pausedMs = 0;
       }

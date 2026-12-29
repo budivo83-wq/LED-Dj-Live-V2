@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../public/audio_analysis.js', import.meta.url), 'utf8');
-const targets = ['None', 'Generator energy', 'Layer motion', 'Palette brightness', 'Beat pulse', 'Flash intensity', 'Scene transition', 'Master intensity'];
+const targets = ['None', 'Energy', 'Layer motion', 'Palette brightness', 'Beat pulse', 'Flash intensity', 'Scene transition', 'Master intensity'];
 for (const target of targets) assert.match(source, new RegExp(`'${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`), `mapping target ${target} must remain available`);
 for (const curve of ['linear', 'smoothstep', 'exponential', 'pulse']) assert.match(source, new RegExp(`'${curve}'`), `mapping curve ${curve} must remain available`);
 

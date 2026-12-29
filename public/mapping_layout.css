@@ -738,6 +738,173 @@ body.mapping-page {
   }
 }
 
+.layout-toolbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(92px, 150px)) auto auto;
+  align-items: end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  background: rgba(0,0,0,.12);
+}
+
+.layout-toolbar.layout-toolbar-hidden {
+  display: none;
+}
+
+.layout-toolbar label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted, rgba(239,246,255,.62));
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.layout-toolbar input {
+  min-height: 30px !important;
+  height: 30px !important;
+}
+
+.layout-toolbar button {
+  height: 30px;
+  min-height: 30px !important;
+  white-space: nowrap;
+}
+
+/* Keep the 2D workbench inside the viewport.  Large strip-card content belongs
+   in the card scroll pane, not in document layout height. */
+.mapping-page .app-shell {
+  height: 100vh !important;
+  min-height: 0 !important;
+  grid-template-rows: auto minmax(0, 1fr) !important;
+}
+
+.mapping-page .mapping-grid {
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.mapping-page .mapping-left,
+.mapping-page .mapping-center,
+.mapping-page .mapping-right {
+  height: 100%;
+  min-height: 0;
+}
+
+.mapping-v2-workbench .mapping-center {
+  min-height: 0;
+  grid-template-rows: 270px minmax(220px, 1fr) 126px !important;
+}
+
+.mapping-v2-workbench .strip-table-card {
+  min-height: 280px;
+  max-height: 100%;
+}
+
+.mapping-v2-workbench .strip-card-grid {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.mapping-v2-workbench .strip-router-preview-wrap {
+  min-height: 0 !important;
+  height: 190px;
+  overflow: hidden !important;
+}
+
+.mapping-v2-workbench #previewCanvas {
+  height: 190px !important;
+  min-height: 190px !important;
+}
+
+.mapping-v2-workbench .mapping-diagnostics-grid {
+  min-height: 126px;
+  max-height: 126px;
+  overflow-y: auto;
+  align-content: start;
+}
+
+/* Full-screen 2D placement mode: the map is the workspace, tools are optional. */
+body.mapping-page.layout-2d-active {
+  overflow: hidden !important;
+}
+
+body.mapping-page.layout-2d-active .mapping-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-areas: "center" !important;
+  gap: 0;
+  padding: 8px;
+}
+
+body.mapping-page.layout-2d-active .mapping-center {
+  grid-area: center;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr) !important;
+  overflow: hidden !important;
+}
+
+body.mapping-page.layout-2d-active .mapping-left,
+body.mapping-page.layout-2d-active .mapping-right,
+body.mapping-page.layout-2d-active .strip-table-card,
+body.mapping-page.layout-2d-active .mapping-diagnostics-grid {
+  display: none !important;
+}
+
+body.mapping-page.layout-2d-active.layout-tools-open .mapping-left {
+  display: flex !important;
+  position: fixed !important;
+  z-index: 20;
+  top: 92px;
+  bottom: 12px;
+  left: 12px;
+  width: min(290px, calc(100vw - 24px));
+  height: auto;
+  padding: 8px;
+  overflow-y: auto !important;
+  border: 1px solid rgba(126, 240, 194, .28);
+  border-radius: 10px;
+  background: rgba(3, 8, 15, .97);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .56);
+}
+
+body.mapping-page.layout-2d-active .preview-card {
+  height: 100%;
+  min-height: 0;
+}
+
+body.mapping-page.layout-2d-active .strip-router-preview-wrap {
+  flex: 1 1 0;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+body.mapping-page.layout-2d-active #previewCanvas {
+  width: 100%;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+body.mapping-page.layout-2d-active .layout-toolbar {
+  grid-template-columns: repeat(3, minmax(82px, 130px)) auto auto auto;
+}
+
+body.mapping-page.layout-2d-active .preview-header p {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  body.mapping-page.layout-2d-active .layout-toolbar {
+    grid-template-columns: repeat(3, minmax(65px, 1fr));
+  }
+
+  body.mapping-page.layout-2d-active .preview-readout {
+    display: none;
+  }
+}
+
 /* Mapping UX polish — clearer workbench, same V2 data model. */
 .mapping-v2-workbench {
   --map-panel-bg: rgba(7, 14, 24, .92);
@@ -874,6 +1041,45 @@ body.mapping-page {
 .mapping-v2-workbench .strip-card-head {
   padding-bottom: 7px;
   border-bottom: 1px solid rgba(255,255,255,.08);
+}
+
+.mapping-v2-workbench .strip-order-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.mapping-v2-workbench .strip-order-tools button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 5px;
+  border: 1px solid rgba(126,240,194,.24);
+  border-radius: 4px;
+  background: rgba(126,240,194,.06);
+  color: rgba(239,246,255,.86);
+  cursor: pointer;
+}
+
+.mapping-v2-workbench .strip-order-tools button:hover:not(:disabled),
+.mapping-v2-workbench .strip-order-tools button:focus-visible {
+  border-color: rgba(126,240,194,.72);
+  background: rgba(126,240,194,.16);
+}
+
+.mapping-v2-workbench .strip-order-tools button:disabled {
+  opacity: .28;
+  cursor: default;
+}
+
+.mapping-v2-workbench .strip-order-tools .strip-drag-handle {
+  cursor: grab;
+  color: #7ef0c2;
+  letter-spacing: -2px;
+}
+
+.mapping-v2-workbench .strip-order-tools .strip-drag-handle:active {
+  cursor: grabbing;
 }
 
 .mapping-v2-workbench .inline-strip-card .strip-card-head strong {

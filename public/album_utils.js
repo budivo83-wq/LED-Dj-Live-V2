@@ -31,6 +31,7 @@ export function toggleFavoriteInAlbums(list, id) {
 export function albumContainsItem(album, item) {
   if (!album || album.id === "all") return true;
   if (album.smart === "user") return item?.origin === "user" || String(item?.source || "").includes("user_anims/");
+  if (album.smart === "recent") return (album.ids || []).includes(item?.id);
   if (album.smart === "gpu") return (item?.tags || []).some((tag) => String(tag).toLowerCase() === "gpu");
   if (album.smart === "cpu") return (item?.tags || []).some((tag) => String(tag).toLowerCase() === "cpu");
   if (album.smart === "beat") return (item?.tags || []).some((tag) => ["beat", "musical"].includes(String(tag).toLowerCase()));

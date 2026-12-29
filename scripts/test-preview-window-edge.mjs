@@ -26,7 +26,7 @@ try {
   target.id = 'aspectTest';
   const renderer = createShaderSceneRenderer(target);
   if (!renderer) throw Error('WebGL unavailable');
-  const layer = {gpu:gpuFor('shader_moire_rings'),params:[.5,.5,.5,.5],
+  const layer = {gpu:gpuFor('shader_prism_field'),params:[.5,.5,.5,.5],
     time:0,master:1,visibility:1,mix:1};
   const scene = {enabled:true,width:30,height:10,time:0,beat:0,cross:0,
     master:1,gamma:1,brightnessLimit:1,layers:[layer,layer]};

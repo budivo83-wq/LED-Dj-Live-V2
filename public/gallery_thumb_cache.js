@@ -72,7 +72,8 @@ export function drawGalleryFallbackThumb(canvas, label = "cached") {
 export function drawGalleryThumbFromPerformanceCache(canvas, item, sessionPrefix) {
   const candidates = galleryCandidateThumbKeys(item);
   for (const key of candidates) {
-    const raw = sessionStorage.getItem(`${sessionPrefix}${key}`);
+    let raw = null;
+    try { raw = sessionStorage.getItem(`${sessionPrefix}${key}`); } catch {}
     const imageData = raw ? imageDataFromSessionPayload(raw) : null;
     if (imageData && drawGalleryImageData(canvas, imageData)) return true;
   }
@@ -90,7 +91,10 @@ export function drawGalleryThumbFromCache(canvas, item, options) {
   const key = galleryThumbKey(item, cachePrefix);
   if (!canvas || !key) return false;
   if (drawGalleryThumbFromPerformanceCache(canvas, item, sessionPrefix)) return true;
-  let cached = thumbMemoryCache.get(key) || sessionStorage.getItem(key);
+  let cached = thumbMemoryCache.get(key) || null;
+  if (!cached) {
+    try { cached = sessionStorage.getItem(key); } catch {}
+  }
   if (!cached && persistentThumbCache) {
     try { cached = localStorage.getItem(key); } catch {}
   }
@@ -119,7 +123,7 @@ export function storeGalleryThumbToCache(canvas, item, options) {
   try {
     const value = canvas.toDataURL("image/webp", 0.86);
     thumbMemoryCache.set(key, value);
-    sessionStorage.setItem(key, value);
+    try { sessionStorage.setItem(key, value); } catch {}
     if (persistentThumbCache) {
       try { localStorage.setItem(key, value); } catch {}
     }

@@ -13,7 +13,8 @@ export function createFrameComposer(deps) {
     getLayerRuntime,
     getTransitions,
     getTransitionProgress,
-    getState
+    getState,
+    getVisualTime = () => performance.now() / 1000
   } = deps;
 
   // A blend transition is constant for every pixel in one composed frame.
@@ -28,11 +29,11 @@ export function createFrameComposer(deps) {
   const transitionCurrentColor = [0, 0, 0];
   const fxRuntimeDeps = {
     clamp01,
-    getBeatPosition: () => frameBeat == null ? getBeatPosition() : frameBeat
+    getBeatPosition: () => frameBeat == null ? getVisualTime() : frameBeat
   };
   const blendRuntimeDeps = {
     clamp01,
-    getBeatPosition: () => frameBeat == null ? getBeatPosition() : frameBeat,
+    getBeatPosition: () => frameBeat == null ? getVisualTime() : frameBeat,
     state: null
   };
 
@@ -40,7 +41,9 @@ export function createFrameComposer(deps) {
     frameLayerRuntime = getLayerRuntime();
     frameLayerRuntime?.beginFrame?.();
     const state = getState();
-    frameBeat = getBeatPosition();
+    // FX/blend animation uses a monotonic visual clock. Audio beat timing is
+    // an input to Audio Router only and must not become an implicit clock.
+    frameBeat = getVisualTime();
     frameLayerStates = {
       l1: getLayerState("l1"),
       l2: getLayerState("l2")

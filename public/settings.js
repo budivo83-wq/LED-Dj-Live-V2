@@ -22,6 +22,7 @@ const SERIAL_KEY = 'led-engine-serial-v1';
 const ROUTER_KEY = 'led-engine-parallel-output-router-v1';
 const ARTNET_MASTER_PATCH_STORAGE_KEY = 'led-engine-artnet-master-patch-v1';
 const ARTNET_MULTIOUT_STORAGE_KEY = 'led-engine-artnet-multiout-v1';
+const ARTNET_RECENT_NETWORK_STORAGE_KEY = 'led-engine-artnet-recent-network-v1';
 const ARTNET_SYNC_LIVE_API = Object.freeze({
   config: '/api/artnet/live-config',
   primeSocket: '/api/artnet/sync-live/prime-socket',
@@ -161,6 +162,7 @@ const ui = {
   artnetMultiOutSlotPanel: $('artnetMultiOutSlotPanel'),
   artnetPortWarning: $('artnetPortWarning'),
   artnetTruthPanel38A: $('artnetTruthPanel38A'),
+  artnetNetworkMemory: $('artnetNetworkMemory'),
   routerStatus: $('routerStatus'),
   health: $('liveOutputHealth'),
   outputState: $('outputState'),
@@ -186,6 +188,59 @@ const ui = {
 
 function safeJsonParse(raw, fallback = {}) {
   try { return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
+}
+
+function readRecentNetworkSettings37CM() {
+  const value = safeJsonParse(localStorage.getItem(ARTNET_RECENT_NETWORK_STORAGE_KEY) || '{}', {});
+  return value && typeof value === 'object' ? value : {};
+}
+
+function rememberNetworkSelection37CM() {
+  const adapter = String(state.bindIp || state.networkAdapter || '').trim();
+  const targetIp = String(state.targetIp || '').trim();
+  const previous = readRecentNetworkSettings37CM();
+  const targets = [targetIp, ...(Array.isArray(previous.targets) ? previous.targets : [])]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .filter((value, index, list) => list.indexOf(value) === index)
+    .slice(0, 12);
+  const targetsByAdapter = { ...(previous.targetsByAdapter || {}) };
+  if (adapter && targetIp) targetsByAdapter[adapter] = targetIp;
+  try {
+    localStorage.setItem(ARTNET_RECENT_NETWORK_STORAGE_KEY, JSON.stringify({
+      version: 1, lastAdapter: adapter, lastTargetIp: targetIp, targets, targetsByAdapter, savedAt: Date.now()
+    }));
+  } catch {}
+  renderRecentNetworkMemory37CM();
+}
+
+function applyRecentNetworkSelection37CM() {
+  const recent = readRecentNetworkSettings37CM();
+  const adapter = String(recent.lastAdapter || '').trim();
+  const targetIp = String(recent.lastTargetIp || '').trim();
+  if (adapter) state.bindIp = state.networkAdapter = adapter;
+  if (targetIp) state.targetIp = targetIp;
+}
+
+function renderRecentNetworkMemory37CM() {
+  const recent = readRecentNetworkSettings37CM();
+  const targetList = $('artnetTargetSuggestions');
+  if (targetList) {
+    targetList.innerHTML = '';
+    for (const ip of (Array.isArray(recent.targets) ? recent.targets : [])) {
+      const option = document.createElement('option');
+      option.value = ip;
+      option.textContent = 'LAST TARGET';
+      targetList.appendChild(option);
+    }
+    const localhost = document.createElement('option');
+    localhost.value = '127.0.0.1';
+    localhost.textContent = 'LOCALHOST · software na tomto PC';
+    targetList.appendChild(localhost);
+  }
+  if (ui.artnetNetworkMemory) {
+    ui.artnetNetworkMemory.textContent = `LAST USED · adapter ${recent.lastAdapter || '—'} · target ${recent.lastTargetIp || '—'}`;
+  }
 }
 
 function readStored() {
@@ -215,6 +270,7 @@ function writeStored() {
   localStorage.setItem('budilightLivePreviewFpsCap', String(previewFps));
   localStorage.setItem('budilightShellLivePreviewFpsCap', String(previewFps));
   localStorage.setItem('budilightShellLiveMonitorRenderFps', String(previewFps));
+  rememberNetworkSelection37CM();
   try {
     const shaderPreviewFps = Math.max(1, Math.min(60, Number(state.shaderPreviewFps || 60)));
     window.__budilightPreviewFpsCap37DZ = previewFps;
@@ -294,6 +350,7 @@ function applyStateToDom() {
   if (ui.limitValue) ui.limitValue.textContent = `${Math.round(Number(state.brightnessLimit || 1) * 100)}%`;
   if (ui.globalOutputStatus37CT) ui.globalOutputStatus37CT.textContent = `ACTIVE GLOBAL: brightness ${Math.round(Number(state.brightnessLimit || 1) * 100)} % / gamma ${Number(state.gamma || 1).toFixed(1)} / contrast ${Number(state.contrast || 1).toFixed(2)}. Tyto hodnoty používá původní SETTINGS cesta.`;
   if (ui.networkAdapter && state.bindIp) ui.networkAdapter.value = state.bindIp;
+  renderRecentNetworkMemory37CM();
   if (ui.serialOutput) ui.serialOutput.textContent = state.routerSerialEnabled ? 'OUTPUT ON' : 'OUTPUT OFF';
   if (ui.artnetOutput) ui.artnetOutput.textContent = state.routerArtnetEnabled ? 'ARTNET OUTPUT ON' : 'ARTNET OUTPUT OFF';
   renderRouterStatus();
@@ -463,6 +520,7 @@ function renderNetworkAdapters37CM() {
   const select = ui.networkAdapter || $('networkAdapter');
   if (!select) return;
   const current = String(state.bindIp || state.networkAdapter || '').trim();
+  const recent = readRecentNetworkSettings37CM();
   const rows = artnetInterfacesState37CM.interfaces || [];
   select.innerHTML = '';
   const auto = document.createElement('option');
@@ -472,10 +530,11 @@ function renderNetworkAdapters37CM() {
   for (const it of rows) {
     const opt = document.createElement('option');
     opt.value = it.address;
-    opt.textContent = `${it.name} · ${it.address}${it.cidr ? ` · ${it.cidr}` : ''}`;
+    opt.textContent = `${it.address === recent.lastAdapter ? 'LAST USED · ' : ''}${it.name} · ${it.address}${it.cidr ? ` · ${it.cidr}` : ''}`;
     select.appendChild(opt);
   }
   select.value = current && rows.some((it) => it.address === current) ? current : '';
+  renderRecentNetworkMemory37CM();
 }
 
 async function refreshNetworkAdapters37CM({ autoPick = false } = {}) {
@@ -1395,7 +1454,20 @@ function bind() {
       applyStateToDom();
     });
   });
-  ui.networkAdapter?.addEventListener('change', async () => { state.bindIp = String(ui.networkAdapter.value || '').trim(); state.networkAdapter = state.bindIp; applyStateToDom(); writeStored(); await saveArtnetConfig().catch(() => null); });
+  ui.networkAdapter?.addEventListener('change', async () => {
+    // Operator flow is deliberate: select the adapter first, then rewrite the
+    // target IP into every Art-Net mapping using the remembered target for it.
+    state.bindIp = String(ui.networkAdapter.value || '').trim();
+    state.networkAdapter = state.bindIp;
+    const recent = readRecentNetworkSettings37CM();
+    const rememberedTarget = String(recent.targetsByAdapter?.[state.bindIp] || recent.lastTargetIp || state.targetIp || '').trim();
+    if (rememberedTarget) state.targetIp = rememberedTarget;
+    syncArtNetTargetIpIntoMapping(state.targetIp, state.artnetPort);
+    applyStateToDom();
+    writeStored();
+    await saveArtnetConfig().catch(() => null);
+    setStatus(ui.artnetStatus, `ADAPTER FIRST · TARGET IP REWRITTEN: ${state.targetIp || 'missing'}`);
+  });
   ui.save?.addEventListener('click', saveSettings);
   ui.rescue?.addEventListener('click', resetOutputState);
   ui.serialRefresh?.addEventListener('click', refreshSerialPorts);
@@ -1457,6 +1529,8 @@ async function boot() {
   }
   loadMultiOutConfig();
   await loadArtnetLiveConfig();
+  // The last operator choice wins over a stale server/default config.
+  applyRecentNetworkSelection37CM();
   await refreshNetworkAdapters37CM({ autoPick: false });
   try {
     const mirrorFps = Number(localStorage.getItem('budilightArtNetMasterMirrorFps22EJ') || state.artnetMirrorFps || 60);

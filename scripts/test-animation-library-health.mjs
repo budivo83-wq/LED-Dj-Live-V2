@@ -67,10 +67,11 @@ assert.deepEqual(staticCpuAnimations, [], "static CPU animation fallbacks: " + s
 const gpuNames = clientL1.map((file) => loadedModules.get("l1_anims/" + file)?.gpu?.functionName).filter(Boolean);
 assert.equal(new Set(gpuNames).size, gpuNames.length, "GPU catalog contains duplicate function names");
 const bankSets = buildGpuWarmupBankSets([0, 1, 2, 3, 4]);
-assert.equal(bankSets.length, 25, "five banks must produce all 1-3 bank transition programs");
+assert.equal(bankSets.length, 30, "five banks must produce all 1-4 bank transition programs");
 assert.ok(bankSets.some(set => set.join(",") === "0,1,2"), "three-bank fade program is missing");
+assert.ok(bankSets.some(set => set.join(",") === "0,1,2,3"), "four-bank fade program is missing");
 const layerState = {
-  params: [0.5, 0.5, 0.5, 0.5], master: 1, paletteFile: "neon.js",
+  params: [0.5, 0.5, 0.5, 0.5], master: 1, paletteFile: "aurora_voltage.js",
   mirrorX: false, mirrorY: false, reverse: false, manualPalette: null
 };
 const state = {

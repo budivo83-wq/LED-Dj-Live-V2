@@ -31,10 +31,15 @@ export function createPreviewModeRuntime({ state, controls, documentRef = docume
     return STAGE_PREVIEW_CYCLE.includes(variant) ? variant : "pure";
   }
 
+  function getDualPreviewMode() {
+    const mode = String(state.dualPreviewMode || "small").toLowerCase();
+    return ["big", "small"].includes(mode) ? mode : "small";
+  }
+
   function previewModeDatasetValue() {
     const mode = getPreviewMode();
     if (mode === "debug") return "debug";
-    if (mode === "dual") return "dual-small";
+    if (mode === "dual") return `dual-${getDualPreviewMode()}`;
     if (mode === "shader") return "shader";
     if (mode !== "pixel") return mode;
     return `pixel-${getPixelPreviewMode()}`;
@@ -147,8 +152,8 @@ export function createPreviewModeRuntime({ state, controls, documentRef = docume
         const active = mode === "dual";
         entry.classList?.toggle("active", active);
         entry.setAttribute?.("aria-pressed", active ? "true" : "false");
-        entry.textContent = "DUAL SMALL";
-        entry.title = "Zobrazit současně Shader Small a Pixel Small.";
+        entry.textContent = active ? `DUAL ${getDualPreviewMode().toUpperCase()}` : "DUAL SMALL";
+        entry.title = active ? "Kliknutím přepne DUAL SMALL/BIG." : "Zobrazit současně GPU Shader a Pixel preview.";
         return;
       }
       if (entry.id === "previewTabDebug") {
@@ -165,6 +170,7 @@ export function createPreviewModeRuntime({ state, controls, documentRef = docume
     getPixelPreviewMode,
     getShaderPreviewMode,
     getStagePreviewVariant,
+    getDualPreviewMode,
     previewModeDatasetValue,
     getDebugOverlayBaseMode,
     effectiveRenderPreviewMode,

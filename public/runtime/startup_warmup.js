@@ -20,10 +20,20 @@ async function safeAwait(label, task) {
   }
 }
 
-function deferWarmup(windowRef, label, task, delay = 350) {
-  const run = () => Promise.resolve()
-    .then(task)
-    .catch((error) => reportDeferredError(label, error));
+function deferWarmup(windowRef, label, task, delay = 350, isTransitionActive = () => false) {
+  const run = () => {
+    // A deferred shader/import burst must never share the main thread with an
+    // animation transition. Retry after the transition instead of compiling
+    // while the visible crossfade is uploading frames.
+    if (isTransitionActive?.() === true) {
+      const retry = windowRef?.setTimeout || setTimeout;
+      retry(run, 120);
+      return;
+    }
+    Promise.resolve()
+      .then(task)
+      .catch((error) => reportDeferredError(label, error));
+  };
 
   if (windowRef?.setTimeout) {
     windowRef.setTimeout(run, delay);
@@ -43,17 +53,18 @@ function deferCommonWarmups({
   warmupStoredShaderModules,
   preloadEverythingForStartup,
   includeEverything = false,
-  delay = 1400
+  delay = 1400,
+  isTransitionActive = () => false
 }) {
-  deferWarmup(windowRef, "thumbnail cache", () => preloadThumbnailCache?.(), delay);
+  deferWarmup(windowRef, "thumbnail cache", () => preloadThumbnailCache?.(), delay, isTransitionActive);
   deferWarmup(windowRef, "neighbor shader warmup", () => {
     preloadNeighborShaders?.("l1", "l1_anims", lists?.l1Anims || [], state?.l1?.animFile);
     preloadNeighborShaders?.("l2", "l2_anims", lists?.l2Anims || [], state?.l2?.animFile);
-  }, delay + 3600);
-  deferWarmup(windowRef, "stored shader scenes", () => warmupStoredShaderScenes?.(), delay + 1600);
-  deferWarmup(windowRef, "stored shader modules", () => warmupStoredShaderModules?.(), delay + 2400);
+  }, delay + 3600, isTransitionActive);
+  deferWarmup(windowRef, "stored shader scenes", () => warmupStoredShaderScenes?.(), delay + 1600, isTransitionActive);
+  deferWarmup(windowRef, "stored shader modules", () => warmupStoredShaderModules?.(), delay + 2400, isTransitionActive);
   if (includeEverything) {
-    deferWarmup(windowRef, "full startup preload", () => preloadEverythingForStartup?.(), delay + 3600);
+    deferWarmup(windowRef, "full startup preload", () => preloadEverythingForStartup?.(), delay + 3600, isTransitionActive);
   }
 }
 
@@ -75,7 +86,8 @@ export async function runStartupWarmupFlow(deps) {
     warmupStoredShaderScenes,
     warmupStoredShaderModules,
     preloadEverythingForStartup,
-    windowRef
+    windowRef,
+    isTransitionActive = () => false
   } = deps;
 
   // Startup thumbnail rendering is opt-in. Selector thumbnails are rendered
@@ -84,10 +96,8 @@ export async function runStartupWarmupFlow(deps) {
   const liveOutputActive = isLiveOutputActive(windowRef);
   const disableThumbWarmup = liveOutputActive
     || runtimeProfile.disableThumbWarmup === true
-    || runtimeProfile.runtimeOnly === true
-    || runtimeProfile.startupThumbPreload !== true;
-  const disableShaderPrewarm = liveOutputActive
-    || runtimeProfile.disableShaderPrewarm === true
+    || runtimeProfile.runtimeOnly === true;
+  const disableShaderPrewarm = runtimeProfile.disableShaderPrewarm === true
     || runtimeProfile.runtimeOnly === true
     || runtimeProfile.lowPower === true;
 
@@ -101,7 +111,7 @@ export async function runStartupWarmupFlow(deps) {
   const safePreloadNeighborShaders = disableShaderPrewarm ? null : preloadNeighborShaders;
   const safeWarmupStoredShaderScenes = disableShaderPrewarm ? null : warmupStoredShaderScenes;
   const safeWarmupStoredShaderModules = disableShaderPrewarm ? null : warmupStoredShaderModules;
-  const safePreloadEverythingForStartup = (disableThumbWarmup || disableShaderPrewarm) ? null : preloadEverythingForStartup;
+  const safePreloadEverythingForStartup = disableShaderPrewarm ? null : preloadEverythingForStartup;
 
   if (headless) {
     startupStep?.(88, "Starting output runtime");
@@ -123,7 +133,10 @@ export async function runStartupWarmupFlow(deps) {
       startupStep?.(92, "Compiling GPU render banks");
       await safeAwait("shell GPU shader preload", safePreloadEverythingForStartup);
     } else {
-      deferWarmup(windowRef, "shell GPU shader preload", safePreloadEverythingForStartup, 1200);
+      // Shell pickers also need a ready shader cache before the first user
+      // interaction. Keep this work behind the loading screen, never after
+      // READY where it can interrupt a live transition.
+      await safeAwait("shell GPU shader preload", safePreloadEverythingForStartup);
     }
     startupStep?.(92, "Starting UI runtime");
     startupStep?.(95, "Starting UI runtime");
@@ -145,32 +158,34 @@ export async function runStartupWarmupFlow(deps) {
   }
 
   startupStep?.(90, runtimeProfile.startupThumbPreload === true ? "Preloading thumbnails" : "Scheduling warmup");
-  // Thumbnail readiness is part of the normal desktop startup contract. The
-  // fast-return flag skips the visual overlay, not the cache preparation;
-  // otherwise the first picker open becomes an avoidable blocking import/render
-  // burst.
-  if (runtimeProfile.startupThumbPreload === true && !embeddedRuntime) {
+  // Thumbnail readiness is part of the normal desktop startup contract. Render
+  // all cache misses behind the loading screen so opening a picker or entering
+  // a transition never starts a synchronous thumbnail burst after READY.
+  if (!embeddedRuntime) {
     await safeAwait("thumbnail cache", safePreloadThumbnailCache);
   }
   if (!embeddedRuntime) {
-    // Keep the loading overlay responsive. The complete shader/module preload
-    // is intentionally moved behind READY and runs from the idle/deferred path;
-    // blocking startup on WebGL compilation makes the app appear hung.
+    // Complete shader preparation before READY. The user changes scenes
+    // immediately after startup, so leaving cold programs for the first click
+    // moves the driver compile into the transition and freezes the UI.
     if (!disableShaderPrewarm) {
-      startupStep?.(92, "Preparing animation transitions");
-      deferWarmup(windowRef, "full startup preload", safePreloadEverythingForStartup, 1200);
+      startupStep?.(92, "Preparing animation modules");
+      await safeAwait("full startup preload", safePreloadEverythingForStartup);
     }
     deferCommonWarmups({
       windowRef,
-      preloadThumbnailCache: runtimeProfile.startupThumbPreload === true ? null : safePreloadThumbnailCache,
+      preloadThumbnailCache: null,
       preloadNeighborShaders: safePreloadNeighborShaders,
       lists,
       state,
-      warmupStoredShaderScenes: safeWarmupStoredShaderScenes,
-      warmupStoredShaderModules: safeWarmupStoredShaderModules,
+      // The full preload above already imported and compiled these modules.
+      // Do not schedule a second post-READY warmup burst.
+      warmupStoredShaderScenes: null,
+      warmupStoredShaderModules: null,
       preloadEverythingForStartup: null,
       includeEverything: false,
-      delay: 1800
+      delay: 1800,
+      isTransitionActive
     });
   }
 }

@@ -14,7 +14,7 @@ export function normalizeOutputMode22C(value) {
 
 
 function createArtNetSchedulerAdapter22Q(options = {}) {
-  const fpsLimit = Math.max(1, Number(options.fpsLimit || options.fps || 44) || 44);
+  const fpsLimit = Math.max(1, Number(options.fpsLimit || options.fps || 60) || 60);
   const injectedScheduler = options.scheduler && typeof options.scheduler === 'object' && typeof options.scheduler.getStatus === 'function' ? options.scheduler : null;
   const scheduler = injectedScheduler || createArtNetTransportScheduler22P({
     host: options.host || options.targetIp || options.map?.outputIp || '2.1.1.30',

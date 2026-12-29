@@ -50,6 +50,7 @@ export async function runStartupSequence(deps) {
     runStartupWarmupFlow,
     createGpuSceneCandidate,
     scheduleGpuWarmup,
+    warmupInitialGpuScene,
     preloadHeadlessWebglStartup,
     preloadShellViewStartup,
     preloadThumbnailCache,
@@ -58,10 +59,58 @@ export async function runStartupSequence(deps) {
     warmupStoredShaderModules,
     preloadEverythingForStartup,
     scheduleFullGpuPrewarm,
+    isTransitionActive,
     startupFrameGuardRef,
     startupReadyAtRef,
     setPreferLocalStateOnBoot
   } = deps;
+
+  const awaitStartupStep = async (promise, label, timeoutMs = 10000) => {
+    let timer = 0;
+    const guarded = Promise.resolve(promise).catch((error) => {
+      try { console.warn(`Startup ${label} failed`, error); } catch {}
+      return null;
+    });
+    const timeout = new Promise(resolve => {
+      timer = setTimeout(() => {
+        try {
+          globalThis.__ledStartupDiagnostics = {
+            ...(globalThis.__ledStartupDiagnostics || {}),
+            stalledStep: label,
+            timeoutMs,
+            at: Date.now()
+          };
+          console.warn(`Startup ${label} timed out after ${timeoutMs} ms`);
+        } catch {}
+        resolve(null);
+      }, timeoutMs);
+    });
+    const result = await Promise.race([guarded, timeout]);
+    clearTimeout(timer);
+    return result;
+  };
+
+  const awaitStartupPaint = () => new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    // READY must not depend on a paint from a hidden or throttled window.
+    if (typeof document !== "undefined" && document.hidden === true) {
+      finish();
+      return;
+    }
+    timer = setTimeout(finish, 64);
+    if (typeof requestAnimationFrame !== "function") {
+      finish();
+      return;
+    }
+    try { requestAnimationFrame(finish); } catch { finish(); }
+  });
 
   startupStep(6, "Restoring state");
   initShaderInspectorToggle();
@@ -70,7 +119,7 @@ export async function runStartupSequence(deps) {
   // Preserve the operator's current preview after a restart. The old forced
   // Shader Big assignment made any reload/recovery jump away from Stage or
   // Pixel preview, which was especially visible after a render stall.
-  if (!["stage", "pixel", "shader", "debug"].includes(String(state.previewMode || "").toLowerCase())) {
+  if (!["stage", "pixel", "shader", "dual", "debug"].includes(String(state.previewMode || "").toLowerCase())) {
     state.previewMode = "pixel";
   }
   restoreTransitionSettings();
@@ -166,11 +215,9 @@ export async function runStartupSequence(deps) {
     // Load the selected modules only after the lists have established the
     // valid files. Starting this before list loading caused a fallback import
     // followed by the real import again, plus duplicate shader warmup work.
-    await loadSelectedModules().then(() => {
+    await awaitStartupStep(loadSelectedModules().then(() => {
       if (!isApplyingRemoteState()) syncControls();
-    }).catch((error) => {
-      console.warn("Initial module load failed", error);
-    });
+    }), "selected modules", 6000);
   }
   scheduleNextDraw(performance.now(), true);
   await runStartupWarmupFlow({
@@ -190,18 +237,22 @@ export async function runStartupSequence(deps) {
     warmupStoredShaderScenes,
     warmupStoredShaderModules,
     preloadEverythingForStartup,
-    windowRef: window
+    windowRef: window,
+    isTransitionActive
   });
   let initialGpuScene = null;
   if (!SHELL_VIEW_ONLY && !runtimeProfile.runtimeOnly && !runtimeProfile.disableShaderPrewarm) {
     scheduleCpuPrewarm();
-    // WebGL compilation is synchronous in the browser. Queue the initial
-    // scene only after READY so the loading overlay and first paint cannot be
-    // blocked by the driver compile.
+    // Queue the selected scene without compiling it on the READY path. The
+    // renderers use cache-only draws during interaction; paced warmup runs
+    // after startup so a driver compile cannot freeze the loading transition.
     initialGpuScene = createGpuSceneCandidate({ forceEnabled: true });
+    if (initialGpuScene) {
+      startupStep(90, "Scheduling first shader warmup");
+    }
   }
   startupStep(92, "Starting runtime");
-  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  await awaitStartupPaint();
   startupStep(94, "Ready");
   startupReadyAtRef(performance.now());
   if (!startupProfiling.enabled) {
@@ -210,11 +261,9 @@ export async function runStartupSequence(deps) {
   sessionStorageRef.setItem("led-main-booted", "1");
   finishStartupProfiling();
   notifyShellRuntimeReady();
-  if (initialGpuScene) {
-    window.setTimeout(() => scheduleGpuWarmup(initialGpuScene), 180);
-  }
-  // All GPU banks are compiled before READY; no post-loading CPU/fake path is
-  // needed when DROP selects another valid animation.
+  // No post-READY shader warmup: startupPreloadAll owns compilation before the
+  // gate opens. A delayed compile here caused the "few frames, then freeze"
+  // symptom on ANGLE/Chromium drivers.
 }
 
 function deferShellViewModuleLoad({

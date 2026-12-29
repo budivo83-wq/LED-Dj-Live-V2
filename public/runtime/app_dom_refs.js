@@ -229,6 +229,10 @@ export function createAppDomRefs({ byId, documentRef = document }) {
     ].filter(Boolean),
     shaderInspector: $("shaderInspector"),
     shaderDebugInfo: $("shaderDebugInfo"),
+    gpuReloadButton: $("gpuReloadButton"),
+    performanceBenchmarkFps: $("performanceBenchmarkFps"),
+    performanceBenchmarkButton: $("performanceBenchmarkButton"),
+    performanceBenchmarkStatus: $("performanceBenchmarkStatus"),
     shaderL1Name: $("shaderL1Name"),
     shaderL1Code: $("shaderL1Code"),
     shaderL2Name: $("shaderL2Name"),
@@ -302,6 +306,16 @@ export function createAppDomRefs({ byId, documentRef = document }) {
     l1_manual_palette_slot_0: $("l1_manual_palette_slot_0"),
     l1_manual_palette_slot_1: $("l1_manual_palette_slot_1"),
     l1_manual_palette_slot_2: $("l1_manual_palette_slot_2"),
+    l1_manual_palette_name: $("l1_manual_palette_name"),
+    l1_manual_palette_save: $("l1_manual_palette_save"),
+    l1_manual_palette_gallery: $("l1_manual_palette_gallery"),
+    l1_manual_palette_load: $("l1_manual_palette_load"),
+    l1_manual_palette_update: $("l1_manual_palette_update"),
+    l1_manual_palette_delete: $("l1_manual_palette_delete"),
+    l1_manual_palette_gallery_preview: $("l1_manual_palette_gallery_preview"),
+    l1_manual_palette_export: $("l1_manual_palette_export"),
+    l1_manual_palette_import: $("l1_manual_palette_import"),
+    l1_manual_palette_import_file: $("l1_manual_palette_import_file"),
     l2_toggle: $("l2_toggle"),
     l2_beatsync: $("l2_beatsync"),
     l2_blackout: $("l2_blackout"),
@@ -318,7 +332,17 @@ export function createAppDomRefs({ byId, documentRef = document }) {
     l2_manual_palette_slot_wrap_2: $("l2_manual_palette_slot_wrap_2"),
     l2_manual_palette_slot_0: $("l2_manual_palette_slot_0"),
     l2_manual_palette_slot_1: $("l2_manual_palette_slot_1"),
-    l2_manual_palette_slot_2: $("l2_manual_palette_slot_2")
+    l2_manual_palette_slot_2: $("l2_manual_palette_slot_2"),
+    l2_manual_palette_name: $("l2_manual_palette_name"),
+    l2_manual_palette_save: $("l2_manual_palette_save")
+    ,l2_manual_palette_gallery: $("l2_manual_palette_gallery")
+    ,l2_manual_palette_load: $("l2_manual_palette_load")
+    ,l2_manual_palette_update: $("l2_manual_palette_update")
+    ,l2_manual_palette_delete: $("l2_manual_palette_delete")
+    ,l2_manual_palette_gallery_preview: $("l2_manual_palette_gallery_preview")
+    ,l2_manual_palette_export: $("l2_manual_palette_export")
+    ,l2_manual_palette_import: $("l2_manual_palette_import")
+    ,l2_manual_palette_import_file: $("l2_manual_palette_import_file")
   };
   
   

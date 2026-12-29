@@ -26,6 +26,23 @@ export function createOutputEngineApi() {
     const payloads = list
       .map((frame) => frame?.payload instanceof Uint8Array ? frame.payload : null)
       .filter(Boolean);
+    // The normal mapping produces one payload. Keep its buffer directly so
+    // the output clock does not allocate and copy the complete RGB frame.
+    if (payloads.length === 1) {
+      const payload = payloads[0];
+      return {
+        frameId: Number(outputState?.frameId || 0),
+        timestamp: Number(outputState?.timestamp || Date.now()),
+        fps: Number(outputState?.fps || outputState?.targetFps || 0),
+        renderTime: Number(outputState?.renderTime || outputState?.renderMs || 0),
+        sendTime: Number(outputState?.sendTime || outputState?.sendMs || 0),
+        frame: payload,
+        meta: {
+          mappedFrameCount: 1,
+          outputStateMode: outputState?.mode || outputState?.adapter || mode
+        }
+      };
+    }
     const byteLength = payloads.reduce((sum, payload) => sum + payload.byteLength, 0);
     const rgb = new Uint8Array(byteLength);
     let offset = 0;

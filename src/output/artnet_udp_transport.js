@@ -17,8 +17,18 @@ export function createArtnetUdpTransport(options = {}) {
   let boundReady = false;
   let pendingPolls = 0;
   const sendLog = [];
+  // Keep diagnostics useful without allocating/logging once per universe on
+  // the 60 FPS hot path. The default map sends 8 universes per frame, so one
+  // sample per 8 packets preserves a recent per-frame trace at ~1/8th cost.
+  const sendLogSampleEvery = Math.max(1, Math.trunc(Number(options.sendLogSampleEvery) || 8));
+  let sendLogSampleCountdown = 0;
 
   function rememberSend(host, port, bytes) {
+    if (sendLogSampleCountdown > 0) {
+      sendLogSampleCountdown -= 1;
+      return;
+    }
+    sendLogSampleCountdown = sendLogSampleEvery - 1;
     sendLog.push(Object.freeze({ at: Date.now(), host: String(host || ''), port: Number(port) || targetPort, bytes: Number(bytes || 0), bindIp, socketAddress: (() => { try { return socket?.address?.() || null; } catch { return null; } })() }));
     while (sendLog.length > 24) sendLog.shift();
   }
@@ -173,7 +183,7 @@ export function createArtnetUdpTransport(options = {}) {
     getStats() {
       let socketAddress = null;
       try { socketAddress = socket?.address?.() || null; } catch {}
-      return Object.freeze({ connected, host: targetHost, port: targetPort, bindIp, bindPort, boundReady, socketAddress, pendingPolls, packetsTx, bytesTx, packetsRx, bytesRx, discoveredCount: discovered.size, lastError, autoBindWarning: !bindIp && connected ? 'NO_BIND_IP_SOCKET_USES_OS_ROUTE' : '', recentSends: Object.freeze([...sendLog]) });
+      return Object.freeze({ connected, host: targetHost, port: targetPort, bindIp, bindPort, boundReady, pendingPolls, packetsTx, bytesTx, packetsRx, bytesRx, discoveredCount: discovered.size, lastError, autoBindWarning: !bindIp && connected ? 'NO_BIND_IP_SOCKET_USES_OS_ROUTE' : '', sendLogSampleEvery, recentSends: Object.freeze([...sendLog]) });
     },
     setTarget({ host, port, localAddress, bindIp: nextBindIp } = {}) {
       const nextHost = String(host || "").trim();

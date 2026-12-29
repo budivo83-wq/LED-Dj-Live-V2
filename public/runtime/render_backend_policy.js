@@ -15,7 +15,8 @@ export function decideRenderBackend(options = {}) {
     previewMode = "",
     shaderPreviewSize = ""
   } = options;
-  const mode = normalizedMode(previewMode);
+  const rawMode = normalizedMode(previewMode);
+  const mode = rawMode.startsWith("dual-") ? "dual" : rawMode;
   const shaderLedPreview = mode === "shader" && normalizedMode(shaderPreviewSize) === "led";
   const needsCpuFrame = Boolean(outputActive)
     || CPU_FRAME_PREVIEW_MODES.has(mode)
@@ -32,7 +33,10 @@ export function decideRenderBackend(options = {}) {
     needsCpuFrame,
     needsGpuScene,
     useGpuScene,
-    needsGpuReadback: needsCpuFrame && useGpuScene && Boolean(outputActive || mode !== "shader" || shaderLedPreview),
+    // GPU readback is a synchronization point. Preview/stage/debug can use
+    // their own canvas or the CPU compatibility compositor; only the physical
+    // output route is allowed to pull pixels back from WebGL.
+    needsGpuReadback: needsCpuFrame && useGpuScene && Boolean(outputActive),
     backend: useGpuScene ? "gpu" : "cpu"
   };
 }

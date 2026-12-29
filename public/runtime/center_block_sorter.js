@@ -8,6 +8,7 @@
     { id: "mixCoreBlock", selector: ".mix-core", label: "MIX / CROSS" },
     { id: "masterFxBlock", selector: ".master-fx-shell", label: "MASTER FX" },
     { id: "perfPadsPanel", selector: "#perfPadsPanel", label: "PADS" },
+    { id: "audioReactivePanel", selector: "#audioReactivePanel", label: "AUDIO" },
     { id: "quickStepAutoPanel", selector: "#quickStepAutoPanel", label: "STEP SEQ" }
   ];
 

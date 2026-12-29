@@ -118,10 +118,6 @@ const liveInput22GN = null;
 
 const liveSender22DQ = createStep22DqLiveSender(createLiveSenderOptions22DQ(process.env));
 
-app.get("/api/output/server-route-registry", (req, res) => {
-  res.json(serverOutputRegistry37BC.snapshot());
-});
-
 const DEBUG_API_ENABLED = String(process.env.LED_DEBUG_API || "").trim() === "1";
 const LEGACY_OUTPUT_ENABLED = String(process.env.LED_LEGACY_OUTPUT_ENABLE || "").trim() === "1";
 const isDebugApiAllowed = (req) => canUseDebugApi(req, DEBUG_API_ENABLED);
@@ -131,6 +127,11 @@ app.use(createAuthGate({
   publicPaths,
   canUseDebugApi: isDebugApiAllowed
 }));
+
+// Keep diagnostics behind the same auth boundary as every other API route.
+app.get("/api/output/server-route-registry", (req, res) => {
+  res.json(serverOutputRegistry37BC.snapshot());
+});
 
 registerStaticAssets(app, { publicDir, expressRef: express });
 registerMiscRoutes(app);

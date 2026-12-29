@@ -33,12 +33,13 @@ export function createShaderPreloadManager(deps) {
 
   async function startupPreloadAll(options = {}) {
     const lists = listsRef();
-    const modulePaths = [
+    const allModulePaths = [
       ...pathsForFolder("l1_anims", lists.l1Anims),
       ...pathsForFolder("l2_anims", lists.l2Anims),
       ...pathsForFolder("l1_palettes", lists.l1Palettes),
       ...pathsForFolder("l2_palettes", lists.l2Palettes)
     ];
+    const modulePaths = freezeUniqueList(allModulePaths, allModulePaths.length);
 
     setStatus({ phase: "modules", moduleTotal: modulePaths.length, moduleDone: 0 });
     setStartupTiming({ phase: "modules", progress: 0, item: 0, total: modulePaths.length, waitMs: 0 });
@@ -56,9 +57,9 @@ export function createShaderPreloadManager(deps) {
       }
     }
 
-    // Import every module and compile the complete GPU bank matrix before the
-    // loading screen closes. Runtime selection must never discover a legacy
-    // CPU animation or compile a missing bank on the first click.
+    // Import every listed module before READY. GPU compilation is explicitly
+    // controlled by the caller and, in the live startup path, runs behind the
+    // loading screen so no cold program can appear during a transition.
     if (options.compile === false) {
       setStatus({ phase: "modules-ready" });
       return;
@@ -72,23 +73,24 @@ export function createShaderPreloadManager(deps) {
       setStartupTiming({ phase: "gpu-banks", progress: ratio, item: done, total, waitMs: 0 });
       startupStep?.(86 + ratio * 2, `Compiling render banks ${done}/${total}`);
     }, {
-      // The complete bank matrix is combinatorial and makes first boot look
-      // hung. Warm the primary set before READY; cold later scenes are queued
-      // incrementally while the GPU-only runtime holds the last frame.
-      maxPairCount: 8,
+      // The complete 1..4-bank matrix grows combinatorially and can freeze
+      // ANGLE/Chromium. Warm a bounded spread of steady and transition banks.
+      maxPairCount: 32,
       chunkSize: 1,
-      // WebGL compilation is synchronous; yield between banks so the loading
-      // overlay and browser event loop remain visibly alive.
-      yieldMs: 16
+      // WebGL compilation is synchronous; give the loading screen a real paint
+      // opportunity between every bank program.
+      yieldMs: 32
     });
 
-    setStatus({ phase: "preview-shaders" });
-    startupStep?.(88, "Compiling preview shaders");
-    await warmupLayerPreviewShaders?.((done, total) => {
-      const ratio = total ? done / total : 1;
-      setStartupTiming({ phase: "preview-shaders", progress: ratio, item: done, total, waitMs: 0 });
-      startupStep?.(88 + ratio * 4, `Compiling preview shaders ${done}/${total}`);
-    });
+    if (options.compilePreviewShaders === true) {
+      setStatus({ phase: "preview-shaders" });
+      startupStep?.(88, "Compiling preview shaders");
+      await warmupLayerPreviewShaders?.((done, total) => {
+        const ratio = total ? done / total : 1;
+        setStartupTiming({ phase: "preview-shaders", progress: ratio, item: done, total, waitMs: 0 });
+        startupStep?.(88 + ratio * 4, `Compiling preview shaders ${done}/${total}`);
+      });
+    }
     setStatus({ phase: "ready" });
   }
 

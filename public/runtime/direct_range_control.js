@@ -2,6 +2,13 @@ import { clamp01 } from "../core/math.js";
 
 export function initDirectRangeControlRuntime(documentRef = document) {
   const ranges = Array.from(documentRef.querySelectorAll('input[type="range"]'));
+  if (documentRef.documentElement?.dataset?.rangeDragGuardBound !== "1") {
+    documentRef.documentElement.dataset.rangeDragGuardBound = "1";
+    documentRef.addEventListener("dragstart", (event) => {
+      // Native range interaction always wins over any draggable ancestor.
+      if (event.target?.closest?.('input[type="range"]')) event.preventDefault();
+    }, true);
+  }
   ranges.forEach((slider) => {
     if (slider.dataset.directRangeControlBound === "1") return;
     slider.dataset.directRangeControlBound = "1";

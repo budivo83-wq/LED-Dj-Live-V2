@@ -298,8 +298,17 @@
     const delay = Math.max(30, Number(delayMs ?? nextTickDelayMs()) || 40);
     adaptiveTickTimer = managedTimeout37CE('adaptive-tick', () => {
       adaptiveTickTimer = 0;
-      tick();
-      scheduleAdaptiveTick();
+      // A malformed row action or a temporary control/runtime error must not
+      // permanently kill the transport. Before this guard, one exception in
+      // tick() skipped the reschedule and left the Step Sequencer frozen until
+      // a page reload.
+      try {
+        tick();
+      } catch (error) {
+        try { console.warn('[step-sequencer] tick recovered', error); } catch {}
+      } finally {
+        scheduleAdaptiveTick();
+      }
     }, delay, { liveFactor: state.enabled ? 1 : 2.2, hiddenFactor: 4, maxMs: state.enabled ? 120 : 1500 });
   }
 
@@ -787,7 +796,16 @@
   }
 
   function maybe(probability) {
-    return Math.random() < probability;
+    let density = 1;
+    try {
+      const getTargets = window.leddjGetAudioRouterPerformanceTargets;
+      const audio = window.leddjAudioReactiveState || {};
+      const routed = typeof getTargets === "function"
+        ? getTargets(audio, { stepDensity: 1 })
+        : null;
+      density = Math.max(0, Math.min(1.5, Number(routed?.stepDensity ?? 1) || 1));
+    } catch {}
+    return Math.random() < Math.max(0, Math.min(1, probability * density));
   }
 
   function clampSlot(slot, start, end) {
@@ -2164,7 +2182,16 @@
 
   function setEnabled(enabled) {
     state.enabled = Boolean(enabled);
-    state.lastStep = state.currentStep;
+    // Re-arm the transport from the current playhead. Marking the current
+    // step as already processed made a freshly enabled sequencer look frozen
+    // until the next boundary, and a lost adaptive timer could leave it
+    // dormant indefinitely.
+    state.lastStep = state.enabled ? -1 : state.currentStep;
+
+    if (state.enabled) {
+      try { tick(); } catch (error) { try { console.warn('[step-sequencer] enable recovery', error); } catch {} }
+      scheduleAdaptiveTick(40);
+    }
 
     if (!state.enabled) {
       for (const layer of [1, 2]) {

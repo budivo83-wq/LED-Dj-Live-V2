@@ -13,7 +13,9 @@ assert.equal(readPixelsCalls, 2, 'WebGL readback sites changed; review GPU synch
 assert.equal(readFrameMethods, 3, 'renderer readFrame surface changed; review CPU readback ownership');
 assert.equal(appReadFrameCalls, 2, 'GPU output readback call sites changed; review output path');
 assert.match(policy, /needsGpuReadback:/, 'backend policy must expose readback intent');
-assert.match(app, /if \(!backend\.needsCpuFrame \|\| !backend\.useGpuScene\) return null;/, 'GPU output path gate must remain explicit');
+assert.match(app, /if \(!backend\.needsCpuFrame \|\| !backend\.useGpuScene \|\| !backend\.needsGpuReadback\) return null;/, 'GPU readback path gate must remain physical-output-only');
+assert.match(app, /const outputActive = Boolean\(isAnyLiveOutputRouteEnabled\(\)\)/, 'GPU readback must require a physical output route');
+assert.match(policy, /needsGpuReadback: needsCpuFrame && useGpuScene && Boolean\(outputActive\)/, 'backend policy must not request preview readback');
 
 const shaderOnlyNeedsCpuFrame = policy.includes('mode === "shader" && shaderLedPreview');
 const hasDedicatedReadbackPolicy = policy.includes('needsGpuReadback:');

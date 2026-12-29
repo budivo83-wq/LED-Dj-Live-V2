@@ -1,0 +1,5 @@
+import { gpuFor, metaFor, renderByName } from "../shader_anim_engine.js";
+export const meta = { ...metaFor("shader_bass_vortex"), name: "Bass Vortex", description: "Deep rotating vortex with bass-driven shock rings." };
+export const gpu = gpuFor("shader_bass_vortex");
+export const prewarm = { priority: 78, samplePoints: 64, warmOnSelect: true, warmNeighbors: true };
+export function render(x, y, t, params) { return renderByName("shader_bass_vortex", x, y, t, params); }

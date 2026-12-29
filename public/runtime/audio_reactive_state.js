@@ -1,6 +1,5 @@
 import { applyAudioModulations } from './audio_modulation_engine.js';
-import { getAudioControlConfig } from './audio_control_profiles.js';
-import { getAudioAnimationProfile } from './audio_animation_profiles.js';
+import { getAudioRouterConfig, getAudioRouterRoutesForMaster, getAudioRouterRoutesForParams, prepareAudioRouterAudio } from './audio_router.js';
 
 const DEFAULT_AUDIO = Object.freeze({
   enabled: false, bass: 0, mid: 0, treble: 0, energy: 0,
@@ -68,7 +67,7 @@ export function setAudioReactiveSnapshot(payload = {}) {
     bass: clamp01(read('bass', 'low', 'sub', 'lowEnergy')),
     mid: clamp01(read('mid', 'midEnergy')),
     treble: clamp01(read('treble', 'high', 'highEnergy')),
-    energy: clamp01(read('energy', 'rms', 'level', 'Generator energy')),
+    energy: clamp01(read('energy', 'rms', 'level', 'Energy')),
     beatPulse: clamp01(read('beatPulse', 'beat', 'kick', 'Beat pulse')),
     onset: clamp01(read('onset', 'transient', 'Flash intensity')),
     lowAttack: clamp01(read('lowAttack', 'subAttack', 'bassAttack')),
@@ -201,41 +200,16 @@ if (typeof window !== 'undefined' && typeof globalThis.setInterval === 'function
 }
 
 const AUDIO_MAPPINGS = {
-  // Each animation gets four lanes: slow shape/scale movement, tonal
-  // structure, detail and a short transient lane.
-  shader_sonic_spikes: { 0: ['bass', 0.28], 1: ['mid', 0.22], 2: ['energy', 0.35], 3: [['bass', 0.42], ['beatPulse', 0.38], ['onset', 0.18]] },
-  shader_bass_pressure: { 0: ['bass', 0.3], 1: ['energy', 0.22], 2: ['beatPulse', 0.72], 3: [['bass', 0.5], ['onset', 0.24]] },
-  shader_bass_choir: { 0: ['bass', 0.24], 1: ['mid', 0.2], 2: ['energy', 0.28], 3: ['bass', 0.58] },
-  shader_subbass_waves: { 0: ['bass', 0.34], 1: ['energy', 0.18], 2: ['beatPulse', 0.36], 3: ['bass', 0.62] },
-  shader_kick_mandala: { 0: ['bass', 0.2], 1: ['mid', 0.18], 2: [['kick', 0.42], ['onset', 0.18]], 3: [['beatPulse', 0.5], ['kick', 0.34]] },
-  shader_kick_vortex: { 0: ['bass', 0.26], 1: ['energy', 0.2], 2: [['kick', 0.48], ['onset', 0.16]], 3: [['beatPulse', 0.46], ['kick', 0.38]] },
-  shader_spectrum_tunnel: { 0: ['mid', 0.24], 1: ['treble', 0.2], 2: ['energy', 0.42], 3: [['mid', 0.3], ['onset', 0.2]] },
-  shader_bloom_pulse: { 0: ['energy', 0.2], 1: ['mid', 0.18], 2: ['beatPulse', 0.64], 3: ['energy', 0.38] },
-  shader_pulse_rings: { 0: ['bass', 0.22], 1: ['mid', 0.16], 2: [['energy', 0.24], ['barPhase', 0.18]], 3: [['bass', 0.48], ['downbeat', 0.28]] },
-  shader_strobe_prism: { 0: ['treble', 0.18], 1: ['energy', 0.2], 2: [['onset', 0.38], ['beatPhase', 0.16]], 3: [['beatPulse', 0.56], ['downbeat', 0.22]] },
-  shader_breakbeat_prism: { 0: ['bass', 0.18], 1: ['mid', 0.2], 2: [['onset', 0.42], ['beatPhase', 0.14]], 3: [['beatPulse', 0.32], ['downbeat', 0.3]] },
-  shader_rhythm_matrix: { 0: [['energy', 0.16], ['barPhase', 0.2]], 1: ['mid', 0.2], 2: [['onset', 0.3], ['beatPhase', 0.18]], 3: [['beatPulse', 0.5], ['downbeat', 0.3]] },
-  shader_syncopated_cells: { 0: ['bass', 0.16], 1: ['mid', 0.22], 2: ['onset', 0.44], 3: ['beatPulse', 0.4] },
-  shader_offbeat_orbits: { 0: ['mid', 0.2], 1: ['energy', 0.2], 2: ['treble', 0.22], 3: [['beatPulse', 0.25], ['onset', 0.3]] },
-  shader_euclidean_stars: { 0: [['energy', 0.14], ['barPhase', 0.18]], 1: ['treble', 0.22], 2: [['onset', 0.28], ['beatPhase', 0.16]], 3: [['beatPulse', 0.4], ['downbeat', 0.3]] },
-  shader_polymeter_spiral: { 0: ['mid', 0.22], 1: ['energy', 0.2], 2: ['treble', 0.24], 3: ['beatPulse', 0.3] },
-  shader_polyrhythm_orbit: { 0: ['bass', 0.18], 1: ['mid', 0.2], 2: ['energy', 0.24], 3: ['beatPulse', 0.44] },
-  shader_polyrhythm_ribbons: { 0: ['mid', 0.22], 1: ['treble', 0.22], 2: ['energy', 0.38], 3: [['onset', 0.24], ['beatPulse', 0.22]] },
-  shader_golden_arpeggio: { 0: ['mid', 0.2], 1: ['treble', 0.3], 2: ['energy', 0.24], 3: ['onset', 0.36] }
-  ,shader_neon_tidal_field: { 0: ['bass', 0.24], 1: ['groove', 0.2], 2: ['mid', 0.24], 3: [['impact', 0.32], ['downbeat', 0.2]] }
-  ,shader_rhythm_ribbons: { 0: ['groove', 0.24], 1: ['mid', 0.2], 2: ['beatPhase', 0.22], 3: [['beatPulse', 0.38], ['air', 0.2]] }
-  ,shader_beat_fractal: { 0: ['mid', 0.2], 1: ['beatPhase', 0.2], 2: ['impact', 0.42], 3: ['downbeat', 0.35] }
-  ,shader_bass_lattice: { 0: ['bass', 0.3], 1: ['energy', 0.18], 2: ['mid', 0.2], 3: [['bass', 0.4], ['impact', 0.3]] }
-  ,shader_spectral_orbit: { 0: ['mid', 0.2], 1: ['groove', 0.2], 2: ['air', 0.35], 3: [['treble', 0.25], ['beatPhase', 0.15]] }
-  ,shader_kick_comet: { 0: ['bass', 0.2], 1: ['kick', 0.28], 2: ['impact', 0.36], 3: [['kick', 0.48], ['beatPulse', 0.3]] }
-  ,shader_air_shards: { 0: ['treble', 0.2], 1: ['air', 0.28], 2: ['hihat', 0.38], 3: [['highAttack', 0.3], ['onset', 0.2]] }
-  ,shader_drop_mandala: { 0: ['bass', 0.2], 1: ['barPhase', 0.2], 2: ['impact', 0.34], 3: [['drop', 0.55], ['downbeat', 0.3]] }
-  ,shader_phase_tunnel: { 0: ['groove', 0.18], 1: ['beatPhase', 0.26], 2: ['mid', 0.22], 3: [['impact', 0.28], ['air', 0.18]] }
-  ,shader_groove_wormhole: { 0: ['groove', 0.3], 1: ['barPhase', 0.18], 2: ['mid', 0.24], 3: [['impact', 0.25], ['downbeat', 0.24]] }
+  shader_prism_field: { 0: ['bass', 0.35], 1: ['energy', 0.2], 2: ['mid', 0.25], 3: [['bass', 0.35], ['impact', 0.3]] },
+  shader_pulse_grid: { 0: ['energy', 0.2], 1: ['beatPhase', 0.2], 2: ['kick', 0.55], 3: [['beatPulse', 0.5], ['onset', 0.25]] },
+  shader_orbit_bloom: { 0: ['energy', 0.25], 1: ['groove', 0.3], 2: ['barPhase', 0.2], 3: [['impact', 0.4], ['beatPulse', 0.2]] },
+  shader_liquid_ribbons: { 0: ['mid', 0.25], 1: ['treble', 0.25], 2: ['air', 0.3], 3: [['spectralFlux', 0.35], ['onset', 0.2]] },
+  shader_stellar_gate: { 0: ['treble', 0.2], 1: ['groove', 0.2], 2: ['air', 0.35], 3: [['onset', 0.35], ['drop', 0.2]] }
 };
 const reactiveParamsCache = new WeakMap();
 const resolvedMappings = new Map();
 const modulationTraces = new Map();
+const modulationPerformance = { samples: 0, totalMs: 0, lastMs: 0, maxMs: 0 };
 
 function resolveMapping(name) {
   const key = String(name || '');
@@ -277,22 +251,48 @@ export function registerAudioReactiveMapping(name, mapping) {
 
 export function audioReactiveParams(name, params, audio = getAudioReactiveState()) {
   const mapping = resolveMapping(name);
-  if (!mapping || !audio?.enabled) return params;
+  const router = getAudioRouterConfig();
+  const routerRevision = globalThis.leddjAudioRouterRevision || 0;
+  if (!router.active || !audio?.enabled) return params;
   if (params && typeof params === 'object') {
     const cached = reactiveParamsCache.get(params);
-    if (cached?.audio === audio && cached.mapping === mapping
+    if (cached?.audio === audio && cached.mapping === mapping && cached.routerRevision === routerRevision
       && cached.source.every((value, index) => Object.is(value, params[index]))) return cached.result;
   }
-  const config = globalThis.leddjAudioControlConfig || getAudioControlConfig();
-  const profile = getAudioAnimationProfile(name, mapping);
-  const modulationProfile = config.allowSpeed === false
-    ? profile.filter(item => String(item.target || '').toLowerCase() !== 'speed' && Number(item.index) !== 1) : profile;
-  const result = applyAudioModulations(params, { ...audio, __globalGain: config.globalGain }, modulationProfile);
-  modulationTraces.set(String(name || ''), { at: Date.now(), trace: result.trace });
+  const profile = getAudioRouterRoutesForParams(router);
+  const profileSource = 'performance-router';
+  const modulationProfile = profile;
+  const measure = globalThis.leddjAudioPerformanceTraceEnabled === true;
+  const startedAt = measure ? performance.now() : 0;
+  const preparedAudio = prepareAudioRouterAudio(audio, router);
+  const result = applyAudioModulations(params, preparedAudio, modulationProfile);
+  if (measure) {
+    const elapsedMs = Math.max(0, performance.now() - startedAt);
+    modulationPerformance.samples += 1;
+    modulationPerformance.totalMs += elapsedMs;
+    modulationPerformance.lastMs = elapsedMs;
+    modulationPerformance.maxMs = Math.max(modulationPerformance.maxMs, elapsedMs);
+    try {
+      globalThis.leddjAudioPerformanceMetrics = {
+        ...modulationPerformance,
+        averageMs: modulationPerformance.totalMs / Math.max(1, modulationPerformance.samples)
+      };
+    } catch {}
+  }
+  modulationTraces.set(String(name || ''), { at: Date.now(), profileSource, trace: result.trace });
+  try {
+    globalThis.leddjAudioModulationDiagnostics = {
+      name: String(name || ''),
+      profileSource,
+      semanticProfileActive: false,
+      legacyMappingActive: false,
+      updatedAt: Date.now()
+    };
+  } catch {}
   if (modulationTraces.size > 256) modulationTraces.clear();
   try { globalThis.leddjAudioModulationTraces = modulationTraces; } catch {}
   const source = Array.isArray(params) || ArrayBuffer.isView(params) ? Array.from(params).slice(0, 4) : [0.5, 0.5, 0.5, 0.5];
-  if (params && typeof params === 'object') reactiveParamsCache.set(params, { audio, mapping, source, result: result.params });
+  if (params && typeof params === 'object') reactiveParamsCache.set(params, { audio, mapping, routerRevision, source, result: result.params });
   return result.params;
 }
 
@@ -300,18 +300,19 @@ export function getAudioModulationTrace(name) {
   return modulationTraces.get(String(name || '')) || null;
 }
 
-export function audioReactiveMaster(audio = getAudioReactiveState()) {
-  if (!audio?.enabled) return 1;
-  const config = globalThis.leddjAudioControlConfig || getAudioControlConfig();
-  if (config.allowMaster === false) return 1;
-  // Keep the output responsive to musical impact while limiting the global
-  // gain. Continuous groove prevents a dead flat image; transient lanes add
-  // punch without letting one beat overdrive the LED brightness limit.
-  const continuous = clamp01(audio.energy) * 0.08
-    + clamp01(audio.bass) * 0.08
-    + clamp01(audio.groove) * 0.06;
-  const transient = Math.max(clamp01(audio.beatPulse), clamp01(audio.impact)) * 0.28
-    * Math.max(0, Math.min(1, Number(config.kickBoost ?? 1)))
-    + clamp01(audio.downbeat) * 0.1;
-  return Math.min(1 + Math.max(0, Number(config.masterGain) || 0.7), 1 + (continuous + transient) * (Number(config.masterGain) || 0.7));
+export function audioReactiveMaster(audio = getAudioReactiveState(), preparedAudio = null, router = getAudioRouterConfig()) {
+  if (!router.active || !audio?.enabled) return 1;
+  const customMasterRoutes = getAudioRouterRoutesForMaster(router);
+  if (!customMasterRoutes.length) return 1;
+  const prepared = preparedAudio || prepareAudioRouterAudio(audio, router);
+  // Master is a multiplier and intentionally uses the [1, 2] range. The
+  // generic modulation engine clamps normal shader/performance parameters to
+  // [0, 1], which previously made every Master route silently ineffective.
+  const routed = applyAudioModulations([1], prepared, customMasterRoutes, { unclamped: true }).params[0];
+  return Math.max(1, Math.min(2, routed));
+}
+
+export function getEffectiveAudioReactiveState(audio = getAudioReactiveState()) {
+  if (!getAudioRouterConfig().active) return DEFAULT_AUDIO;
+  return audio;
 }

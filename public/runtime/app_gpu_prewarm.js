@@ -1,6 +1,6 @@
 import { resolveModulePath } from "../core/module_loader.js";
 
-export function buildGpuWarmupBankSets(values, maxSize = 3) {
+export function buildGpuWarmupBankSets(values, maxSize = 4) {
   const bankIds = Array.from(new Set(values || []))
     .filter((bank) => Number.isInteger(bank) && bank >= 0)
     .sort((a, b) => a - b);
@@ -16,6 +16,40 @@ export function buildGpuWarmupBankSets(values, maxSize = 3) {
   };
   collect(0, []);
   return bankSets;
+}
+
+// Exhaustive 1..4-bank coverage grows combinatorially and blocks ANGLE during
+// startup. Keep complete coverage for offline tests, but use this bounded set
+// for the live startup path: every bank plus adjacent transition banks.
+export function buildBoundedGpuWarmupBankSets(values, maxSets = 32) {
+  const bankIds = Array.from(new Set(values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const limit = Math.max(1, Math.floor(Number(maxSets) || 32));
+  const result = [];
+  const seen = new Set();
+  const add = (set) => {
+    if (result.length >= limit || !set.length) return;
+    const key = set.join(",");
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(set);
+  };
+
+  const singletonLimit = Math.min(bankIds.length, Math.ceil(limit / 2));
+  for (let index = 0; index < singletonLimit; index += 1) {
+    const bankIndex = singletonLimit === 1
+      ? 0
+      : Math.round(index * (bankIds.length - 1) / (singletonLimit - 1));
+    add([bankIds[bankIndex], bankIds[bankIndex]]);
+  }
+  for (let index = 0; index < bankIds.length - 1; index += 1) {
+    add([bankIds[index], bankIds[index + 1]]);
+  }
+  for (let index = 0; index < bankIds.length - 3; index += 1) {
+    add(bankIds.slice(index, index + 4));
+  }
+  return result;
 }
 
 export function createGpuPrewarmHelpers({
@@ -63,6 +97,7 @@ export function createGpuPrewarmHelpers({
       cross: s.cross ?? state.cross,
       master: s.master ?? state.master,
       gamma: s.gamma ?? settings.gamma,
+      contrast: s.contrast ?? settings.contrast,
       brightnessLimit: s.brightnessLimit ?? settings.brightnessLimit,
       blendMode: s.blendMode ?? state.blendMode,
       blendTransition: null,
@@ -128,9 +163,11 @@ export function createGpuPrewarmHelpers({
       }
     }
 
-    const bankSets = buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
+    const bankSets = Number.isFinite(Number(options.maxPairCount))
+      ? buildBoundedGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()], options.maxPairCount)
+      : buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
     // Each canonical bank set maps to one program. Sets of one/two cover steady
-    // scenes and sets of three cover every individual layer fade.
+    // scenes and sets of four cover simultaneous layer + blend transitions.
     const sceneCount = Math.max(1, bankSets.length);
     const maxPairCount = Number.isFinite(Number(options.maxPairCount))
       ? Math.max(1, Math.floor(Number(options.maxPairCount)))
@@ -155,7 +192,14 @@ export function createGpuPrewarmHelpers({
       progress: 0.5
     });
 
-    const renderers = [previewRenderer, ...previewRenderers]
+    // The regular LED WebGL renderer has a synchronous scene warmup method
+    // intended for its own pixel path. Never feed it shader scenes here: a
+    // startup/background prewarm would block the main thread on drivers without
+    // KHR_parallel_shader_compile. Only dedicated shader-scene contexts belong
+    // in this queue.
+    // Keep the injected single-renderer fallback for unit/integration harnesses;
+    // the live app supplies dedicated shader contexts in previewRenderers.
+    const renderers = (previewRenderers.length ? [...previewRenderers] : [previewRenderer])
       .filter(Boolean)
       .filter((renderer, index, list) => list.indexOf(renderer) === index);
 
@@ -182,7 +226,17 @@ export function createGpuPrewarmHelpers({
           const renderer = renderers[rendererIndex];
           onProgress?.(done + rendererIndex / Math.max(1, renderers.length), total);
           await yieldToBrowser();
-          warmed = renderer.warmupShaderScene?.(scene) === true || warmed;
+          let rendererWarmed = renderer.warmupShaderScene?.(scene) === true;
+          // KHR_parallel_shader_compile returns while the driver is working.
+          // Poll only during startup, yielding between polls so the overlay and
+          // input remain responsive. Runtime draws stay cache-only.
+          if (typeof renderer.isShaderSceneReady === "function") {
+            for (let poll = 0; poll < 180 && !renderer.isShaderSceneReady(scene); poll += 1) {
+              await yieldToBrowser();
+            }
+          }
+          if (!rendererWarmed) rendererWarmed = renderer.warmupShaderScene?.(scene) === true;
+          warmed = rendererWarmed || warmed;
         }
         if (warmed && settingsRef().gpuEnabled) setGpuReady(true);
       }
@@ -215,21 +269,15 @@ export function createGpuPrewarmHelpers({
   }
 
   function scheduleFullGpuPrewarm({ restart = false, hasStartedRef, setStarted, startDelayMs, interactiveChunkSize, interactiveYieldMs }) {
-    if (disableShaderPrewarm) return;
-    if (restart) setStarted(false);
-    if (hasStartedRef()) return;
-    if (!headless || shellViewOnly || forceCpuRender || !previewRenderer.warmupShaderScene) return;
-    setStarted(true);
-    globalThis.window.setTimeout(() => {
-      prewarmAllGpuCombos(null, {
-        // The active scene is already warmed before READY. A post-READY full
-        // matrix compile blocks the hidden output frame loop in bursts, so keep
-        // this background pass to one representative pair only.
-        maxPairCount: 1,
-        chunkSize: interactiveChunkSize,
-        yieldMs: interactiveYieldMs
-      }).catch((error) => console.warn("GPU prewarm failed", error));
-    }, startDelayMs);
+    // Startup only imports the catalog. There is intentionally no delayed full
+    // matrix compiler: that path caused the first few frames to render and then
+    // froze the live loop. Individual async renderer preparation owns misses.
+    void restart;
+    void hasStartedRef;
+    void setStarted;
+    void startDelayMs;
+    void interactiveChunkSize;
+    void interactiveYieldMs;
   }
 
   return {

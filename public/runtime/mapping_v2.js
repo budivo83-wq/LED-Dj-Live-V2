@@ -387,7 +387,11 @@ export function compileMappingV2(mapping) {
     brightness: [],
     pixelLimit: [],
     route: [],
-    colorOrder: []
+    colorOrder: [],
+    sourceX: [],
+    sourceY: [],
+    sourceWidth: [],
+    sourceHeight: []
   };
   normalized.segments.forEach((segment, index) => {
     rows.reversed[index] = segment.physical.direction === "reverse";
@@ -396,6 +400,10 @@ export function compileMappingV2(mapping) {
     rows.pixelLimit[index] = segment.physical.pixelCount;
     rows.route[index] = segment.physical.output;
     rows.colorOrder[index] = segment.physical.colorOrder || "RGB";
+    rows.sourceX[index] = segment.source.x;
+    rows.sourceY[index] = segment.source.y;
+    rows.sourceWidth[index] = segment.source.width;
+    rows.sourceHeight[index] = segment.source.height;
     const routeKey = segment.physical.output;
     if (!routes[routeKey]) routes[routeKey] = [];
     for (const part of expandSegmentToRouteParts(segment, index)) {
@@ -502,6 +510,10 @@ export function compileArtNetPatchFromMappingV2(mapping, options = {}) {
           physicalPixelCount: clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount),
           direction: String(route.direction || "forward").toLowerCase() === "reverse" ? "reverse" : "forward",
           colorOrder: normalizeColorOrder(route.colorOrder),
+          sourceX: clampInt(route.source?.x, 0, 65535, 0),
+          sourceY: clampInt(route.source?.y, 0, 65535, clampInt(route.stripIndex, 0, 65535, 0)),
+          sourceWidth: clampInt(route.source?.width, 1, 65535, route.pixelCount),
+          sourceHeight: clampInt(route.source?.height, 1, 65535, 1),
           brightness: clampNum(route.brightness, 0, 1, 1),
           gamma: clampNum(route.gamma, 0.1, 5, 1),
           contrast: clampNum(route.contrast, 0, 3, 1),
@@ -530,6 +542,10 @@ export function createArtNetPatchSignature(patch = {}) {
     route.forceBlack ? 1 : 0,
     String(route.direction || "forward"),
     String(route.colorOrder || "RGB"),
+    clampInt(route.sourceX, 0, 65535, 0),
+    clampInt(route.sourceY, 0, 65535, route.stripIndex),
+    clampInt(route.sourceWidth, 1, 65535, route.pixelCount),
+    clampInt(route.sourceHeight, 1, 65535, 1),
     Number(route.brightness ?? 1).toFixed(3),
     Number(route.gamma ?? 1).toFixed(3),
     Number(route.contrast ?? 1).toFixed(3),
@@ -559,6 +575,10 @@ export function finalizeArtNetPatch(patch = {}, meta = {}) {
     physicalPixelCount: clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount),
     direction: String(route.direction || "forward").toLowerCase() === "reverse" ? "reverse" : "forward",
     colorOrder: normalizeColorOrder(route.colorOrder),
+    sourceX: clampInt(route.sourceX, 0, 65535, 0),
+    sourceY: clampInt(route.sourceY, 0, 65535, clampInt(route.stripIndex, 0, 65535, 0)),
+    sourceWidth: clampInt(route.sourceWidth, 1, 65535, clampInt(route.physicalPixelCount, 1, 65535, route.pixelCount)),
+    sourceHeight: clampInt(route.sourceHeight, 1, 65535, 1),
     brightness: clampNum(route.brightness, 0, 1, 1),
     gamma: clampNum(route.gamma, 0.1, 5, 1),
     contrast: clampNum(route.contrast, 0, 3, 1),

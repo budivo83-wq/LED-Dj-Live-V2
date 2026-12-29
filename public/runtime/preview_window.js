@@ -1,6 +1,13 @@
 // Mirror only canvases already rendered by Performance. No output runtime
 // or hardware connection is created in the projection window.
 export function previewWindowLayout(dataset) {
+  if (dataset.previewMode === 'dual-small' || dataset.previewMode === 'dual-big') {
+    return {
+      title: dataset.previewMode === 'dual-big' ? 'Dual Big' : 'Dual Small',
+      canvases: ['shaderPreviewCanvas', 'ledCanvas'],
+      split: 'equal'
+    };
+  }
   if (dataset.previewMode === 'shader' && dataset.shaderPreviewSize === 'big')
     return { title: 'Shader Big', canvases: ['shaderPreviewCanvas'] };
   if (dataset.previewMode === 'pixel-big')
@@ -76,8 +83,9 @@ export function bindPreviewWindow(doc) {
     const layout = previewWindowLayout(doc.body.dataset);
     const sizes = {};
     for (const [index, id] of (layout?.canvases || []).entries()) {
+      const equalSplit = layout?.split === 'equal';
       sizes[id] = { width: popup.innerWidth, height: popup.innerHeight *
-        (layout.canvases.length === 2 ? (index === 0 ? 1/3 : 2/3) : 1) };
+        (layout.canvases.length === 2 ? (equalSplit ? 1/2 : (index === 0 ? 1/3 : 2/3)) : 1) };
     }
     owner.__ledPreviewWindowSizes = sizes;
     owner.__ledPreviewProjectionActive = true;
@@ -131,7 +139,9 @@ export function bindPreviewWindow(doc) {
     body.replaceChildren();
     popup.document.title = 'LED Dj Live · ' + (layout?.title || 'Preview') + (pinToken ? ' · ' + pinToken : '');
     body.style.cssText = 'margin:0;height:100vh;background:black;color:white;font:16px system-ui;display:grid;align-items:center;text-align:center;overflow:hidden';
-    body.style.gridTemplateRows = layout?.canvases.length === 2 ? '1fr 2fr' : '1fr';
+    body.style.gridTemplateRows = layout?.canvases.length === 2
+      ? (layout.split === 'equal' ? '1fr 1fr' : '1fr 2fr')
+      : '1fr';
     if (!layout) {
       setRunnerMonitorActive(false);
       body.textContent = 'Vyber Shader Big, Pixel Big nebo Stage.';

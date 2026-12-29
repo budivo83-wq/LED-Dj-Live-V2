@@ -3,9 +3,9 @@ import { buildGalleryHealth, buildGalleryLibraryIndex, galleryItemMatches } from
 import { albumContainsItem } from "../public/album_utils.js";
 
 const items = buildGalleryLibraryIndex([
-  { id: "gpu-beat", name: "Beat Tunnel", tags: ["GPU", "beat"], source: "l1_anims/beat.js" },
-  { id: "cpu-ambient", name: "Ambient CPU", tags: ["CPU", "ambient"], source: "l1_anims/ambient.js", archived: true },
-  { id: "untagged", name: "Unclassified", source: "l1_anims/unknown.js" }
+  { id: "gpu-beat", name: "Beat Tunnel", tags: ["GPU", "beat"], source: "gallery/beat.js" },
+  { id: "cpu-ambient", name: "Ambient CPU", tags: ["CPU", "ambient"], source: "gallery/ambient.js", archived: true },
+  { id: "untagged", name: "Unclassified", source: "gallery/unknown.js" }
 ]);
 
 assert.deepEqual(items.filter((item) => galleryItemMatches(item, { query: "tunnel" })).map((item) => item.id), ["gpu-beat"]);

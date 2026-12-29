@@ -11,7 +11,7 @@ const uiStyle = document.createElement('style');
 uiStyle.textContent = '.layout{align-items:start}.main{min-width:0}.inspector{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}.panel h2{align-items:center;min-height:22px}.bpm{display:flex;align-items:baseline;gap:9px;min-height:42px}.bpm strong{font-size:31px;line-height:1}.bpm .muted{font-size:11px;font-weight:400}.analysis-diagnostics strong{color:var(--text);float:right;font-weight:500}.detector-profile select{width:100%}@media(max-width:980px){.inspector{position:static;max-height:none}}';
 document.head.append(uiStyle);
 document.body.classList.add('audio-dense-dashboard');
-uiStyle.textContent += '.audio-dense-dashboard .app{padding:10px;max-width:1600px}.audio-dense-dashboard .layout{grid-template-columns:150px minmax(0,1fr) 220px;gap:9px;margin-top:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{border-radius:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{padding:9px}.audio-dense-dashboard .headline{margin-bottom:8px}.audio-dense-dashboard .headline h1{font-size:20px}.audio-dense-dashboard .grid{gap:8px}.audio-dense-dashboard .chart{height:96px!important}.audio-dense-dashboard .spectrum{height:58px!important;padding:6px;gap:2px}.audio-dense-dashboard .stats{gap:4px;margin-top:6px}.audio-dense-dashboard .stat{padding:5px}.audio-dense-dashboard .stat strong{font-size:15px}.audio-dense-dashboard .meter{height:48px;margin-top:6px}.audio-dense-dashboard .lane{margin:5px 0;gap:6px}.audio-dense-dashboard .lane label small{font-size:9px}.audio-dense-dashboard .track{height:14px}.audio-dense-dashboard .audio-analysis-column{gap:8px}.audio-dense-dashboard .cycle-controls{padding:8px!important;margin-top:8px!important}.audio-dense-dashboard .cycle-controls>p{display:none}.audio-dense-dashboard .cycle-controls h2{margin-bottom:5px}.audio-dense-dashboard .cycle-controls [style*="font-size:34px"]{font-size:25px!important}.audio-dense-dashboard .cycle-controls .progress{margin:5px 0}.audio-dense-dashboard .structureSummary{font-size:10px}.audio-dense-dashboard .inspector .control{margin:9px 0}.audio-dense-dashboard .inspector h3{margin:6px 0 8px}.audio-dense-dashboard .rail h3{margin:2px 0 7px}.audio-dense-dashboard .rail section{margin-top:12px;padding-top:9px}.audio-dense-dashboard .rail button{margin:3px 0;padding:6px 8px}.audio-dense-dashboard .generator-unused{display:none}@media(max-height:850px) and (min-width:981px){.audio-dense-dashboard .headline p{display:none}.audio-dense-dashboard .headline h1{font-size:17px}.audio-dense-dashboard .headline{margin-bottom:5px}.audio-dense-dashboard .panel h2{font-size:11px}.audio-dense-dashboard .cycle-controls .muted{font-size:9px}.audio-dense-dashboard .cycle-controls button,.audio-dense-dashboard .cycle-controls select{padding:5px 7px}.audio-dense-dashboard .control{margin:6px 0!important}}';
+uiStyle.textContent += '.audio-dense-dashboard .app{padding:10px;max-width:1600px}.audio-dense-dashboard .layout{grid-template-columns:150px minmax(0,1fr) 220px;gap:9px;margin-top:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{border-radius:9px}.audio-dense-dashboard .rail,.audio-dense-dashboard .inspector,.audio-dense-dashboard .panel{padding:9px}.audio-dense-dashboard .headline{margin-bottom:8px}.audio-dense-dashboard .headline h1{font-size:20px}.audio-dense-dashboard .grid{gap:8px}.audio-dense-dashboard .chart{height:96px!important}.audio-dense-dashboard .spectrum{height:58px!important;padding:6px;gap:2px}.audio-dense-dashboard .stats{gap:4px;margin-top:6px}.audio-dense-dashboard .stat{padding:5px}.audio-dense-dashboard .stat strong{font-size:15px}.audio-dense-dashboard .meter{height:48px;margin-top:6px}.audio-dense-dashboard .lane{margin:5px 0;gap:6px}.audio-dense-dashboard .lane label small{font-size:9px}.audio-dense-dashboard .track{height:14px}.audio-dense-dashboard .audio-analysis-column{gap:8px}.audio-dense-dashboard .cycle-controls{padding:8px!important;margin-top:8px!important}.audio-dense-dashboard .cycle-controls>p{display:none}.audio-dense-dashboard .cycle-controls h2{margin-bottom:5px}.audio-dense-dashboard .cycle-controls [style*="font-size:34px"]{font-size:25px!important}.audio-dense-dashboard .cycle-controls .progress{margin:5px 0}.audio-dense-dashboard .structureSummary{font-size:10px}.audio-dense-dashboard .inspector .control{margin:9px 0}.audio-dense-dashboard .inspector h3{margin:6px 0 8px}.audio-dense-dashboard .rail h3{margin:2px 0 7px}.audio-dense-dashboard .rail section{margin-top:12px;padding-top:9px}.audio-dense-dashboard .rail button{margin:3px 0;padding:6px 8px}@media(max-height:850px) and (min-width:981px){.audio-dense-dashboard .headline p{display:none}.audio-dense-dashboard .headline h1{font-size:17px}.audio-dense-dashboard .headline{margin-bottom:5px}.audio-dense-dashboard .panel h2{font-size:11px}.audio-dense-dashboard .cycle-controls .muted{font-size:9px}.audio-dense-dashboard .cycle-controls button,.audio-dense-dashboard .cycle-controls select{padding:5px 7px}.audio-dense-dashboard .control{margin:6px 0!important}}';
 uiStyle.textContent += '.audio-workspace-nav{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-left:8px}.audio-workspace-nav button{padding:6px 9px;font-size:10px;border-radius:7px}.audio-workspace-nav button.active{border-color:var(--cyan);color:var(--cyan);background:#193346}';
 uiStyle.textContent += 'body.audio-ui-hidden>*{visibility:hidden}body.audio-ui-hidden{background:#080e18}';
 
@@ -19,11 +19,10 @@ uiStyle.textContent += 'body.audio-ui-hidden>*{visibility:hidden}body.audio-ui-h
 // conditional menu made the popup and direct page look like different apps.
 const audioWindowMode = new URLSearchParams(location.search).get('audioWindow') === '1';
 const actions = document.querySelector('.actions');
-actions?.querySelector('button[onclick*="generator.html"]')?.remove();
 const mainNavigation = document.createElement('nav');
 mainNavigation.className = 'audio-workspace-nav';
 mainNavigation.setAttribute('aria-label', 'Workspace');
-mainNavigation.innerHTML = '<button type="button" data-main-view="index.html">Performance</button><button type="button" data-main-view="generator.html">Generator</button><button type="button" data-main-view="animations.html">Gallery</button><button type="button" data-main-view="mapping.html">Mapping</button><button type="button" data-main-view="settings.html">Settings</button><button type="button" data-main-view="audio-analysis.html" class="active">Audio Analysis</button>' + (audioWindowMode ? '<button type="button" data-close-audio>Hide audio</button>' : '');
+mainNavigation.innerHTML = '<button type="button" data-main-view="index.html">Performance</button><button type="button" data-main-view="animations.html">Gallery</button><button type="button" data-main-view="mapping.html">Mapping</button><button type="button" data-main-view="settings.html">Settings</button><button type="button" data-main-view="audio-analysis.html" class="active">Audio Analysis</button>' + (audioWindowMode ? '<button type="button" data-close-audio>Hide audio</button>' : '');
 actions?.append(mainNavigation);
 mainNavigation.querySelectorAll('[data-main-view]').forEach((button) => button.addEventListener('click', () => {
   const view = button.dataset.mainView;
@@ -328,7 +327,7 @@ const audioProfile = {
   release: 180,
   strobeSafe: true,
   mappings: {
-    energy: 'Generator energy',
+    energy: 'Energy',
     motion: 'Layer motion',
     brightness: 'Palette brightness',
     pulse: 'Beat pulse',
@@ -354,7 +353,7 @@ profileSelect?.parentElement?.append(replayButton, replayInput);
 const mappingPanel = document.createElement('section');
 mappingPanel.className = 'panel';
 mappingPanel.style.marginTop = '12px';
-mappingPanel.innerHTML = '<h2>Mapping editor <span>analysis → Generator</span></h2><div class="mapping-grid"></div><p class="muted">Změny mapování platí ihned. Do generátoru se přenášejí při zapnutém Audio mapping preview. Save profile uloží nastavení pro příští spuštění.</p>';
+mappingPanel.innerHTML = '<h2>Mapping editor <span>analysis → performance</span></h2><div class="mapping-grid"></div><p class="muted">Změny mapování platí ihned v Audio mapping preview. Save profile uloží nastavení pro příští spuštění.</p>';
 document.querySelector('.main')?.append(mappingPanel);
 const mappingGrid = mappingPanel.querySelector('.mapping-grid');
 // Audio analysis is intended to drive the visual preview when this page is
@@ -366,7 +365,7 @@ let testPulseUntil = 0;
 const audioBridgeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('leddj-audio-analysis-v1') : null;
 const bridgePanel = document.createElement('div');
 bridgePanel.style.cssText = 'margin-top:12px;padding-top:10px;border-top:1px solid var(--line)';
-bridgePanel.innerHTML = '<label class="check"><input type="checkbox" id="audioBridgeEnabled"> Audio mapping preview</label><div class="control"><div><span>Preview output limiter</span><output id="audioBridgeMaxOutputValue">85%</output></div><input id="audioBridgeMaxOutput" type="range" min="10" max="100" value="85"></div><button id="audioBridgeTest">Test mapping pulse</button><p class="muted">Posílá mapované hodnoty do Generatoru. LED výstup zůstává pod jeho vlastní kontrolou.</p>';
+bridgePanel.innerHTML = '<label class="check"><input type="checkbox" id="audioBridgeEnabled"> Audio mapping preview</label><div class="control"><div><span>Preview output limiter</span><output id="audioBridgeMaxOutputValue">85%</output></div><input id="audioBridgeMaxOutput" type="range" min="10" max="100" value="85"></div><button id="audioBridgeTest">Test mapping pulse</button><p class="muted">Posílá mapované hodnoty do Performance preview. Výstupní hardware zůstává pod samostatným ovládáním.</p>';
 mappingPanel.append(bridgePanel);
 const audioBridgeToggle = bridgePanel.querySelector('#audioBridgeEnabled');
 audioBridgeToggle.checked = audioBridgeEnabled;
@@ -380,25 +379,6 @@ bridgePanel.querySelector('#audioBridgeTest').addEventListener('click', () => { 
 audioBridgeToggle.addEventListener('change', () => {
   audioBridgeEnabled = audioBridgeToggle.checked;
   publishAudioBridge(performance.now(), window.leddjMappedAudioState || {}, true);
-});
-audioBridgeChannel?.addEventListener('message', (event) => {
-  const command = event.data?.type === 'audio-analysis-command' ? event.data.command : '';
-  const acknowledge = (ok) => {
-    if (!event.data?.requestId) return;
-    audioBridgeChannel.postMessage({ type: 'audio-analysis-command-result', requestId: event.data.requestId, ok });
-  };
-  if (command === 'set-mapping-preset') {
-    if (!mappingPresetNode || !Object.hasOwn(mappingPresets, event.data?.preset)) { acknowledge(false); return; }
-    mappingPresetNode.value = event.data.preset;
-    mappingPresetNode.dispatchEvent(new Event('change'));
-    acknowledge(true);
-    return;
-  }
-  if (!['enable', 'disable', 'toggle'].includes(command)) return;
-  audioBridgeEnabled = command === 'toggle' ? !audioBridgeEnabled : command === 'enable';
-  audioBridgeToggle.checked = audioBridgeEnabled;
-  publishAudioBridge(performance.now(), window.leddjMappedAudioState || {}, true);
-  acknowledge(true);
 });
 const beatPanel = document.querySelector('#beatState')?.closest('.panel');
 const frequencyPanel = document.querySelector('#spectrum')?.closest('.panel');
@@ -457,7 +437,7 @@ document.querySelectorAll('.rail > button').forEach((button) => {
   if (!target) return;
   button.addEventListener('click', () => target.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 });
-const mappingTargets = ['None', 'Generator energy', 'Layer motion', 'Palette brightness', 'Beat pulse', 'Flash intensity', 'Scene transition', 'Master intensity'];
+const mappingTargets = ['None', 'Energy', 'Layer motion', 'Palette brightness', 'Beat pulse', 'Flash intensity', 'Scene transition', 'Master intensity'];
 const mappingSettings = {};
 const mappingCurves = ['linear', 'smoothstep', 'exponential', 'pulse'];
 Object.keys(audioProfile.mappings).forEach((signal) => {
@@ -483,10 +463,10 @@ const mappingPresetNode = mappingPresetBar.querySelector('#mappingPreset');
 mappingPresetNode.append(new Option('Vlastní mapování', 'custom'));
 mappingPresetNode.querySelector('[value="custom"]').disabled = true;
 const mappingPresets = {
-  beat: { energy: 'Generator energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'Beat pulse', kick: 'Flash intensity', drop: 'Scene transition' },
-  ambient: { energy: 'Generator energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' },
+  beat: { energy: 'Energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'Beat pulse', kick: 'Flash intensity', drop: 'Scene transition' },
+  ambient: { energy: 'Energy', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' },
   wall: { energy: 'Master intensity', motion: 'Layer motion', brightness: 'Palette brightness', pulse: 'Beat pulse', kick: 'Flash intensity', drop: 'Scene transition' },
-  minimal: { energy: 'Generator energy', motion: 'None', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' }
+  minimal: { energy: 'Energy', motion: 'None', brightness: 'Palette brightness', pulse: 'None', kick: 'None', drop: 'None' }
 };
 function syncMappingControls() {
   mappingPanel.querySelectorAll('[data-mapping-signal]').forEach((select) => {
@@ -624,12 +604,16 @@ let whitenedSpectrum = null;
 const analysisScheduler = createAudioAnalysisScheduler({
   tick: paint,
   intervalMs: 1000 / 30,
-  onError(error) {
-    console.warn('[audio-analysis] analysis tick failed', error);
-    stopAudioAnalysis().then(() => {
-      status.textContent = 'AUDIO ERROR · RESTART MICROPHONE';
-      startButton.title = String(error?.message || error);
-    }).catch(cleanupError => console.warn('[audio-analysis] cleanup failed', cleanupError));
+  onError(error, info = {}) {
+    const consecutive = Number(info.consecutiveErrors || 1);
+    console.warn('[audio-analysis] analysis tick recovered', error);
+    status.textContent = consecutive >= 8 ? 'AUDIO ERROR · RECOVERING' : 'MICROPHONE · RECOVERING';
+    startButton.title = String(error?.message || error);
+    if (consecutive >= 8) {
+      stopAudioAnalysis().then(() => {
+        status.textContent = 'AUDIO ERROR · RESTART MICROPHONE';
+      }).catch(cleanupError => console.warn('[audio-analysis] cleanup failed', cleanupError));
+    }
   }
 });
 let audioStartBusy = false;
@@ -1373,6 +1357,12 @@ function publishAudioBridge(now, mapped, force = false, analysis = {}, signals =
     beatPhase: clamp01(signals.beatPhase),
     barPhase: clamp01(signals.barPhase),
     downbeat: clamp01(signals.downbeat),
+    // Keep tempo sources in the same values payload as every other Audio
+    // Router source. The top-level fields remain for backwards compatibility,
+    // but legacy/embedded consumers can now route BPM and confidence without
+    // special-case metadata handling.
+    bpm: Number.isFinite(bpm) ? bpm : 0,
+    confidence: clamp01(bpmConfidence),
     kick,
     snare: clamp01(signals.snare),
     clap: clamp01(signals.clap),

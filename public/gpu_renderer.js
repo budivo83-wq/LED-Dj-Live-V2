@@ -1,18 +1,34 @@
 import { gpuCatalog } from "./shader_anim_engine.js?v=20260512r1";
-import { getAudioReactiveState } from "./runtime/audio_reactive_state.js";
+import { getAudioReactiveState, getEffectiveAudioReactiveState } from "./runtime/audio_reactive_state.js";
+import { getAudioRouterConfig, getAudioRouterShaderState } from "./runtime/audio_router.js";
 import { createSceneBankKeyCache } from './runtime/scene_bank_key.js';
-import { createParallelShaderCompiler, SHADER_PENDING } from './runtime/parallel_shader_compile.js';
+import { createParallelShaderCompiler, SHADER_PENDING, SHADER_RETRY } from './runtime/parallel_shader_compile.js';
 const EMPTY_MANUAL_COLORS = new Float32Array(9);
 const DEFAULT_PARAMS = new Float32Array([0.5, 0.5, 0.5, 0.5]);
+const staticUniformCache = new WeakMap();
 const FAILED_SHADER = Symbol("FAILED_SHADER");
 const PALETTE_IDS = Object.freeze({
-  aurora: 1, candy: 2, deep_ocean: 3, ember: 4, fire: 5, lava: 6, magma: 7,
-  neon: 8, neonlight: 9, purple_fire: 10, rainbow: 11, sunset: 12, toxic: 13,
-  ice: 14, laser_rgb: 15, gold_violet: 16, arctic_sunrise: 17, blacklight: 18,
-  brass_teal: 19, cherry_mint: 20, cobalt_gold: 21, coral_reef: 22, cyber_lime: 23,
-  dusty_rose: 24, emerald_ruby: 25, moonlit: 26, synthvawe: 27, synthwave: 27,
-  desert_sky: 28, ember_ice: 29, mint_heat: 30, ocean_glow: 31, polar_night: 32,
-  retro_arcade: 33, rose_gold: 34, solar_flare: 35, ultraviolet: 36, voltage: 37
+  aurora_voltage: 1, velvet_circuit: 2, lunar_coral: 3, acid_mandala: 4,
+  desert_neon: 5, deep_space: 6, rose_circuit: 7, plasma_forest: 8,
+  chrome_sunset: 9, midnight_rave: 10, abyss_cyan: 11, ember_violet: 12,
+  royal_gold: 13, tropical_punch: 14, sakura_night: 15, electric_cyan: 16,
+  lava_gold: 17, mint_purple: 18, cobalt_rose: 19, neon_citrus: 20,
+  blue_hour: 21, coral_reef: 22, emerald_amber: 23, infrared: 24,
+  violet_storm: 25, candy_synth: 26, white_ice: 27, jungle_pulse: 28,
+  ocean_depth: 29, ultraviolet: 30, mono_silver: 31, rgb_spectrum: 32,
+  copper_blue: 33, frosted_lilac: 34, toxic_sunset: 35, signal_red: 36,
+  deep_teal: 37, rose_gold: 38, solar_flare: 39, arctic_laser: 40,
+  forest_fire: 41, electric_pink: 42, rainbow_rave: 43, ice: 44
+  // Compatibility aliases for profiles saved before the expanded palette
+  // catalog. A stale selection must still resolve to a real GPU palette.
+  ,aurora: 1, candy: 26, deep_ocean: 29, ember: 5, fire: 35, lava: 35,
+  magma: 12, neon: 42, neonlight: 16, purple_fire: 12, rainbow: 43,
+  sunset: 9, toxic: 35, laser_rgb: 32, gold_violet: 13,
+  arctic_sunrise: 40, blacklight: 37, brass_teal: 37,
+  cherry_mint: 18, cobalt_gold: 13, cyber_lime: 23, dusty_rose: 38,
+  emerald_ruby: 23, moonlit: 21, synthvawe: 32, synthwave: 32,
+  desert_sky: 21, ember_ice: 40, mint_heat: 18, ocean_glow: 11,
+  polar_night: 29, retro_arcade: 32, ultraviolet_old: 30
 });
 const BLEND_MODE_IDS = Object.freeze({
   screen: 1, multiply: 2, mix: 3, max: 4, difference: 5, overlay: 6, darken: 7,
@@ -25,10 +41,12 @@ const FX_MODE_IDS = Object.freeze({
   invert: 8, strobeGate: 9, beatCut: 10, glitchMix: 11
 });
 const paletteIdCache = new Map();
-// Five moderately sized banks cover the current library. Prewarming every
-// one-to-three-bank set then covers normal scenes and individual transitions
-// with fewer programs than the old ordered 8x8 matrix.
-const SCENE_SHADER_BANK_SIZE = 14;
+// Keep scene fragment shaders small. A transition can reference the current
+// and previous animation on both layers; with banks of eight that produced up
+// to 32 animation functions in one program and created long ANGLE compile
+// bursts. Four-function banks cap the same worst case at 16 functions while
+// preserving the existing bank-key cache and selector behavior.
+const SCENE_SHADER_BANK_SIZE = 4;
 const shaderProgramCacheByGl = new WeakMap();
 const parallelSceneCompilers = new WeakMap();
 const layerGpuKeyCache = new WeakMap();
@@ -97,7 +115,7 @@ function getCachedShader(gl, shaderId, compileFn, options = {}) {
   shaderStats.cacheMisses += 1;
 
   const compiled = compileFn?.();
-  if (compiled === SHADER_PENDING) return null;
+  if (compiled === SHADER_PENDING || compiled === SHADER_RETRY) return null;
   const cachedValue = compiled || FAILED_SHADER;
   globalCache.set(shaderId, cachedValue);
   if (localCache) localCache.set(shaderId, cachedValue);
@@ -132,7 +150,12 @@ export function renderShaderLayerCanvas(targetCanvas, gpu, options) {
 // drivers never report completion for programs containing large shader banks.
 // Keep the live renderer deterministic; callers that explicitly opt in still
 // get the non-blocking compiler for controlled prewarm tests.
-export function createShaderSceneRenderer(canvas, { asynchronousCompile = false } = {}) {
+export function createShaderSceneRenderer(canvas, {
+  asynchronousCompile = false,
+  compileOnDraw = true,
+  onContextLost = null,
+  onContextRestored = null
+} = {}) {
   const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
@@ -149,6 +172,14 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
 
   if (!gl) return null;
 
+  canvas.addEventListener?.("webglcontextlost", (event) => {
+    event.preventDefault();
+    onContextLost?.(event);
+  });
+  canvas.addEventListener?.("webglcontextrestored", (event) => {
+    onContextRestored?.(event);
+  });
+
   if (asynchronousCompile) {
     parallelSceneCompilers.set(gl, createParallelShaderCompiler(gl,
       () => { shaderStats.compileCount += 2; shaderStats.lastCompileAt = performance.now(); },
@@ -159,6 +190,38 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
   const uvBuffer = gl.createBuffer();
   const sceneUvBuffer = gl.createBuffer();
   const programs = new Map();
+  let readySceneKey = '';
+  let readySceneShader = null;
+  // Programs belong to this WebGL context. A warm output context cannot
+  // prepare the separate shader inspector. Coalesce misses outside draw/click.
+  let requestedScene = null;
+  let preparationScheduled = false;
+  function requestScenePreparation(scene) {
+    // There is no non-blocking shader compiler without KHR_parallel_shader_compile.
+    // Scheduling createProgram from idle still blocks the browser later, often
+    // just after READY. Leave the scene cold and let the render backend choose
+    // its safe CPU/hold fallback instead of freezing the whole application.
+    const parallelCompiler = typeof parallelSceneCompilers !== "undefined"
+      ? parallelSceneCompilers.get(gl)
+      : null;
+    if (!compileOnDraw && !parallelCompiler) return;
+    if (cacheForGl(gl).get(`scene:${sceneShaderKey(scene)}`) === FAILED_SHADER) return;
+    requestedScene = scene;
+    if (preparationScheduled) return;
+    preparationScheduled = true;
+    const prepare = () => {
+      preparationScheduled = false;
+      const target = requestedScene;
+      requestedScene = null;
+      if (gl.isContextLost?.()) return;
+      shaderForScene(gl, programs, target, true);
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(prepare, { timeout: 120 });
+    } else {
+      setTimeout(prepare, 16);
+    }
+  }
   const frameTexture = gl.createTexture();
   let frameTextureWidth = 0;
   let frameTextureHeight = 0;
@@ -215,6 +278,9 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
   let readbackRgba = null;
   let readbackFrames = [null, null];
   let readbackFrameIndex = 0;
+  let drawRevision = 0;
+  let readbackRevision = -1;
+  let readbackFrame = null;
 
   return {
     kind: "webgl",
@@ -229,6 +295,8 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
       lastHeight = height;
       lastSceneScaleX = sceneScaleX;
       lastSceneScaleY = sceneScaleY;
+      readbackRevision = -1;
+      readbackFrame = null;
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
       const sceneUvs = new Float32Array(uvs.length);
@@ -247,14 +315,23 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
       if (!scene?.enabled) {
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
+        drawRevision += 1;
         return true;
       }
 
       // The dedicated Shader preview must remain visibly GPU-backed even if a
       // scene was not present in the startup cache. This renderer is isolated
       // from the LED/output path; the output renderer below stays compile-free.
-      const shader = shaderForScene(gl, programs, scene, true);
-      if (!shader) return false;
+      const sceneKey = sceneShaderKey(scene);
+      const shader = readySceneKey === sceneKey && readySceneShader
+        ? readySceneShader
+        : shaderForScene(gl, programs, scene, compileOnDraw);
+      if (!shader) {
+        requestScenePreparation(scene);
+        return false;
+      }
+      readySceneKey = sceneKey;
+      readySceneShader = shader;
 
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -270,12 +347,16 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
 
       setUniforms(gl, shader.uniforms, scene);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      drawRevision += 1;
       return true;
     },
     draw(frame, matrixWidth, matrixHeight, enabled) {
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!enabled || !frame?.length || !frameLocations || !frameTexture) return;
+      if (!enabled || !frame?.length || !frameLocations || !frameTexture) {
+        drawRevision += 1;
+        return;
+      }
 
       gl.bindTexture(gl.TEXTURE_2D, frameTexture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -308,37 +389,69 @@ export function createShaderSceneRenderer(canvas, { asynchronousCompile = false 
       gl.vertexAttribPointer(frameLocations.uv, 2, gl.FLOAT, false, 0, 0);
       gl.uniform1i(frameLocations.frame, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      drawRevision += 1;
     },
     readFrame() {
       if (!lastWidth || !lastHeight) return null;
+      if (readbackRevision === drawRevision && readbackFrame) return readbackFrame;
       const rgbaSize = lastWidth * lastHeight * 4;
       const frameSize = lastWidth * lastHeight * 3;
       if (!readbackRgba || readbackRgba.length !== rgbaSize) readbackRgba = new Uint8Array(rgbaSize);
       if (!readbackFrames[0] || readbackFrames[0].length !== frameSize) {
         readbackFrames = [new Uint8Array(frameSize), new Uint8Array(frameSize)];
         readbackFrameIndex = 0;
+        readbackFrame = null;
       }
       gl.readPixels(0, 0, lastWidth, lastHeight, gl.RGBA, gl.UNSIGNED_BYTE, readbackRgba);
       const frame = readbackFrames[readbackFrameIndex];
       readbackFrameIndex = 1 - readbackFrameIndex;
-      for (let y = 0; y < lastHeight; y += 1) {
-        const sourceRow = lastHeight - 1 - y;
-        for (let x = 0; x < lastWidth; x += 1) {
-          const source = (sourceRow * lastWidth + x) * 4;
-          const target = (y * lastWidth + x) * 3;
+      // Copy bottom-up RGBA readback to top-down RGB with linear indices.
+      // Keeping the row offsets outside the pixel loop avoids repeated
+      // multiplications on every output tick.
+      for (let sourceRow = lastHeight - 1, targetRow = 0; sourceRow >= 0; sourceRow -= 1, targetRow += 1) {
+        let source = sourceRow * lastWidth * 4;
+        let target = targetRow * lastWidth * 3;
+        const sourceEnd = source + lastWidth * 4;
+        for (; source < sourceEnd; source += 4, target += 3) {
           frame[target] = readbackRgba[source];
           frame[target + 1] = readbackRgba[source + 1];
           frame[target + 2] = readbackRgba[source + 2];
         }
       }
+      readbackFrame = frame;
+      readbackRevision = drawRevision;
       return frame;
     },
     canDrawShaderScene(scene) {
       if (!scene?.enabled) return false;
-      return Boolean(shaderForScene(gl, programs, scene, false));
+      const sceneKey = sceneShaderKey(scene);
+      if (readySceneKey === sceneKey && readySceneShader) return true;
+      const shader = shaderForScene(gl, programs, scene, false);
+      if (shader) {
+        readySceneKey = sceneKey;
+        readySceneShader = shader;
+      } else {
+        requestScenePreparation(scene);
+      }
+      return Boolean(shader);
+    },
+    isShaderSceneReady(scene) {
+      if (!scene?.enabled) return false;
+      const sceneKey = sceneShaderKey(scene);
+      const shader = shaderForScene(gl, programs, scene, false);
+      if (shader) {
+        readySceneKey = sceneKey;
+        readySceneShader = shader;
+      }
+      // Pure cache/pending probe: unlike canDrawShaderScene(), never enqueue
+      // an idle compile while the live transition is running.
+      return Boolean(shader);
     },
     warmupShaderScene(scene) {
       if (!scene?.enabled) return false;
+      // This method is an explicit startup operation. It is allowed to finish
+      // a program even when normal draw calls are cache-only; drawShaderScene
+      // still never compiles a cold program during live interaction.
       const shader = shaderForScene(gl, programs, scene, true);
       if (!shader) return false;
       gl.useProgram(shader.program);
@@ -378,7 +491,7 @@ export function warmupLayerPreviewShaders(onProgress) {
           time: 0,
           beat: 0,
           params: DEFAULT_PARAMS,
-          paletteFile: "neon",
+          paletteFile: "aurora_voltage",
           manualPalette: null,
           flip: false,
           mirrorX: false,
@@ -450,6 +563,7 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
   let lastHeight = 0;
   let lastMatrixWidth = 0;
   let lastMatrixHeight = 0;
+  let currentFlipY = Boolean(options.flipY);
   let vertexCount = 0;
   let colorData = new Float32Array(0);
   // Keep the live readback path allocation-free. A single reusable frame is
@@ -458,6 +572,9 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
   let readbackRgba = null;
   let readbackFrames = [null, null];
   let readbackFrameIndex = 0;
+  let drawRevision = 0;
+  let readbackRevision = -1;
+  let readbackFrame = null;
 
   gl.useProgram(program);
   gl.disable(gl.DEPTH_TEST);
@@ -479,9 +596,12 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
       lastHeight = height;
       lastMatrixWidth = matrixWidth;
       lastMatrixHeight = matrixHeight;
+      readbackRevision = -1;
+      readbackFrame = null;
       gl.viewport(0, 0, width, height);
 
-      const positions = buildLedPositions(width, height, matrixWidth, matrixHeight, cellSize, { flipY: options.flipY });
+      currentFlipY = Boolean(options.flipY);
+      const positions = buildLedPositions(width, height, matrixWidth, matrixHeight, cellSize, { flipY: currentFlipY });
       const uvs = buildLedUvs(matrixWidth, matrixHeight);
       vertexCount = positions.length / 2;
       colorData = new Float32Array(vertexCount * 3);
@@ -493,10 +613,20 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
       gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, colorData.byteLength, gl.DYNAMIC_DRAW);
     },
-    draw(frame, matrixWidth, matrixHeight, enabled) {
+    draw(frame, matrixWidth, matrixHeight, enabled, drawOptions = {}) {
+      const flipY = drawOptions.flipY == null ? Boolean(options.flipY) : Boolean(drawOptions.flipY);
+      if (flipY !== currentFlipY && lastWidth && lastHeight) {
+        currentFlipY = flipY;
+        const positions = buildLedPositions(lastWidth, lastHeight, lastMatrixWidth, lastMatrixHeight, cellSize, { flipY });
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+      }
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!enabled || !frame?.length || !vertexCount) return;
+      if (!enabled || !frame?.length || !vertexCount) {
+        drawRevision += 1;
+        return;
+      }
 
       let colorOffset = 0;
       for (let i = 0; i < matrixWidth * matrixHeight; i += 1) {
@@ -522,11 +652,13 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
       gl.vertexAttribPointer(colorLocation, 3, gl.FLOAT, false, 0, 0);
 
       gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+      drawRevision += 1;
     },
     drawShaderScene(scene) {
       if (!scene?.enabled || !vertexCount) {
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
+        drawRevision += 1;
         return true;
       }
 
@@ -550,30 +682,35 @@ function createWebGlRenderer(canvas, cellSize, options = {}) {
 
       setUniforms(gl, shader.uniforms, scene);
       gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+      drawRevision += 1;
       return true;
     },
     readFrame() {
       if (!lastWidth || !lastHeight) return null;
+      if (readbackRevision === drawRevision && readbackFrame) return readbackFrame;
       const rgbaSize = lastWidth * lastHeight * 4;
       const frameSize = lastWidth * lastHeight * 3;
       if (!readbackRgba || readbackRgba.length !== rgbaSize) readbackRgba = new Uint8Array(rgbaSize);
       if (!readbackFrames[0] || readbackFrames[0].length !== frameSize) {
         readbackFrames = [new Uint8Array(frameSize), new Uint8Array(frameSize)];
         readbackFrameIndex = 0;
+        readbackFrame = null;
       }
       gl.readPixels(0, 0, lastWidth, lastHeight, gl.RGBA, gl.UNSIGNED_BYTE, readbackRgba);
       const frame = readbackFrames[readbackFrameIndex];
       readbackFrameIndex = 1 - readbackFrameIndex;
-      for (let y = 0; y < lastHeight; y += 1) {
-        const sourceRow = lastHeight - 1 - y;
-        for (let x = 0; x < lastWidth; x += 1) {
-          const source = (sourceRow * lastWidth + x) * 4;
-          const target = (y * lastWidth + x) * 3;
+      for (let sourceRow = lastHeight - 1, targetRow = 0; sourceRow >= 0; sourceRow -= 1, targetRow += 1) {
+        let source = sourceRow * lastWidth * 4;
+        let target = targetRow * lastWidth * 3;
+        const sourceEnd = source + lastWidth * 4;
+        for (; source < sourceEnd; source += 4, target += 3) {
           frame[target] = readbackRgba[source];
           frame[target + 1] = readbackRgba[source + 1];
           frame[target + 2] = readbackRgba[source + 2];
         }
       }
+      readbackFrame = frame;
+      readbackRevision = drawRevision;
       return frame;
     },
     canDrawShaderScene(scene) {
@@ -614,7 +751,7 @@ function createCanvas2dRenderer(canvas, cellSize, options = {}) {
     readFrame() {
       return null;
     },
-    draw(frame, matrixWidth, matrixHeight, enabled) {
+    draw(frame, matrixWidth, matrixHeight, enabled, drawOptions = {}) {
       if (!enabled || !frame?.length) {
         context.clearRect(0, 0, canvas.width, canvas.height);
         return;
@@ -627,7 +764,8 @@ function createCanvas2dRenderer(canvas, cellSize, options = {}) {
       }
       let target = 0;
       for (let y = 0; y < matrixHeight; y += 1) {
-        const sourceY = options.flipY ? matrixHeight - 1 - y : y;
+        const flipY = drawOptions.flipY == null ? Boolean(options.flipY) : Boolean(drawOptions.flipY);
+        const sourceY = flipY ? matrixHeight - 1 - y : y;
         for (let x = 0; x < matrixWidth; x += 1) {
           const offset = (sourceY * matrixWidth + x) * 3;
           image.data[target] = frame[offset];
@@ -666,7 +804,11 @@ function createLayerShaderRenderer(documentRef = document) {
     alpha: false,
     antialias: false,
     depth: false,
-    preserveDrawingBuffer: false,
+    // This renderer is copied into a 2D target immediately after each draw.
+    // Keep its backbuffer stable across the WebGL -> Canvas2D hand-off;
+    // Chromium/ANGLE may otherwise expose the previous thumbnail when the
+    // default discardable drawing buffer is used.
+    preserveDrawingBuffer: true,
     stencil: false
   });
   if (!gl) return null;
@@ -676,7 +818,6 @@ function createLayerShaderRenderer(documentRef = document) {
   const programs = new Map();
   const positions = new Float32Array([-1, 1, 1, 1, -1, -1, -1, -1, 1, 1, 1, -1]);
   const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]);
-
   gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
@@ -691,7 +832,7 @@ function createLayerShaderRenderer(documentRef = document) {
       if (canvas.height !== height) canvas.height = height;
       gl.viewport(0, 0, width, height);
 
-      const shader = layerShaderForGpu(gl, programs, gpu);
+      const shader = layerShaderForGpu(gl, programs, gpu, options?.nonBlocking === true);
       if (!shader) return false;
 
       gl.clearColor(0, 0, 0, 1);
@@ -709,17 +850,33 @@ function createLayerShaderRenderer(documentRef = document) {
       gl.uniform2f(shader.uniforms.u_resolution, width, height);
       gl.uniform1f(shader.uniforms.u_time, options?.time ?? 0);
       gl.uniform1f(shader.uniforms.u_beat, options?.beat ?? 0);
-      const audio = options?.audio ?? getAudioReactiveState();
-      gl.uniform4f(shader.uniforms.u_audioBands, audio.enabled ? audio.bass : 0,
-        audio.enabled ? audio.mid : 0, audio.enabled ? audio.treble : 0, audio.enabled ? audio.energy : 0);
-      gl.uniform4f(shader.uniforms.u_audioEvents, audio.enabled ? audio.beatPulse : 0,
-        audio.enabled ? audio.onset : 0, audio.enabled ? audio.bpm / 240 : 0, audio.enabled ? audio.confidence : 0);
-      gl.uniform4f(shader.uniforms.u_audioRhythm, audio.enabled ? audio.beatPhase : 0,
-        audio.enabled ? audio.barPhase : 0, audio.enabled ? audio.impact : 0, audio.enabled ? audio.air : 0);
-      gl.uniform4f(shader.uniforms.u_audioInstruments, audio.enabled ? audio.kick : 0,
-        audio.enabled ? audio.snare : 0, audio.enabled ? audio.hihat : 0, audio.enabled ? audio.drop : 0);
-      gl.uniform4f(shader.uniforms.u_audioStructure, audio.enabled ? audio.groove : 0,
-        audio.enabled ? audio.downbeat : 0, audio.enabled ? audio.brightness : 0, audio.enabled ? audio.spectralFlux : 0);
+      // Keep layer rendering on the authoritative live router path. The
+      // shared audio-frame cache already deduplicates the output/scene path;
+      // this preview path may receive mutable audio objects from legacy UI
+      // callers, so object-identity caching here can freeze reactivity.
+      const sourceAudio = options?.audio ?? getAudioReactiveState();
+      // Isolated gallery previews intentionally bypass the live router. Keep
+      // their deterministic test signal intact even when the live audio
+      // router is disabled; otherwise getEffectiveAudioReactiveState() would
+      // replace it with an all-zero default and many reactive shaders appear
+      // completely black.
+      const effectiveAudio = options?.bypassAudioRouter === true
+        ? sourceAudio
+        : getEffectiveAudioReactiveState(sourceAudio);
+      // Gallery thumbnails may use an isolated deterministic test signal. It
+      // must remain visible even when the live Audio Router is disabled, while
+      // all Performance/output calls continue through the authoritative route.
+      const shaderState = options?.bypassAudioRouter === true
+        ? { shader: effectiveAudio, targetBus: {} }
+        : getAudioRouterShaderState(effectiveAudio, getAudioRouterConfig());
+      const shaderAudio = shaderState.shader;
+      const shaderTargets = shaderState.targetBus;
+      gl.uniform4f(shader.uniforms.u_audioBands, shaderAudio.bass || 0, shaderAudio.mid || 0, shaderAudio.treble || 0, shaderAudio.energy || 0);
+      gl.uniform4f(shader.uniforms.u_audioEvents, shaderAudio.beatPulse || 0, shaderAudio.onset || 0, shaderAudio.bpm || 0, shaderAudio.confidence || 0);
+      gl.uniform4f(shader.uniforms.u_audioRhythm, shaderAudio.beatPhase || 0, shaderAudio.barPhase || 0, shaderAudio.impact || 0, shaderAudio.air || 0);
+      gl.uniform4f(shader.uniforms.u_audioInstruments, shaderAudio.kick || 0, shaderAudio.snare || 0, shaderAudio.hihat || 0, shaderAudio.drop || 0);
+      gl.uniform4f(shader.uniforms.u_audioStructure, shaderAudio.groove || 0, shaderAudio.downbeat || 0, shaderAudio.brightness || 0, shaderAudio.spectralFlux || 0);
+      gl.uniform4f(shader.uniforms.u_audioTargets, shaderTargets.shaderParam0 || 0, shaderTargets.shaderParam1 || 0, shaderTargets.shaderParam2 || 0, shaderTargets.shaderParam3 || 0);
       gl.uniform4fv(shader.uniforms.u_params, options?.params ?? DEFAULT_PARAMS);
       gl.uniform1i(shader.uniforms.u_palette, paletteId(options?.paletteFile));
       gl.uniform1i(shader.uniforms.u_manualEnabled, options?.manualPalette?.enabled ? 1 : 0);
@@ -734,7 +891,7 @@ function createLayerShaderRenderer(documentRef = document) {
   };
 }
 
-function layerShaderForGpu(gl, cache, gpu) {
+function layerShaderForGpu(gl, cache, gpu, nonBlocking = false) {
   // GPU descriptors are stable module objects. Hashing the full GLSL source
   // on every preview frame was unnecessary work once the program was cached.
   let key = layerGpuKeyCache.get(gpu);
@@ -742,8 +899,15 @@ function layerShaderForGpu(gl, cache, gpu) {
     key = `${gpu.functionName}::${hashString(gpu.code || "")}`;
     layerGpuKeyCache.set(gpu, key);
   }
+  if (nonBlocking && !parallelSceneCompilers.has(gl)) {
+    parallelSceneCompilers.set(gl, createParallelShaderCompiler(gl));
+  }
+  const parallel = nonBlocking ? parallelSceneCompilers.get(gl) : null;
+  const compile = (context, vertex, fragment) => parallel
+    ? parallel.get(`layer:${key}`, () => [vertex, fragment])
+    : createProgram(context, vertex, fragment);
   return getCachedShader(gl, `layer:${key}`, () => {
-    const program = createProgram(gl, `
+    const program = compile(gl, `
     attribute vec2 a_position;
     attribute vec2 a_uv;
     varying vec2 v_uv;
@@ -764,6 +928,7 @@ function layerShaderForGpu(gl, cache, gpu) {
     uniform vec4 u_audioRhythm;
     uniform vec4 u_audioInstruments;
     uniform vec4 u_audioStructure;
+    uniform vec4 u_audioTargets;
     uniform vec4 u_params;
     uniform int u_palette;
     uniform int u_manualEnabled;
@@ -777,10 +942,12 @@ function layerShaderForGpu(gl, cache, gpu) {
 
     void main() {
       vec2 uv = layerUv(v_uv, u_mirror, u_flip);
+      g_audioTargets = u_audioTargets;
       float value = clamp(${gpu.functionName}(uv, u_time, u_params), 0.0, 1.0);
       gl_FragColor = vec4(resolvePaletteColor(u_palette, u_manualEnabled, u_manualCount, u_manualColors, value), 1.0);
     }
   `);
+    if (program === SHADER_PENDING || program === SHADER_RETRY) return program;
     if (!program) return null;
 
     return {
@@ -798,6 +965,7 @@ function layerShaderForGpu(gl, cache, gpu) {
         u_audioRhythm: gl.getUniformLocation(program, "u_audioRhythm"),
         u_audioInstruments: gl.getUniformLocation(program, "u_audioInstruments"),
         u_audioStructure: gl.getUniformLocation(program, "u_audioStructure"),
+        u_audioTargets: gl.getUniformLocation(program, "u_audioTargets"),
         u_params: gl.getUniformLocation(program, "u_params"),
         u_palette: gl.getUniformLocation(program, "u_palette"),
         u_manualEnabled: gl.getUniformLocation(program, "u_manualEnabled"),
@@ -807,7 +975,7 @@ function layerShaderForGpu(gl, cache, gpu) {
         u_flip: gl.getUniformLocation(program, "u_flip")
       }
     };
-  }, { localCache: cache });
+  }, { localCache: cache, compileIfMissing: !nonBlocking || Boolean(parallel) });
 }
 
 function buildLedUvs(matrixWidth, matrixHeight) {
@@ -883,7 +1051,7 @@ function shaderForScene(gl, cache, scene, compileIfMissing = true) {
     const program = parallel
       ? parallel.get(key, () => [vertexSource, buildSceneFragmentSource(scene)])
       : createProgram(gl, vertexSource, buildSceneFragmentSource(scene));
-    if (program === SHADER_PENDING) return SHADER_PENDING;
+    if (program === SHADER_PENDING || program === SHADER_RETRY) return program;
     if (!program) return null;
 
     return {
@@ -954,9 +1122,12 @@ function buildSceneFragmentSource(scene) {
     uniform vec4 u_audioRhythm;
     uniform vec4 u_audioInstruments;
     uniform vec4 u_audioStructure;
+    uniform vec4 u_l1AudioTargets;
+    uniform vec4 u_l2AudioTargets;
     uniform float u_cross;
     uniform float u_master;
     uniform float u_gamma;
+    uniform float u_contrast;
     uniform float u_brightnessLimit;
     uniform int u_blendMode;
     uniform int u_previousBlendMode;
@@ -1031,22 +1202,26 @@ function buildSceneFragmentSource(scene) {
       // Skip procedural animation and palette work for zero-weight layers.
       // FX stay outside: inversion can produce light even from black input.
       if (l1Mix != 0.0) {
+        g_audioTargets = u_l1AudioTargets;
         vec2 uv1 = layerUv(v_uv, u_l1Mirror, u_l1Flip);
         float l1Value = clamp(evalGpuAnim(u_l1AnimId, uv1, u_l1Time, u_l1Params), 0.0, 1.0);
         l1Raw = resolvePaletteColor(u_l1Palette, u_l1ManualEnabled, u_l1ManualCount, u_l1ManualColors, l1Value);
         // Uniform branches are shared by all fragments: steady scenes need
         // neither previous-animation evaluation nor previous-palette lookup.
         if (u_l1Transition < 1.0) {
+          g_audioTargets = u_l1AudioTargets;
           vec2 uv1Prev = layerUv(v_uv, u_l1PrevMirror, u_l1PrevFlip);
           float l1PrevValue = clamp(evalGpuAnim(u_l1PrevAnimId, uv1Prev, u_l1PrevTime, u_l1PrevParams), 0.0, 1.0);
           l1Raw = mix(resolvePaletteColor(u_l1PrevPalette, u_l1PrevManualEnabled, u_l1PrevManualCount, u_l1PrevManualColors, l1PrevValue), l1Raw, u_l1Transition);
         }
       }
       if (l2Mix != 0.0) {
+        g_audioTargets = u_l2AudioTargets;
         vec2 uv2 = layerUv(v_uv, u_l2Mirror, u_l2Flip);
         float l2Value = clamp(evalGpuAnim(u_l2AnimId, uv2, u_l2Time, u_l2Params), 0.0, 1.0);
         l2Raw = resolvePaletteColor(u_l2Palette, u_l2ManualEnabled, u_l2ManualCount, u_l2ManualColors, l2Value);
         if (u_l2Transition < 1.0) {
+          g_audioTargets = u_l2AudioTargets;
           vec2 uv2Prev = layerUv(v_uv, u_l2PrevMirror, u_l2PrevFlip);
           float l2PrevValue = clamp(evalGpuAnim(u_l2PrevAnimId, uv2Prev, u_l2PrevTime, u_l2PrevParams), 0.0, 1.0);
           l2Raw = mix(resolvePaletteColor(u_l2PrevPalette, u_l2PrevManualEnabled, u_l2PrevManualCount, u_l2PrevManualColors, l2PrevValue), l2Raw, u_l2Transition);
@@ -1060,7 +1235,10 @@ function buildSceneFragmentSource(scene) {
         blended = mix(previous, blended, u_blendTransition);
       }
       vec3 color = applyFx(blended, u_fxMasterMode, u_fxMasterAmount, u_fxMasterRate, cell, 2.0);
-      color = pow(clamp(color * u_master * u_brightnessLimit, 0.0, 1.0), vec3(u_gamma));
+      color = clamp((color * u_master * u_brightnessLimit - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+      // Match the CPU output correction: gamma 2.2 must open the midtones,
+      // not crush them. Keep gamma 1.0 neutral.
+      color = pow(color, vec3(1.0 / max(u_gamma, 0.1)));
       gl_FragColor = vec4(color, 1.0);
     }
   `;
@@ -1071,8 +1249,10 @@ function shaderHelpers() {
     const float PI = 3.141592653589793;
     const float TAU = 6.283185307179586;
 
-    // Audio Analysis bridge. Built-in shaders can use these helpers directly;
-    // values are normalized to 0..1 except bpm, which is normalized to 0..240.
+    // Built-in shaders historically read the live analysis lanes directly.
+    // Keep that contract intact: the Performance Audio Router adds optional
+    // target modulation, but must not turn audioBass()/audioBeat() into zero
+    // merely because a route targets Shader P1..P4 instead of a named band.
     float audioBass() { return u_audioBands.x; }
     float audioMid() { return u_audioBands.y; }
     float audioTreble() { return u_audioBands.z; }
@@ -1093,6 +1273,20 @@ function shaderHelpers() {
     float audioDownbeat() { return u_audioStructure.y; }
     float audioBrightness() { return u_audioStructure.z; }
     float audioFlux() { return u_audioStructure.w; }
+
+    // Explicit raw routed-source helpers are available for advanced custom
+    // shaders. Built-in helpers above remain target-controlled by design.
+    float audioSourceBass() { return u_audioBands.x; }
+    float audioSourceMid() { return u_audioBands.y; }
+    float audioSourceTreble() { return u_audioBands.z; }
+    float audioSourceEnergy() { return u_audioBands.w; }
+    float audioSourceKick() { return u_audioInstruments.x; }
+    float audioSourceImpact() { return u_audioRhythm.z; }
+    vec4 g_audioTargets;
+    float audioTargetScale() { return g_audioTargets.x; }
+    float audioTargetSpeed() { return g_audioTargets.y; }
+    float audioTargetShape() { return g_audioTargets.z; }
+    float audioTargetIntensity() { return g_audioTargets.w; }
 
     vec2 layerUv(vec2 uv, vec2 mirror, float flip) {
       vec2 nextUv = uv;
@@ -1152,45 +1346,67 @@ function shaderHelpers() {
       return stopMix(v, c, d);
     }
 
+    vec3 stops5(float v, vec4 a, vec4 b, vec4 c, vec4 d, vec4 e) {
+      if (v <= b.x) return stopMix(v, a, b);
+      if (v <= c.x) return stopMix(v, b, c);
+      if (v <= d.x) return stopMix(v, c, d);
+      return stopMix(v, d, e);
+    }
+
+    vec3 stops6(float v, vec4 a, vec4 b, vec4 c, vec4 d, vec4 e, vec4 f) {
+      if (v <= b.x) return stopMix(v, a, b);
+      if (v <= c.x) return stopMix(v, b, c);
+      if (v <= d.x) return stopMix(v, c, d);
+      if (v <= e.x) return stopMix(v, d, e);
+      return stopMix(v, e, f);
+    }
+
     vec3 paletteColor(int id, float v) {
       v = clamp(v, 0.0, 1.0);
-      if (id == 1) return stops4(v, vec4(0.0, 0.047, 0.078, 0.235), vec4(0.35, 0.0, 0.706, 0.549), vec4(0.7, 0.471, 0.314, 1.0), vec4(1.0, 0.941, 1.0, 0.824));
-      if (id == 2) return sinePalette(v, 1.5, vec3(0.0, 2.1, 4.2));
-      if (id == 3) return stops3(v, vec4(0.0, 0.0, 0.031, 0.11), vec4(0.45, 0.0, 0.275, 0.588), vec4(1.0, 0.314, 0.863, 1.0));
-      if (id == 4) return vec3(1.0, v * v * 0.706, v * v * v * 0.235);
-      if (id == 5) return stops4(v, vec4(0.0, 0.078, 0.0, 0.0), vec4(0.35, 0.824, 0.118, 0.0), vec4(0.75, 1.0, 0.627, 0.078), vec4(1.0, 1.0, 0.961, 0.706));
-      if (id == 6) return stops4(v, vec4(0.0, 0.0, 0.0, 0.0), vec4(0.35, 0.588, 0.0, 0.0), vec4(0.7, 1.0, 0.275, 0.0), vec4(1.0, 1.0, 0.863, 0.275));
-      if (id == 7) return vec3(pow(v, 0.5), v * v * 0.627, pow(v, 4.0));
-      if (id == 8) return sinePalette(v, 1.0, vec3(0.0, 2.0, 4.0));
-      if (id == 9) return vec3(v * 0.706 + 0.118, 0.902 + v * 0.098, 1.0);
-      if (id == 10) return vec3(0.784 * v, 0.196 * v, v);
-      if (id == 11) return sinePalette(v, 1.0, vec3(0.0, 2.09, 4.18));
-      if (id == 12) return stops3(v, vec4(0.0, 0.216, 0.0, 0.471), vec4(0.45, 1.0, 0.314, 0.0), vec4(1.0, 1.0, 0.961, 0.353));
-      if (id == 13) return stops3(v, vec4(0.0, 0.0, 0.078, 0.0), vec4(0.45, 0.314, 1.0, 0.0), vec4(1.0, 0.863, 1.0, 0.314));
-      if (id == 14) return stops3(v, vec4(0.0, 0.0, 0.078, 0.314), vec4(0.5, 0.157, 0.863, 1.0), vec4(1.0, 0.961, 1.0, 1.0));
-      if (id == 15) return stops3(v, vec4(0.0, 1.0, 0.0, 0.235), vec4(0.5, 0.0, 1.0, 0.314), vec4(1.0, 0.157, 0.314, 1.0));
-      if (id == 16) return stops3(v, vec4(0.0, 0.176, 0.0, 0.314), vec4(0.5, 0.627, 0.235, 1.0), vec4(1.0, 1.0, 0.824, 0.314));
-      if (id == 17) return stops4(v, vec4(0.0, 0.0, 0.063, 0.275), vec4(0.35, 0.118, 0.745, 1.0), vec4(0.7, 1.0, 0.471, 0.471), vec4(1.0, 1.0, 0.961, 0.706));
-      if (id == 18) return stops4(v, vec4(0.0, 0.02, 0.0, 0.071), vec4(0.35, 0.275, 0.0, 1.0), vec4(0.68, 1.0, 0.0, 0.824), vec4(1.0, 0.706, 1.0, 0.157));
-      if (id == 19) return stops4(v, vec4(0.0, 0.047, 0.165, 0.188), vec4(0.42, 0.0, 0.706, 0.667), vec4(0.72, 0.902, 0.627, 0.216), vec4(1.0, 1.0, 0.922, 0.588));
-      if (id == 20) return stops4(v, vec4(0.0, 0.157, 0.0, 0.071), vec4(0.4, 0.863, 0.078, 0.275), vec4(0.74, 0.118, 1.0, 0.745), vec4(1.0, 0.961, 1.0, 0.922));
-      if (id == 21) return stops4(v, vec4(0.0, 0.0, 0.059, 0.353), vec4(0.45, 0.078, 0.353, 1.0), vec4(0.74, 1.0, 0.686, 0.078), vec4(1.0, 1.0, 0.961, 0.667));
-      if (id == 22) return stops4(v, vec4(0.0, 0.0, 0.157, 0.353), vec4(0.36, 0.0, 0.824, 0.745), vec4(0.66, 1.0, 0.353, 0.373), vec4(1.0, 1.0, 0.824, 0.471));
-      if (id == 23) return stops4(v, vec4(0.0, 0.0, 0.039, 0.078), vec4(0.38, 0.0, 1.0, 0.333), vec4(0.68, 0.078, 0.863, 1.0), vec4(1.0, 0.961, 1.0, 0.157));
-      if (id == 24) return stops4(v, vec4(0.0, 0.086, 0.047, 0.11), vec4(0.42, 0.529, 0.275, 0.412), vec4(0.72, 0.922, 0.51, 0.51), vec4(1.0, 1.0, 0.863, 0.745));
-      if (id == 25) return stops4(v, vec4(0.0, 0.0, 0.071, 0.031), vec4(0.38, 0.0, 0.745, 0.392), vec4(0.7, 0.824, 0.0, 0.275), vec4(1.0, 1.0, 0.725, 0.471));
-      if (id == 26) return stops4(v, vec4(0.0, 0.016, 0.031, 0.094), vec4(0.45, 0.188, 0.282, 0.51), vec4(0.74, 0.588, 0.725, 1.0), vec4(1.0, 0.941, 0.973, 1.0));
-      if (id == 27) return stops3(v, vec4(0.0, 0.078, 0.0, 0.314), vec4(0.45, 1.0, 0.0, 0.706), vec4(1.0, 0.0, 0.941, 1.0));
-      if (id == 28) return stops4(v, vec4(0.0, 0.137, 0.047, 0.024), vec4(0.35, 0.824, 0.431, 0.157), vec4(0.7, 1.0, 0.745, 0.471), vec4(1.0, 0.471, 0.725, 1.0));
-      if (id == 29) return stops4(v, vec4(0.0, 0.024, 0.055, 0.141), vec4(0.32, 0.0, 0.627, 1.0), vec4(0.6, 1.0, 0.471, 0.157), vec4(1.0, 1.0, 0.961, 0.863));
-      if (id == 30) return stops4(v, vec4(0.0, 0.0, 0.078, 0.039), vec4(0.4, 0.0, 0.863, 0.549), vec4(0.72, 1.0, 0.431, 0.353), vec4(1.0, 1.0, 0.922, 0.706));
-      if (id == 31) return stops4(v, vec4(0.0, 0.0, 0.059, 0.141), vec4(0.35, 0.0, 0.549, 0.745), vec4(0.7, 0.0, 0.941, 0.667), vec4(1.0, 0.745, 1.0, 0.863));
-      if (id == 32) return stops4(v, vec4(0.0, 0.0, 0.031, 0.071), vec4(0.4, 0.047, 0.275, 0.549), vec4(0.75, 0.314, 0.627, 0.863), vec4(1.0, 0.824, 0.941, 1.0));
-      if (id == 33) return stops4(v, vec4(0.0, 0.031, 0.0, 0.125), vec4(0.34, 1.0, 0.0, 0.549), vec4(0.66, 0.0, 1.0, 0.667), vec4(1.0, 1.0, 0.961, 0.314));
-      if (id == 34) return stops4(v, vec4(0.0, 0.11, 0.039, 0.063), vec4(0.42, 0.706, 0.353, 0.471), vec4(0.74, 1.0, 0.706, 0.627), vec4(1.0, 1.0, 0.922, 0.804));
-      if (id == 35) return stops4(v, vec4(0.0, 0.118, 0.0, 0.0), vec4(0.34, 1.0, 0.235, 0.0), vec4(0.68, 1.0, 0.824, 0.157), vec4(1.0, 1.0, 0.98, 0.745));
-      if (id == 36) return stops4(v, vec4(0.0, 0.047, 0.0, 0.11), vec4(0.38, 0.353, 0.0, 0.824), vec4(0.7, 0.863, 0.0, 1.0), vec4(1.0, 1.0, 0.745, 1.0));
-      if (id == 37) return stops4(v, vec4(0.0, 0.016, 0.031, 0.078), vec4(0.3, 0.0, 1.0, 1.0), vec4(0.62, 0.353, 0.118, 1.0), vec4(1.0, 0.961, 1.0, 1.0));
+      if (id == 1) return stops5(v, vec4(0, 0.015686, 0.047059, 0.141176), vec4(0.25, 0.000000, 0.705882, 0.745098), vec4(0.55, 0.156863, 1.000000, 0.823529), vec4(0.8, 1.000000, 0.274510, 0.705882), vec4(1, 1.000000, 0.960784, 0.705882));
+      if (id == 2) return stops5(v, vec4(0, 0.039216, 0.000000, 0.086275), vec4(0.3, 0.431373, 0.000000, 0.588235), vec4(0.55, 1.000000, 0.058824, 0.431373), vec4(0.78, 0.078431, 1.000000, 0.745098), vec4(1, 0.901961, 1.000000, 0.960784));
+      if (id == 3) return stops5(v, vec4(0, 0.011765, 0.031373, 0.094118), vec4(0.3, 0.133333, 0.337255, 0.647059), vec4(0.56, 0.627451, 0.313725, 1.000000), vec4(0.78, 1.000000, 0.294118, 0.529412), vec4(1, 1.000000, 0.921569, 0.823529));
+      if (id == 4) return stops5(v, vec4(0, 0.007843, 0.078431, 0.047059), vec4(0.28, 0.352941, 0.000000, 1.000000), vec4(0.52, 0.000000, 1.000000, 0.352941), vec4(0.75, 0.941176, 1.000000, 0.000000), vec4(1, 1.000000, 1.000000, 0.745098));
+      if (id == 5) return stops5(v, vec4(0, 0.062745, 0.031373, 0.125490), vec4(0.28, 0.725490, 0.137255, 0.156863), vec4(0.56, 1.000000, 0.392157, 0.098039), vec4(0.78, 0.980392, 0.823529, 0.313725), vec4(1, 0.313725, 0.862745, 1.000000));
+      if (id == 6) return stops5(v, vec4(0, 0.000000, 0.007843, 0.070588), vec4(0.3, 0.039216, 0.070588, 0.411765), vec4(0.55, 0.156863, 0.098039, 0.823529), vec4(0.76, 0.490196, 0.137255, 1.000000), vec4(1, 0.921569, 0.588235, 1.000000));
+      if (id == 7) return stops5(v, vec4(0, 0.035294, 0.070588, 0.156863), vec4(0.3, 0.470588, 0.078431, 0.431373), vec4(0.58, 1.000000, 0.156863, 0.470588), vec4(0.78, 1.000000, 0.568627, 0.823529), vec4(1, 1.000000, 0.960784, 0.941176));
+      if (id == 8) return stops5(v, vec4(0, 0.000000, 0.047059, 0.101961), vec4(0.3, 0.000000, 0.431373, 0.352941), vec4(0.55, 0.000000, 1.000000, 0.470588), vec4(0.78, 0.666667, 1.000000, 0.156863), vec4(1, 1.000000, 0.980392, 0.470588));
+      if (id == 9) return stops5(v, vec4(0, 0.031373, 0.094118, 0.215686), vec4(0.27, 0.156863, 0.568627, 0.901961), vec4(0.52, 1.000000, 0.215686, 0.352941), vec4(0.75, 1.000000, 0.666667, 0.235294), vec4(1, 1.000000, 1.000000, 0.862745));
+      if (id == 10) return stops5(v, vec4(0, 0.000000, 0.000000, 0.070588), vec4(0.28, 0.078431, 0.000000, 0.470588), vec4(0.52, 0.392157, 0.000000, 1.000000), vec4(0.74, 0.000000, 0.705882, 1.000000), vec4(1, 1.000000, 0.156863, 0.862745));
+      if (id == 11) return stops5(v, vec4(0, 0.000000, 0.015686, 0.070588), vec4(0.25, 0.000000, 0.137255, 0.372549), vec4(0.5, 0.000000, 0.705882, 0.862745), vec4(0.76, 0.313725, 1.000000, 1.000000), vec4(1, 0.862745, 1.000000, 1.000000));
+      if (id == 12) return stops5(v, vec4(0, 0.031373, 0.015686, 0.086275), vec4(0.25, 0.470588, 0.039216, 0.117647), vec4(0.5, 1.000000, 0.176471, 0.109804), vec4(0.75, 0.921569, 0.156863, 0.705882), vec4(1, 1.000000, 0.823529, 1.000000));
+      if (id == 13) return stops5(v, vec4(0, 0.019608, 0.007843, 0.078431), vec4(0.28, 0.137255, 0.039216, 0.352941), vec4(0.52, 0.274510, 0.098039, 0.862745), vec4(0.78, 0.823529, 0.431373, 1.000000), vec4(1, 1.000000, 0.960784, 0.705882));
+      if (id == 14) return stops5(v, vec4(0, 0.000000, 0.137255, 0.109804), vec4(0.25, 0.000000, 0.627451, 0.470588), vec4(0.5, 0.000000, 1.000000, 0.705882), vec4(0.73, 1.000000, 0.921569, 0.000000), vec4(1, 1.000000, 0.215686, 0.392157));
+      if (id == 15) return stops5(v, vec4(0, 0.007843, 0.070588, 0.117647), vec4(0.3, 0.137255, 0.039216, 0.470588), vec4(0.55, 0.686275, 0.098039, 0.862745), vec4(0.78, 1.000000, 0.411765, 0.725490), vec4(1, 1.000000, 0.882353, 0.960784));
+      if (id == 16) return stops5(v, vec4(0, 0.000000, 0.047059, 0.094118), vec4(0.3, 0.000000, 0.392157, 0.588235), vec4(0.55, 0.000000, 0.921569, 1.000000), vec4(0.8, 0.392157, 1.000000, 1.000000), vec4(1, 0.921569, 1.000000, 1.000000));
+      if (id == 17) return stops5(v, vec4(0, 0.019608, 0.000000, 0.070588), vec4(0.25, 0.411765, 0.000000, 0.047059), vec4(0.5, 0.960784, 0.098039, 0.039216), vec4(0.74, 1.000000, 0.568627, 0.070588), vec4(1, 1.000000, 1.000000, 0.549020));
+      if (id == 18) return stops5(v, vec4(0, 0.019608, 0.070588, 0.137255), vec4(0.28, 0.137255, 0.000000, 0.470588), vec4(0.52, 0.607843, 0.000000, 0.823529), vec4(0.76, 0.117647, 1.000000, 0.745098), vec4(1, 0.803922, 1.000000, 0.921569));
+      if (id == 19) return stops5(v, vec4(0, 0.011765, 0.098039, 0.109804), vec4(0.28, 0.058824, 0.274510, 0.686275), vec4(0.53, 0.137255, 0.568627, 1.000000), vec4(0.77, 0.862745, 0.137255, 0.588235), vec4(1, 1.000000, 0.784314, 0.862745));
+      if (id == 20) return stops5(v, vec4(0, 0.019608, 0.058824, 0.086275), vec4(0.26, 0.156863, 0.392157, 0.823529), vec4(0.5, 0.000000, 0.960784, 0.607843), vec4(0.73, 0.764706, 1.000000, 0.000000), vec4(1, 1.000000, 1.000000, 0.725490));
+      if (id == 21) return stops5(v, vec4(0, 0.007843, 0.031373, 0.070588), vec4(0.3, 0.031373, 0.117647, 0.392157), vec4(0.55, 0.098039, 0.352941, 0.803922), vec4(0.78, 0.470588, 0.647059, 1.000000), vec4(1, 0.882353, 0.941176, 1.000000));
+      if (id == 22) return stops5(v, vec4(0, 0.000000, 0.070588, 0.101961), vec4(0.28, 0.000000, 0.411765, 0.490196), vec4(0.52, 0.000000, 0.862745, 0.705882), vec4(0.76, 1.000000, 0.352941, 0.372549), vec4(1, 1.000000, 0.921569, 0.647059));
+      if (id == 23) return stops5(v, vec4(0, 0.031373, 0.015686, 0.078431), vec4(0.27, 0.000000, 0.313725, 0.196078), vec4(0.53, 0.000000, 0.862745, 0.431373), vec4(0.77, 0.686275, 1.000000, 0.156863), vec4(1, 1.000000, 0.862745, 0.352941));
+      if (id == 24) return stops5(v, vec4(0, 0.031373, 0.000000, 0.000000), vec4(0.28, 0.274510, 0.000000, 0.000000), vec4(0.52, 0.823529, 0.000000, 0.000000), vec4(0.76, 1.000000, 0.176471, 0.000000), vec4(1, 1.000000, 0.803922, 0.313725));
+      if (id == 25) return stops5(v, vec4(0, 0.000000, 0.070588, 0.117647), vec4(0.26, 0.156863, 0.000000, 0.490196), vec4(0.5, 0.509804, 0.000000, 0.960784), vec4(0.74, 0.156863, 0.352941, 1.000000), vec4(1, 0.823529, 0.745098, 1.000000));
+      if (id == 26) return stops5(v, vec4(0, 0.058824, 0.117647, 0.156863), vec4(0.25, 0.078431, 0.705882, 0.666667), vec4(0.5, 1.000000, 0.274510, 0.725490), vec4(0.75, 1.000000, 0.392157, 0.862745), vec4(1, 1.000000, 0.921569, 1.000000));
+      if (id == 27) return stops5(v, vec4(0, 0.000000, 0.019608, 0.078431), vec4(0.28, 0.039216, 0.196078, 0.392157), vec4(0.55, 0.313725, 0.607843, 0.862745), vec4(0.78, 0.745098, 0.921569, 1.000000), vec4(1, 1.000000, 1.000000, 1.000000));
+      if (id == 28) return stops5(v, vec4(0, 0.007843, 0.015686, 0.058824), vec4(0.25, 0.000000, 0.215686, 0.176471), vec4(0.5, 0.000000, 0.666667, 0.215686), vec4(0.76, 0.392157, 1.000000, 0.098039), vec4(1, 0.882353, 1.000000, 0.392157));
+      if (id == 29) return stops5(v, vec4(0, 0.000000, 0.007843, 0.031373), vec4(0.3, 0.000000, 0.070588, 0.215686), vec4(0.55, 0.000000, 0.313725, 0.588235), vec4(0.78, 0.000000, 0.764706, 0.901961), vec4(1, 0.588235, 1.000000, 1.000000));
+      if (id == 30) return stops5(v, vec4(0, 0.000000, 0.019608, 0.078431), vec4(0.25, 0.098039, 0.000000, 0.431373), vec4(0.5, 0.411765, 0.000000, 1.000000), vec4(0.76, 0.862745, 0.000000, 0.960784), vec4(1, 1.000000, 0.607843, 1.000000));
+      if (id == 31) return stops5(v, vec4(0, 0.000000, 0.000000, 0.031373), vec4(0.25, 0.109804, 0.137255, 0.188235), vec4(0.5, 0.352941, 0.392157, 0.470588), vec4(0.76, 0.745098, 0.784314, 0.823529), vec4(1, 1.000000, 1.000000, 1.000000));
+      if (id == 32) return stops5(v, vec4(0, 1.000000, 0.000000, 0.000000), vec4(0.25, 1.000000, 0.313725, 0.000000), vec4(0.5, 0.000000, 1.000000, 0.000000), vec4(0.75, 0.000000, 0.313725, 1.000000), vec4(1, 1.000000, 0.000000, 0.705882));
+      if (id == 33) return stops5(v, vec4(0, 0.015686, 0.047059, 0.098039), vec4(0.28, 0.137255, 0.137255, 0.431373), vec4(0.52, 0.745098, 0.274510, 0.098039), vec4(0.76, 1.000000, 0.627451, 0.215686), vec4(1, 0.705882, 0.941176, 1.000000));
+      if (id == 34) return stops5(v, vec4(0, 0.031373, 0.031373, 0.094118), vec4(0.3, 0.235294, 0.098039, 0.411765), vec4(0.55, 0.588235, 0.392157, 0.823529), vec4(0.78, 0.882353, 0.725490, 1.000000), vec4(1, 1.000000, 0.960784, 1.000000));
+      if (id == 35) return stops5(v, vec4(0, 0.047059, 0.007843, 0.070588), vec4(0.25, 0.470588, 0.000000, 0.294118), vec4(0.5, 1.000000, 0.078431, 0.117647), vec4(0.75, 0.549020, 1.000000, 0.000000), vec4(1, 0.921569, 1.000000, 0.470588));
+      if (id == 36) return stops5(v, vec4(0, 0.019608, 0.000000, 0.039216), vec4(0.3, 0.274510, 0.000000, 0.058824), vec4(0.55, 0.862745, 0.000000, 0.070588), vec4(0.8, 1.000000, 0.215686, 0.137255), vec4(1, 1.000000, 0.862745, 0.705882));
+      if (id == 37) return stops5(v, vec4(0, 0.000000, 0.031373, 0.062745), vec4(0.3, 0.000000, 0.196078, 0.294118), vec4(0.55, 0.000000, 0.607843, 0.568627), vec4(0.78, 0.137255, 0.901961, 0.803922), vec4(1, 0.823529, 1.000000, 0.960784));
+      if (id == 38) return stops5(v, vec4(0, 0.039216, 0.023529, 0.094118), vec4(0.28, 0.274510, 0.047059, 0.313725), vec4(0.52, 0.823529, 0.176471, 0.392157), vec4(0.76, 1.000000, 0.588235, 0.490196), vec4(1, 1.000000, 0.941176, 0.823529));
+      if (id == 39) return stops5(v, vec4(0, 0.058824, 0.000000, 0.039216), vec4(0.24, 0.607843, 0.019608, 0.000000), vec4(0.5, 1.000000, 0.176471, 0.000000), vec4(0.75, 1.000000, 0.686275, 0.078431), vec4(1, 1.000000, 1.000000, 0.627451));
+      if (id == 40) return stops5(v, vec4(0, 0.007843, 0.047059, 0.109804), vec4(0.28, 0.000000, 0.470588, 0.705882), vec4(0.52, 0.117647, 1.000000, 1.000000), vec4(0.76, 0.705882, 1.000000, 1.000000), vec4(1, 1.000000, 1.000000, 1.000000));
+      if (id == 41) return stops5(v, vec4(0, 0.007843, 0.019608, 0.047059), vec4(0.28, 0.000000, 0.313725, 0.078431), vec4(0.52, 0.313725, 0.627451, 0.000000), vec4(0.76, 1.000000, 0.294118, 0.000000), vec4(1, 1.000000, 0.901961, 0.392157));
+      if (id == 42) return stops5(v, vec4(0, 0.047059, 0.000000, 0.094118), vec4(0.27, 0.352941, 0.000000, 0.470588), vec4(0.52, 1.000000, 0.000000, 0.686275), vec4(0.76, 1.000000, 0.274510, 0.862745), vec4(1, 1.000000, 0.901961, 1.000000));
+      if (id == 43) return stops6(v, vec4(0, 1.000000, 0.000000, 0.000000), vec4(0.2, 1.000000, 0.549020, 0.000000), vec4(0.4, 1.000000, 1.000000, 0.000000), vec4(0.6, 0.000000, 1.000000, 0.313725), vec4(0.8, 0.000000, 0.509804, 1.000000), vec4(1, 0.745098, 0.000000, 1.000000));
+      if (id == 44) return stops5(v, vec4(0, 0.000000, 0.019608, 0.086275), vec4(0.28, 0.019608, 0.215686, 0.568627), vec4(0.55, 0.274510, 0.647059, 1.000000), vec4(0.78, 0.725490, 0.921569, 1.000000), vec4(1, 1.000000, 1.000000, 1.000000));
       return sinePalette(v, 1.0, vec3(0.0, 2.0, 4.0));
     }
 
@@ -1208,7 +1424,21 @@ function shaderHelpers() {
 
     vec3 resolvePaletteColor(int palette, int manualEnabled, int manualCount, vec3 manualColors[3], float v) {
       if (manualEnabled == 1) return manualPaletteColor(manualCount, manualColors, v);
-      return paletteColor(palette, v);
+      // Match palette_engine.js: only built-in palettes receive the authored
+      // lower-mid lift. Manual palettes remain exactly user-defined.
+      vec3 color = paletteColor(palette, v);
+      // GENERATED_PALETTE_DEFAULT_LIFT_START
+      float lift = 1.04;
+      // GENERATED_PALETTE_DEFAULT_LIFT_END
+      // GENERATED_PALETTE_LIFT_START
+      if (palette == 6) lift = 1.08;
+      else if (palette == 30) lift = 1.04;
+      else if (palette == 10) lift = 1.08;
+      else if (palette == 24) lift = 1.04;
+      else if (palette == 36) lift = 1.04;
+      else if (palette == 25) lift = 0.98;
+      // GENERATED_PALETTE_LIFT_END
+      return 1.0 - pow(1.0 - clamp(color, 0.0, 1.0), vec3(lift));
     }
 
     vec3 blendColors(vec3 a, vec3 b, int mode) {
@@ -1270,7 +1500,7 @@ function shaderHelpers() {
 
 function collectSceneUniforms(gl, program) {
   const names = [
-    "u_matrix", "u_time", "u_beat", "u_audioBands", "u_audioEvents", "u_audioRhythm", "u_audioInstruments", "u_audioStructure", "u_cross", "u_master", "u_gamma", "u_brightnessLimit", "u_blendMode",
+    "u_matrix", "u_time", "u_beat", "u_audioBands", "u_audioEvents", "u_audioRhythm", "u_audioInstruments", "u_audioStructure", "u_l1AudioTargets", "u_l2AudioTargets", "u_cross", "u_master", "u_gamma", "u_contrast", "u_brightnessLimit", "u_blendMode",
     "u_previousBlendMode", "u_blendTransition",
     "u_l1Params", "u_l2Params", "u_l1Time", "u_l2Time", "u_l1Master", "u_l2Master", "u_l1Visibility", "u_l2Visibility",
     "u_l1Mix", "u_l2Mix", "u_l1Palette", "u_l2Palette", "u_l1Mirror", "u_l2Mirror", "u_l1Flip", "u_l2Flip", "u_fx1Mode", "u_fx2Mode", "u_fxMasterMode",
@@ -1285,6 +1515,37 @@ function collectSceneUniforms(gl, program) {
 }
 
 function setUniforms(gl, uniforms, scene) {
+  let staticCache = staticUniformCache.get(uniforms);
+  if (!staticCache) {
+    staticCache = Object.create(null);
+    staticUniformCache.set(uniforms, staticCache);
+  }
+  const setCached1i = (key, location, value) => {
+    if (staticCache[key] === value) return;
+    gl.uniform1i(location, value);
+    staticCache[key] = value;
+  };
+  const setCached1f = (key, location, value) => {
+    if (staticCache[key] === value) return;
+    gl.uniform1f(location, value);
+    staticCache[key] = value;
+  };
+  const setCached2f = (key, location, x, y) => {
+    const cached = staticCache[key];
+    if (cached?.[0] === x && cached?.[1] === y) return;
+    gl.uniform2f(location, x, y);
+    staticCache[key] = [x, y];
+  };
+  const setCached3fv = (key, location, value) => {
+    const cached = staticCache[key];
+    let unchanged = Array.isArray(cached) && cached.length === 9;
+    if (unchanged) for (let index = 0; index < 9; index += 1) {
+      if (cached[index] !== Number(value?.[index] || 0)) { unchanged = false; break; }
+    }
+    if (unchanged) return;
+    gl.uniform3fv(location, value);
+    staticCache[key] = Array.from(value || EMPTY_MANUAL_COLORS).slice(0, 9);
+  };
   const l1 = scene.layers[0];
   const l2 = scene.layers[1];
   const l1Previous = l1.transition || l1;
@@ -1293,7 +1554,9 @@ function setUniforms(gl, uniforms, scene) {
   gl.uniform2f(uniforms.u_matrix, scene.width, scene.height);
   gl.uniform1f(uniforms.u_time, scene.time);
   gl.uniform1f(uniforms.u_beat, scene.beat);
-  const audio = scene.audio?.enabled ? scene.audio : {};
+  // Audio reaches shaders only through routed animation parameters. Direct
+  // audio uniforms stay zero so analysis cannot bypass Performance Router.
+  const audio = scene.shaderAudio || {};
   gl.uniform4f(
     uniforms.u_audioBands,
     Number(audio.bass) || 0,
@@ -1329,9 +1592,26 @@ function setUniforms(gl, uniforms, scene) {
     Number(audio.brightness) || 0,
     Number(audio.spectralFlux) || 0
   );
+  const l1TargetBus = l1.shaderTargets || scene.shaderTargets || {};
+  const l2TargetBus = l2.shaderTargets || scene.shaderTargets || {};
+  gl.uniform4f(
+    uniforms.u_l1AudioTargets,
+    Number(l1TargetBus.shaderParam0) || 0,
+    Number(l1TargetBus.shaderParam1) || 0,
+    Number(l1TargetBus.shaderParam2) || 0,
+    Number(l1TargetBus.shaderParam3) || 0
+  );
+  gl.uniform4f(
+    uniforms.u_l2AudioTargets,
+    Number(l2TargetBus.shaderParam0) || 0,
+    Number(l2TargetBus.shaderParam1) || 0,
+    Number(l2TargetBus.shaderParam2) || 0,
+    Number(l2TargetBus.shaderParam3) || 0
+  );
   gl.uniform1f(uniforms.u_cross, scene.cross);
   gl.uniform1f(uniforms.u_master, scene.master);
   gl.uniform1f(uniforms.u_gamma, scene.gamma);
+  gl.uniform1f(uniforms.u_contrast, Number(scene.contrast ?? 1) || 1);
   gl.uniform1f(uniforms.u_brightnessLimit, scene.brightnessLimit);
   gl.uniform1i(uniforms.u_blendMode, blendModeId(scene.blendMode));
   gl.uniform1i(uniforms.u_previousBlendMode, blendModeId(blendTransition?.mode || scene.blendMode));
@@ -1346,47 +1626,51 @@ function setUniforms(gl, uniforms, scene) {
   gl.uniform1f(uniforms.u_l2Visibility, l2.visibility);
   gl.uniform1f(uniforms.u_l1Mix, l1.mix);
   gl.uniform1f(uniforms.u_l2Mix, l2.mix);
-  gl.uniform1i(uniforms.u_l1Palette, paletteId(l1.paletteFile));
-  gl.uniform1i(uniforms.u_l2Palette, paletteId(l2.paletteFile));
-  gl.uniform1i(uniforms.u_l1ManualEnabled, l1.manualPalette?.enabled ? 1 : 0);
-  gl.uniform1i(uniforms.u_l2ManualEnabled, l2.manualPalette?.enabled ? 1 : 0);
-  gl.uniform1i(uniforms.u_l1ManualCount, l1.manualPalette?.count ?? 0);
-  gl.uniform1i(uniforms.u_l2ManualCount, l2.manualPalette?.count ?? 0);
-  gl.uniform3fv(uniforms.u_l1ManualColors, l1.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
-  gl.uniform3fv(uniforms.u_l2ManualColors, l2.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
-  gl.uniform2f(uniforms.u_l1Mirror, l1.mirrorX ? 1 : 0, l1.mirrorY ? 1 : 0);
-  gl.uniform2f(uniforms.u_l2Mirror, l2.mirrorX ? 1 : 0, l2.mirrorY ? 1 : 0);
-  gl.uniform1f(uniforms.u_l1Flip, l1.flip ? 1 : 0);
-  gl.uniform1f(uniforms.u_l2Flip, l2.flip ? 1 : 0);
-  gl.uniform1i(uniforms.u_l1AnimId, sceneAnimId(l1.gpu));
-  gl.uniform1i(uniforms.u_l2AnimId, sceneAnimId(l2.gpu));
+  setCached1i('l1Palette', uniforms.u_l1Palette, paletteId(l1.paletteFile));
+  setCached1i('l2Palette', uniforms.u_l2Palette, paletteId(l2.paletteFile));
+  setCached1i('l1ManualEnabled', uniforms.u_l1ManualEnabled, l1.manualPalette?.enabled ? 1 : 0);
+  setCached1i('l2ManualEnabled', uniforms.u_l2ManualEnabled, l2.manualPalette?.enabled ? 1 : 0);
+  setCached1i('l1ManualCount', uniforms.u_l1ManualCount, l1.manualPalette?.count ?? 0);
+  setCached1i('l2ManualCount', uniforms.u_l2ManualCount, l2.manualPalette?.count ?? 0);
+  setCached3fv('l1ManualColors', uniforms.u_l1ManualColors, l1.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
+  setCached3fv('l2ManualColors', uniforms.u_l2ManualColors, l2.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
+  setCached2f('l1Mirror', uniforms.u_l1Mirror, l1.mirrorX ? 1 : 0, l1.mirrorY ? 1 : 0);
+  setCached2f('l2Mirror', uniforms.u_l2Mirror, l2.mirrorX ? 1 : 0, l2.mirrorY ? 1 : 0);
+  setCached1f('l1Flip', uniforms.u_l1Flip, l1.flip ? 1 : 0);
+  setCached1f('l2Flip', uniforms.u_l2Flip, l2.flip ? 1 : 0);
+  setCached1i('l1AnimId', uniforms.u_l1AnimId, sceneAnimId(l1.gpu));
+  setCached1i('l2AnimId', uniforms.u_l2AnimId, sceneAnimId(l2.gpu));
   gl.uniform4fv(uniforms.u_l1PrevParams, l1Previous.params);
   gl.uniform4fv(uniforms.u_l2PrevParams, l2Previous.params);
   gl.uniform1f(uniforms.u_l1PrevTime, l1Previous.time);
   gl.uniform1f(uniforms.u_l2PrevTime, l2Previous.time);
-  gl.uniform1i(uniforms.u_l1PrevAnimId, sceneAnimId(l1Previous.gpu));
-  gl.uniform1i(uniforms.u_l2PrevAnimId, sceneAnimId(l2Previous.gpu));
-  gl.uniform1i(uniforms.u_l1PrevPalette, paletteId(l1Previous.paletteFile));
-  gl.uniform1i(uniforms.u_l2PrevPalette, paletteId(l2Previous.paletteFile));
-  gl.uniform1i(uniforms.u_l1PrevManualEnabled, l1Previous.manualPalette?.enabled ? 1 : 0);
-  gl.uniform1i(uniforms.u_l2PrevManualEnabled, l2Previous.manualPalette?.enabled ? 1 : 0);
-  gl.uniform1i(uniforms.u_l1PrevManualCount, l1Previous.manualPalette?.count ?? 0);
-  gl.uniform1i(uniforms.u_l2PrevManualCount, l2Previous.manualPalette?.count ?? 0);
-  gl.uniform3fv(uniforms.u_l1PrevManualColors, l1Previous.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
-  gl.uniform3fv(uniforms.u_l2PrevManualColors, l2Previous.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
-  gl.uniform2f(uniforms.u_l1PrevMirror, l1Previous.mirrorX ? 1 : 0, l1Previous.mirrorY ? 1 : 0);
-  gl.uniform2f(uniforms.u_l2PrevMirror, l2Previous.mirrorX ? 1 : 0, l2Previous.mirrorY ? 1 : 0);
-  gl.uniform1f(uniforms.u_l1PrevFlip, l1Previous.flip ? 1 : 0);
-  gl.uniform1f(uniforms.u_l2PrevFlip, l2Previous.flip ? 1 : 0);
+  setCached1i('l1PrevAnimId', uniforms.u_l1PrevAnimId, sceneAnimId(l1Previous.gpu));
+  setCached1i('l2PrevAnimId', uniforms.u_l2PrevAnimId, sceneAnimId(l2Previous.gpu));
+  setCached1i('l1PrevPalette', uniforms.u_l1PrevPalette, paletteId(l1Previous.paletteFile));
+  setCached1i('l2PrevPalette', uniforms.u_l2PrevPalette, paletteId(l2Previous.paletteFile));
+  setCached1i('l1PrevManualEnabled', uniforms.u_l1PrevManualEnabled, l1Previous.manualPalette?.enabled ? 1 : 0);
+  setCached1i('l2PrevManualEnabled', uniforms.u_l2PrevManualEnabled, l2Previous.manualPalette?.enabled ? 1 : 0);
+  setCached1i('l1PrevManualCount', uniforms.u_l1PrevManualCount, l1Previous.manualPalette?.count ?? 0);
+  setCached1i('l2PrevManualCount', uniforms.u_l2PrevManualCount, l2Previous.manualPalette?.count ?? 0);
+  setCached3fv('l1PrevManualColors', uniforms.u_l1PrevManualColors, l1Previous.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
+  setCached3fv('l2PrevManualColors', uniforms.u_l2PrevManualColors, l2Previous.manualPalette?.colors ?? EMPTY_MANUAL_COLORS);
+  setCached2f('l1PrevMirror', uniforms.u_l1PrevMirror, l1Previous.mirrorX ? 1 : 0, l1Previous.mirrorY ? 1 : 0);
+  setCached2f('l2PrevMirror', uniforms.u_l2PrevMirror, l2Previous.mirrorX ? 1 : 0, l2Previous.mirrorY ? 1 : 0);
+  setCached1f('l1PrevFlip', uniforms.u_l1PrevFlip, l1Previous.flip ? 1 : 0);
+  setCached1f('l2PrevFlip', uniforms.u_l2PrevFlip, l2Previous.flip ? 1 : 0);
   gl.uniform1f(uniforms.u_l1Transition, l1.transition?.progress ?? 1);
   gl.uniform1f(uniforms.u_l2Transition, l2.transition?.progress ?? 1);
-  setFxUniforms(gl, uniforms.u_fx1Mode, uniforms.u_fx1Amount, uniforms.u_fx1Rate, scene.fx1);
-  setFxUniforms(gl, uniforms.u_fx2Mode, uniforms.u_fx2Amount, uniforms.u_fx2Rate, scene.fx2);
-  setFxUniforms(gl, uniforms.u_fxMasterMode, uniforms.u_fxMasterAmount, uniforms.u_fxMasterRate, scene.fxMaster);
+  setFxUniforms(gl, uniforms.u_fx1Mode, uniforms.u_fx1Amount, uniforms.u_fx1Rate, scene.fx1, staticCache, 'fx1Mode');
+  setFxUniforms(gl, uniforms.u_fx2Mode, uniforms.u_fx2Amount, uniforms.u_fx2Rate, scene.fx2, staticCache, 'fx2Mode');
+  setFxUniforms(gl, uniforms.u_fxMasterMode, uniforms.u_fxMasterAmount, uniforms.u_fxMasterRate, scene.fxMaster, staticCache, 'fxMasterMode');
 }
 
-function setFxUniforms(gl, modeLocation, amountLocation, rateLocation, fx) {
-  gl.uniform1i(modeLocation, fxModeId(fx));
+function setFxUniforms(gl, modeLocation, amountLocation, rateLocation, fx, staticCache = null, modeKey = '') {
+  const mode = fxModeId(fx);
+  if (!staticCache || staticCache[modeKey] !== mode) {
+    gl.uniform1i(modeLocation, mode);
+    if (staticCache && modeKey) staticCache[modeKey] = mode;
+  }
   gl.uniform1f(amountLocation, fx?.amount ?? 0);
   gl.uniform1f(rateLocation, fx?.rate ?? 0.5);
 }

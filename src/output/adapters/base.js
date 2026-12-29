@@ -17,15 +17,37 @@ export function createOutputAdapterBase(id, options = {}) {
   let lastError = '';
   let lastSentAt = 0;
 
+  // Keep a moving head instead of Array#shift(). The output queue is a
+  // latest-frame queue, so removing its head must stay O(1) at 60 FPS.
   const queue = [];
+  let queueHead = 0;
+
+  function queueDepth() {
+    return queue.length - queueHead;
+  }
+
+  function compactQueue() {
+    if (queueHead === 0) return;
+    if (queueHead >= queue.length) {
+      queue.length = 0;
+      queueHead = 0;
+      return;
+    }
+    if (queueHead >= 16 && queueHead * 2 >= queue.length) {
+      queue.splice(0, queueHead);
+      queueHead = 0;
+    }
+  }
 
   function pruneQueue() {
     let pruned = 0;
-    while (queue.length > maxQueue) {
-      queue.shift();
+    while (queueDepth() > maxQueue) {
+      queue[queueHead] = null;
+      queueHead += 1;
       dropped += 1;
       pruned += 1;
     }
+    compactQueue();
     return pruned;
   }
 
@@ -44,6 +66,7 @@ export function createOutputAdapterBase(id, options = {}) {
     running = false;
     connected = false;
     queue.length = 0;
+    queueHead = 0;
   }
 
   function pushFrame(frame) {
@@ -59,8 +82,11 @@ export function createOutputAdapterBase(id, options = {}) {
       if (reconnectAt > 0 && nowMs() >= reconnectAt) connected = true;
       if (!connected) return;
     }
-    const item = queue.shift();
+    const item = queue[queueHead];
+    if (item) queue[queueHead] = null;
+    queueHead += item ? 1 : 0;
     if (!item) return;
+    compactQueue();
 
     const startAt = nowMs();
     try {
@@ -84,7 +110,7 @@ export function createOutputAdapterBase(id, options = {}) {
       connected,
       fpsLimit,
       reconnectMs,
-      queueDepth: queue.length,
+      queueDepth: queueDepth(),
       sent,
       dropped,
       lastSendMs,

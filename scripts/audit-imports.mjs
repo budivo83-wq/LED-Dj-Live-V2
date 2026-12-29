@@ -9,7 +9,6 @@ const ROOT_HTMLS = [
   "public/shell.html",
   "public/index.html",
   "public/animations.html",
-  "public/generator.html",
   "public/login.html",
   "public/mapping.html",
   "public/settings.html",

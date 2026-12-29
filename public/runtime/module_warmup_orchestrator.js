@@ -7,14 +7,8 @@ export function preloadNeighborShadersRuntime(deps) {
     files,
     currentFile,
     shaderPreloadManager,
-    layerTime,
-    state,
-    getBeatPosition,
-    normalizedParams,
     windowRef,
-    loadModule,
-    renderShaderLayerCanvas,
-    shaderNeighborWarmupCanvas
+    loadModule
   } = deps;
 
   if (!Array.isArray(files) || !files.length) return;
@@ -25,22 +19,13 @@ export function preloadNeighborShadersRuntime(deps) {
   const lazyPaths = [prevFile, nextFile].filter(Boolean).map((file) => `${folder}/${file}`);
   shaderPreloadManager?.lazyPrewarmModules?.(lazyPaths).catch((error) => console.warn("Lazy shader module prewarm failed", error));
 
-  const warmupOptions = {
-    time: layerTime(state[layer]),
-    beat: getBeatPosition(),
-    params: normalizedParams(state[layer].params),
-    paletteFile: state[layer].paletteFile,
-    flip: state[layer].reverse,
-    mirrorX: state[layer].mirrorX,
-    mirrorY: state[layer].mirrorY
-  };
-
+  // Import neighbours only. renderShaderLayerCanvas() uses a synchronous
+  // thumbnail WebGL compiler; running it from a background neighbour warmup
+  // could freeze the whole live page while L2 was being switched.
   windowRef.setTimeout(async () => {
     for (const file of targets) {
       try {
-        const anim = await loadModule(resolveModulePath(folder, file, files));
-        if (!anim?.gpu) continue;
-        renderShaderLayerCanvas(shaderNeighborWarmupCanvas, anim.gpu, warmupOptions);
+        await loadModule(resolveModulePath(folder, file, files));
       } catch (error) {
         console.warn("Neighbor shader preload failed", file, error);
       }
@@ -108,13 +93,7 @@ export async function warmupStoredShaderModulesRuntime(deps) {
     sessionStorageRef,
     shaderModulePrewarmKey,
     schedulerDebugState,
-    layerTime,
-    state,
-    getBeatPosition,
-    normalizedParams,
-    loadModule,
-    renderShaderLayerCanvas,
-    shaderNeighborWarmupCanvas
+    loadModule
   } = deps;
 
   if (!Array.isArray(lists.l1Anims) || !Array.isArray(lists.l2Anims)) return;
@@ -142,23 +121,10 @@ export async function warmupStoredShaderModulesRuntime(deps) {
     const layer = entry.layer === "l2" ? "l2" : "l1";
     const folder = layer === "l2" ? "l2_anims" : "l1_anims";
     const files = [entry.prev, entry.current, entry.next].filter(Boolean);
-    const warmupOptions = {
-      time: layerTime(state[layer]),
-      beat: getBeatPosition(),
-      params: normalizedParams(state[layer].params),
-      paletteFile: state[layer].paletteFile,
-      flip: state[layer].reverse,
-      mirrorX: state[layer].mirrorX,
-      mirrorY: state[layer].mirrorY
-    };
-
     for (const file of files) {
       try {
         const sourceList = layer === "l2" ? lists.l2Anims : lists.l1Anims;
-        const anim = await loadModule(resolveModulePath(folder, file, sourceList));
-        if (anim?.gpu) {
-          renderShaderLayerCanvas(shaderNeighborWarmupCanvas, anim.gpu, warmupOptions);
-        }
+        await loadModule(resolveModulePath(folder, file, sourceList));
       } catch (error) {
         console.warn("Stored shader module warmup failed", layer, file, error);
       } finally {

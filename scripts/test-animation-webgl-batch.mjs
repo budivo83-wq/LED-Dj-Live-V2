@@ -37,7 +37,7 @@ try {
   const profileRgba = new Uint8Array(96 * 64 * 4);
   const profileRgb = new Uint8Array(96 * 64 * 3);
   const layer = (gpu, time=.73) => ({gpu, params:[.42,.63,.57,.71], time, beat:.37, master:1,
-    visibility:1, mix:1, paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
+    visibility:1, mix:1, paletteFile:'aurora_voltage.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}});
   const scene = (gpu, time=.73) => ({enabled:true,width:30,height:10,time,beat:.37,cross:0,master:1,gamma:1,
     brightnessLimit:1,blendMode:'add',layers:[layer(gpu,time),layer(gpu,time)]});
   let prewarmMs = 0;
@@ -117,17 +117,33 @@ try {
     coldReadOutliers:coldReadSamples.sort((a,b) => b.ms - a.ms).slice(0,5),
     steadyReadOutliers:steadyReadSamples.sort((a,b) => b.ms - a.ms).slice(0,5)};
 } catch (error) { report = {ok:false,error:String(error?.stack || error)}; }
-await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
+const resultPayload = JSON.stringify(report);
+try {
+  await fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: resultPayload, keepalive: true });
+} catch (error) {
+  try { navigator.sendBeacon('/result', new Blob([resultPayload], { type: 'application/json' })); } catch {}
+  throw error;
+}
 </script>`;
 
 let finish;
+let resultReceived = false;
 const outcome = new Promise(resolve => { finish = resolve; });
 const publicRoot = new URL("../public/", import.meta.url);
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   if (url.pathname === "/result" && req.method === "POST") {
     let body = ""; for await (const chunk of req) body += chunk;
-    res.end(); finish(JSON.parse(body)); return;
+    res.end();
+    if (resultReceived) return;
+    resultReceived = true;
+    try {
+      const result = JSON.parse(body);
+      finish(result && typeof result.ok === "boolean" ? result : { ok: false, error: "invalid WebGL result envelope" });
+    } catch (error) {
+      finish({ ok: false, error: `malformed WebGL result JSON: ${error.message}` });
+    }
+    return;
   }
   if (url.pathname === "/") { res.setHeader("Content-Type", "text/html"); res.end(page); return; }
   if (!/^\/(gpu_renderer|shader_anim_engine)\.js$/.test(url.pathname)
@@ -139,22 +155,34 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const profile = mkdtempSync(join(tmpdir(), "led-animation-batch-"));
+let stdout = "";
 let stderr = "";
 const browser = spawn(edge, ["--headless=new", "--no-first-run", "--disable-background-networking",
-  "--disable-extensions", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+  "--disable-extensions", "--disable-gpu-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
   "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port],
-  {stdio:["ignore","ignore","pipe"], windowsHide:true});
+  {stdio:["ignore","pipe","pipe"], windowsHide:true});
+browser.stdout?.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-4000); });
 browser.stderr?.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-4000); });
 let timer;
+let earlyExitTimer;
 try {
   const result = await Promise.race([outcome, new Promise(resolve => {
     browser.once("error", error => resolve({ok:false,error:String(error)}));
-    browser.once("exit", (code, signal) => resolve({ok:false,error:`Edge exited: ${code} ${signal || "-"} ${stderr}`.trim()}));
+    browser.once("exit", (code, signal) => {
+      const error = `WebGL runner exited before /result (code=${code ?? "?"}, signal=${signal || "-"})\nstdout=${stdout || "<empty>"}\nstderr=${stderr || "<empty>"}`;
+      if (code === 0 && !resultReceived) {
+        earlyExitTimer = setTimeout(() => {
+          if (!resultReceived) resolve({ ok: false, error: `${error}\n(grace period expired)` });
+        }, 5000);
+        return;
+      }
+      resolve({ ok: false, error });
+    });
   }), new Promise(resolve => {
     timer = setTimeout(() => resolve({ok:false,error:"timeout"}), 90000);
   })]);
   assert.equal(result.ok, true, result.error);
   console.log(JSON.stringify(result));
 } finally {
-  clearTimeout(timer); browser.kill(); server.close(); server.closeAllConnections();
+  clearTimeout(timer); clearTimeout(earlyExitTimer); browser.kill(); server.close(); server.closeAllConnections();
 }

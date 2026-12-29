@@ -22,6 +22,32 @@ export function hasExplicitOutputRoutes(routes = []) {
   });
 }
 
+function clampMappedCoordinate(value, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(max - 1, Math.round(n)));
+}
+
+export function sampleMappedStripPixel(frame, width, height, rows, stripIndex, pixelIndex) {
+  const sourceXRows = Array.isArray(rows?.sourceX) ? rows.sourceX : [];
+  const sourceYRows = Array.isArray(rows?.sourceY) ? rows.sourceY : [];
+  const fallbackY = stripIndex;
+  const reversedRows = Array.isArray(rows?.reversed) ? rows.reversed : [];
+  const pixelLimitRows = Array.isArray(rows?.pixelLimit) ? rows.pixelLimit : [];
+  const limit = Number.isFinite(pixelLimitRows[stripIndex]) ? Math.max(1, pixelLimitRows[stripIndex]) : Math.max(1, width);
+  const fallbackX = centeredStripStart(width, limit);
+  const offset = reversedRows[stripIndex] ? limit - 1 - Math.max(0, pixelIndex) : Math.max(0, pixelIndex);
+  const sourceX = sourceXRows[stripIndex] == null
+    ? fallbackX
+    : clampMappedCoordinate(sourceXRows[stripIndex], width, fallbackX);
+  const sourceY = clampMappedCoordinate(sourceYRows[stripIndex] ?? fallbackY, height, fallbackY);
+  return [
+    sampleStripChannel(frame, sourceY * width * 3, width, sourceX + offset, 0),
+    sampleStripChannel(frame, sourceY * width * 3, width, sourceX + offset, 1),
+    sampleStripChannel(frame, sourceY * width * 3, width, sourceX + offset, 2)
+  ];
+}
+
 
 export function shouldUseLegacySerialPayload(rows = {}, mode = "preview") {
   const normalizedMode = String(mode || "preview").toLowerCase();
@@ -40,7 +66,6 @@ export function effectiveSerialRoutingMode(rows = {}, mode = "preview") {
 
 export function buildSerialFrame(frame, width, height, rows, mode, physicalTestPattern = false) {
   const serialFrame = new Uint8Array(frame.length);
-  const reversedRows = rows?.reversed || [];
   const enabledRows = rows?.enabled || [];
   const brightnessRows = rows?.brightness || [];
   const pixelLimitRows = rows?.pixelLimit || [];
@@ -54,10 +79,7 @@ export function buildSerialFrame(frame, width, height, rows, mode, physicalTestP
     const rowEnabled = enabledRows[y] !== false;
     const rowBrightness = Number.isFinite(brightnessRows[y]) ? Math.max(0, Math.min(1, brightnessRows[y])) : 1;
     const pixelLimit = Number.isFinite(pixelLimitRows[y]) ? Math.max(0, Math.min(width, pixelLimitRows[y])) : width;
-    const reversed = Boolean(reversedRows[y]);
-    const start = physicalTestPattern ? 0 : centeredStripStart(width, pixelLimit);
     for (let x = 0; x < width; x += 1) {
-      const sourceX = start + (reversed ? pixelLimit - 1 - x : x);
       const dstOffset = (y * width + x) * 3;
       if (!routeAllowed || !rowEnabled || x >= pixelLimit) {
         serialFrame[dstOffset] = 0;
@@ -65,10 +87,11 @@ export function buildSerialFrame(frame, width, height, rows, mode, physicalTestP
         serialFrame[dstOffset + 2] = 0;
         continue;
       }
+      const rgb = sampleMappedStripPixel(frame, width, height, rows, y, x);
       const ordered = applyColorOrder(
-        sampleStripChannel(frame, y * width * 3, width, sourceX, 0),
-        sampleStripChannel(frame, y * width * 3, width, sourceX, 1),
-        sampleStripChannel(frame, y * width * 3, width, sourceX, 2),
+        rgb[0],
+        rgb[1],
+        rgb[2],
         colorOrderRows[y]
       );
       serialFrame[dstOffset] = Math.max(0, Math.min(255, Math.round(ordered[0] * rowBrightness)));
@@ -117,10 +140,10 @@ export function buildSegmentedFrameForMode(frame, width, height, rows, mode) {
     const pixels = new Uint8Array(row.limit * 3);
     let cursor = 0;
     for (let x = 0; x < row.limit; x += 1) {
-      const offset = (row.y * width + x) * 3;
-      const r = frame[offset] || 0;
-      const g = frame[offset + 1] || 0;
-      const b = frame[offset + 2] || 0;
+      const rgb = sampleMappedStripPixel(frame, width, height, rows, row.y, x);
+      const r = rgb[0];
+      const g = rgb[1];
+      const b = rgb[2];
       pixels[cursor++] = r;
       pixels[cursor++] = g;
       pixels[cursor++] = b;
@@ -156,11 +179,11 @@ export function buildRoutedFrameForMode(frame, width, height, rows, mode) {
   let cursor = 0;
   for (const row of selectedRows) {
     for (let x = 0; x < ledsPerStrip; x += 1) {
-      const offset = (row.y * width + x) * 3;
       if (x < row.limit) {
-        data[cursor++] = frame[offset] || 0;
-        data[cursor++] = frame[offset + 1] || 0;
-        data[cursor++] = frame[offset + 2] || 0;
+        const rgb = sampleMappedStripPixel(frame, width, height, rows, row.y, x);
+        data[cursor++] = rgb[0];
+        data[cursor++] = rgb[1];
+        data[cursor++] = rgb[2];
       } else {
         data[cursor++] = 0;
         data[cursor++] = 0;

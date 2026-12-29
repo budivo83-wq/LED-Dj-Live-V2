@@ -15,6 +15,7 @@ const nativeGpu = process.argv.includes('--native-gpu');
 const page = `<body><script type="module">
 let report;
 try {
+  await fetch('/progress?phase=boot');
   const originalGetContext = HTMLCanvasElement.prototype.getContext;
   let webglContexts = 0;
   HTMLCanvasElement.prototype.getContext = function(type, ...args) {
@@ -26,12 +27,9 @@ try {
   };
   const rendererModule = await import('/gpu_renderer.js');
   const {LOCAL_MODULE_MANIFEST} = await import('/runtime/local_module_manifest.js');
-  const files = ${smoke} ? [
-    'shader_neon_tidal_field.js', 'shader_rhythm_ribbons.js', 'shader_beat_fractal.js',
-    'shader_bass_lattice.js', 'shader_spectral_orbit.js', 'shader_kick_comet.js',
-    'shader_air_shards.js', 'shader_drop_mandala.js', 'shader_phase_tunnel.js',
-    'shader_groove_wormhole.js'
-  ] : LOCAL_MODULE_MANIFEST.l1_anims;
+  const files = ${smoke}
+    ? LOCAL_MODULE_MANIFEST.l1_anims.filter((file) => file === 'shader_fractal_wave.js')
+    : LOCAL_MODULE_MANIFEST.l1_anims;
   const modules = [];
   for (const file of files) modules.push(await import('/l1_anims/' + file));
   await fetch('/progress?phase=modules');
@@ -60,7 +58,7 @@ try {
   renderer.resize(96,64);
   const makeLayer = (gpu, mix=1) => ({
     gpu, params:[.42,.63,.57,.71], time:0, master:1, visibility:1, mix,
-    paletteFile:'neon.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}
+    paletteFile:'aurora_voltage.js', manualPalette:{enabled:false,count:0,colors:new Float32Array(9)}
   });
   const makeScene = (l1,l2=modules[0].gpu) => ({
     enabled:true,width:30,height:10,time:0,beat:0,cross:0,master:1,gamma:1,
@@ -71,12 +69,13 @@ try {
     return Uint8Array.from(renderer.readFrame());
   };
   const delta = (a,b) => a.reduce((sum,value,index) => sum + Math.abs(value-b[index]),0);
-  const audioModuleIndex = files.indexOf('shader_neon_tidal_field.js');
+  const audioModuleIndex = files.indexOf('shader_prism_field.js');
   const audioGpu = audioModuleIndex >= 0 ? modules[audioModuleIndex].gpu : modules[0].gpu;
+  const secondaryGpu = modules[1]?.gpu || modules[0].gpu;
   const current = makeScene(audioGpu);
   current.layers[0].time = .73;
   const currentPixels = capture(current);
-  const previous = {...makeLayer(modules[1].gpu),time:1.13,progress:0};
+  const previous = {...makeLayer(secondaryGpu),time:1.13,progress:0};
   const previousScene = {...current,layers:[previous,current.layers[1]]};
   const previousPixels = capture(previousScene);
   const fading = {...current,layers:[{...current.layers[0],transition:previous},current.layers[1]]};
@@ -86,10 +85,14 @@ try {
   fading.layers[0].transition = {...previous,progress:.5};
   const halfway = capture(fading);
   if(delta(halfway,currentPixels)<64 || delta(halfway,previousPixels)<64) throw Error('fade midpoint is not animated');
-  const audioScene = {...current,audio:{enabled:true,bass:1,mid:.7,treble:.8,energy:1,beatPulse:1,onset:1}};
+  const audioScene = {...current,
+    audio:{enabled:true,bass:1,mid:.7,treble:.8,energy:1,beatPulse:1,onset:1},
+    shaderAudio:{bass:1,mid:.7,treble:.8,energy:1,beatPulse:1,onset:1,impact:1,air:1,groove:1},
+    shaderTargets:{shaderParam0:1,shaderParam1:.8,shaderParam2:.7,shaderParam3:1}
+  };
   if(delta(capture(audioScene),currentPixels)<64) throw Error('live audio uniforms do not affect shader pixels');
-  if(delta(capture({...audioScene,audio:{enabled:false}}),currentPixels)>currentPixels.length) throw Error('audio disable must restore baseline');
-  const blendScene = {...current,blendMode:'multiply',layers:[current.layers[0],{...makeLayer(modules[1].gpu,.6),time:1.13}]};
+  if(delta(capture({...audioScene,audio:{enabled:false},shaderAudio:{},shaderTargets:{}}),currentPixels)>currentPixels.length) throw Error('audio disable must restore baseline');
+  const blendScene = {...current,blendMode:'multiply',layers:[current.layers[0],{...makeLayer(secondaryGpu,.6),time:1.13}]};
   const blendCurrent = capture(blendScene);
   const blendPrevious = capture({...blendScene,blendMode:'add'});
   if(delta(capture({...blendScene,blendTransition:{mode:'add',progress:0}}),blendPrevious)>currentPixels.length) throw Error('blend start mismatch');
@@ -188,27 +191,43 @@ try {
 } catch(error) {
   report = {ok:false,error:String(error?.stack || error)};
 }
-await fetch('/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
+const resultPayload = JSON.stringify(report);
+try {
+  await fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: resultPayload, keepalive: true });
+} catch (error) {
+  try { navigator.sendBeacon('/result', new Blob([resultPayload], { type: 'application/json' })); } catch {}
+  throw error;
+}
 </script>`;
 
 let finish;
+let resultReceived = false;
 const outcome = new Promise(resolve => { finish = resolve; });
 const publicRoot = new URL("../public/", import.meta.url);
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   if (url.pathname === "/result" && req.method === "POST") {
     let body = ""; for await (const chunk of req) body += chunk;
-    res.end(); finish(JSON.parse(body)); return;
+    res.end();
+    if (resultReceived) return;
+    resultReceived = true;
+    try {
+      const result = JSON.parse(body);
+      finish(result && typeof result.ok === "boolean" ? result : { ok: false, error: "invalid WebGL result envelope" });
+    } catch (error) {
+      finish({ ok: false, error: `malformed WebGL result JSON: ${error.message}` });
+    }
+    return;
   }
   if (url.pathname === "/progress") {
     console.log("[animation-audit] " + url.searchParams.get("phase"));
     res.end(); return;
   }
-  if (url.pathname === "/") {
+  if (url.pathname === "/" || url.pathname === "/webgl.html") {
     res.setHeader("Content-Type", "text/html"); res.end(page); return;
   }
   if (!/^\/(gpu_renderer|shader_anim_engine)\.js$/.test(url.pathname)
-    && !/^\/runtime\/(local_module_manifest|audio_reactive_state|scene_bank_key|parallel_shader_compile)\.js$/.test(url.pathname)
+    && !/^\/runtime\/(local_module_manifest|audio_reactive_state|audio_router|audio_modulation_engine|scene_bank_key|parallel_shader_compile)\.js$/.test(url.pathname)
     && !/^\/l1_anims\/[a-z0-9_]+\.js$/.test(url.pathname)) {
     res.statusCode = 404; res.end(); return;
   }
@@ -224,19 +243,38 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const profile = mkdtempSync(join(tmpdir(), "led-animation-audit-"));
 const browser = spawn(edge, [
-  "--headless=new", "--remote-debugging-port=0", "--no-first-run",
+  "--headless=new", "--no-first-run",
   "--disable-background-networking", "--disable-extensions",
+  "--autoplay-policy=no-user-gesture-required", "--mute-audio",
+  "--disable-gpu-sandbox",
   ...(nativeGpu ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]),
   "--user-data-dir=" + profile,
-  "http://127.0.0.1:" + server.address().port
+  "http://127.0.0.1:" + server.address().port + "/webgl.html"
 ], { stdio: "ignore", windowsHide: true });
+let stdout = "";
+let stderr = "";
+browser.stdout?.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-4000); });
+browser.stderr?.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-4000); });
 let timer;
+let earlyExitTimer;
 try {
   const result = await Promise.race([
     outcome,
     new Promise(resolve => {
       browser.once('error', error => resolve({ok:false,error:String(error)}));
-      browser.once('exit', (code,signal) => resolve({ok:false,error:'Edge exited before results: '+code+' '+signal}));
+      browser.once('exit', (code, signal) => {
+        const error = `WebGL runner exited before /result (code=${code ?? "?"}, signal=${signal || "-"})\nstdout=${stdout || "<empty>"}\nstderr=${stderr || "<empty>"}`;
+        // Edge can close its launcher process with code 0 while the browser
+        // child is still finishing navigation. Do not close the HTTP server
+        // or call this a success; allow the authoritative /result POST to win.
+        if (code === 0 && !resultReceived) {
+          earlyExitTimer = setTimeout(() => {
+            if (!resultReceived) resolve({ ok: false, error: `${error}\n(grace period expired)` });
+          }, 5000);
+          return;
+        }
+        resolve({ ok: false, error });
+      });
     }),
     new Promise(resolve => { timer = setTimeout(() => resolve({ok:false,error:"timeout"}), smoke ? 60000 : 240000); })
   ]);
@@ -244,6 +282,7 @@ try {
   console.log(JSON.stringify(result));
 } finally {
   clearTimeout(timer);
+  clearTimeout(earlyExitTimer);
   browser.kill();
   server.close();
   server.closeAllConnections();

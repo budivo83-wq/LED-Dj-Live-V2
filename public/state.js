@@ -368,11 +368,13 @@ export function createStateBridge(deps) {
     state.enabled = nextState.enabled ?? state.enabled;
     state.previewOpen = nextState.previewOpen ?? state.previewOpen;
     const previewMode = String(nextState.previewMode ?? state.previewMode ?? "pixel").toLowerCase();
-    state.previewMode = ["stage", "pixel", "shader", "debug"].includes(previewMode) ? previewMode : "pixel";
+    state.previewMode = ["stage", "pixel", "shader", "dual", "debug"].includes(previewMode) ? previewMode : "pixel";
     const pixelPreviewMode = String(nextState.pixelPreviewMode ?? state.pixelPreviewMode ?? "big").toLowerCase();
     state.pixelPreviewMode = ["off", "big", "small"].includes(pixelPreviewMode) ? pixelPreviewMode : "big";
     const shaderPreviewMode = String(nextState.shaderPreviewMode ?? state.shaderPreviewMode ?? "big").toLowerCase();
     state.shaderPreviewMode = ["big", "small"].includes(shaderPreviewMode) ? shaderPreviewMode : "big";
+    const dualPreviewMode = String(nextState.dualPreviewMode ?? state.dualPreviewMode ?? "small").toLowerCase();
+    state.dualPreviewMode = ["big", "small"].includes(dualPreviewMode) ? dualPreviewMode : "small";
     state.cross = clamp01(nextState.cross ?? state.cross);
     state.master = clamp01(nextState.master ?? state.master);
     const previousBpmSource = state.bpmSource;
