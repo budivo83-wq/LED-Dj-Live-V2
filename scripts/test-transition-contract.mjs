@@ -85,7 +85,7 @@ const moduleWarmupSource = fs.readFileSync(new URL('../public/runtime/module_war
 const moduleWarmupExecutable = moduleWarmupSource.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
 assert.doesNotMatch(moduleWarmupExecutable, /renderShaderLayerCanvas\s*\(/);
 const startupFlowSource = fs.readFileSync(new URL('../public/runtime/app_startup_flow.js', import.meta.url), 'utf8');
-assert.match(startupFlowSource, /startupPreloadAll\?\.\(\{[\s\S]*?compile:\s*true,[\s\S]*?compilePreviewShaders:\s*true/);
+assert.match(startupFlowSource, /startupPreloadAll\?\.\(\{[\s\S]*?compile:\s*true,[\s\S]*?compilePreviewShaders:\s*false/);
 const gallerySource = fs.readFileSync(new URL('../public/animations.js', import.meta.url), 'utf8');
 assert.doesNotMatch(gallerySource, /warmGalleryGpuModule\s*\(/);
 assert.match(gpuRendererSource, /let readbackFrames = \[null, null\]/);

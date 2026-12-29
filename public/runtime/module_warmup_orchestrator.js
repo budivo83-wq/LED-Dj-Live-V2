@@ -19,9 +19,8 @@ export function preloadNeighborShadersRuntime(deps) {
   const lazyPaths = [prevFile, nextFile].filter(Boolean).map((file) => `${folder}/${file}`);
   shaderPreloadManager?.lazyPrewarmModules?.(lazyPaths).catch((error) => console.warn("Lazy shader module prewarm failed", error));
 
-  // Import neighbours only. renderShaderLayerCanvas() uses a synchronous
-  // thumbnail WebGL compiler; running it from a background neighbour warmup
-  // could freeze the whole live page while L2 was being switched.
+  // Import neighbours only. Compiling preview shaders during a background
+  // neighbor warmup competes with the live renderer while L2 is switching.
   windowRef.setTimeout(async () => {
     for (const file of targets) {
       try {

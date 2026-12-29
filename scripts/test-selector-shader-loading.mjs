@@ -75,6 +75,9 @@ assert.equal(gpuNames.size, l1Animations.length, "selector GPU function names ar
 
 const preloaded = [];
 const startupTimingState = {};
+let activeLoads = 0;
+let maxConcurrentLoads = 0;
+let prewarmSawCompleteCatalog = false;
 const preloadManager = createShaderPreloadManager({
   pathsForFolder,
   listsRef: () => ({
@@ -84,21 +87,30 @@ const preloadManager = createShaderPreloadManager({
     l2Palettes
   }),
   loadModule: async (path) => {
+    activeLoads += 1;
+    maxConcurrentLoads = Math.max(maxConcurrentLoads, activeLoads);
+    await new Promise((resolve) => setTimeout(resolve, 1));
     preloaded.push(path);
+    activeLoads -= 1;
     return {};
   },
   startupStep() {},
   startupTimingState,
-  prewarmAllGpuCombos: async () => {},
+  prewarmAllGpuCombos: async () => {
+    prewarmSawCompleteCatalog = preloaded.length === 89 && activeLoads === 0;
+  },
   warmupLayerPreviewShaders: async () => {},
   getGpuShaderStats: () => ({})
 });
 
-await preloadManager.startupPreloadAll({ compile: false });
+await preloadManager.startupPreloadAll({ compile: true });
 const preloadedCanonical = preloaded.map(canonicalModulePath);
 assert.equal(preloaded.length, 89, "preload did not visit every canonical selector path exactly once");
 assert.equal(unique(preloadedCanonical).length, 89, "preload canonical path count is incorrect");
 assert.ok(preloaded.every((path) => path && !path.endsWith("/")), "preload generated an empty module path");
-assert.equal(preloadManager.getStatus().phase, "modules-ready", "preload did not reach modules-ready");
+assert.equal(maxConcurrentLoads, 6, "startup module imports must use bounded parallel batches");
+assert.equal(prewarmSawCompleteCatalog, true, "GPU prewarm must not start before the entire module catalog is loaded");
+assert.equal(preloadManager.getStatus().moduleDone, 89, "module progress must count the complete canonical catalog");
+assert.equal(preloadManager.getStatus().phase, "ready", "preload did not reach ready");
 
-console.log(`Selector shader loading: PASS (${l1Animations.length} animations, ${l1Palettes.length} palettes, L1/L2 aliases canonicalized, preload ${preloaded.length} unique modules).`);
+console.log(`Selector shader loading: PASS (${l1Animations.length} animations, ${l1Palettes.length} palettes, ${preloaded.length} canonical modules, bounded concurrency ${maxConcurrentLoads}).`);

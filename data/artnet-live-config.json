@@ -1,10 +1,10 @@
 {
   "ok": true,
   "version": "STEP22DX_ARTNET_LIVE_REAL_OUTPUT_CONFIG",
-  "savedAt": "2026-12-10T04:59:28.087Z",
+  "savedAt": "2026-12-29T22:30:42.561Z",
   "config": {
-    "outputIp": "192.168.0.101",
-    "bindIp": "192.168.0.100",
+    "outputIp": "127.0.0.1",
+    "bindIp": "127.0.0.1",
     "targetMode": "unicast",
     "port": 6454,
     "fps": 60,

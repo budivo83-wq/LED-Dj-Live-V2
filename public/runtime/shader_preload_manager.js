@@ -1,4 +1,5 @@
 import { freezeUniqueList } from "./list_utils.js";
+import { preloadModuleBatches } from "./module_preload_batches.js";
 
 export function createShaderPreloadManager(deps) {
   const {
@@ -45,17 +46,14 @@ export function createShaderPreloadManager(deps) {
     setStartupTiming({ phase: "modules", progress: 0, item: 0, total: modulePaths.length, waitMs: 0 });
     startupStep?.(80, "Preloading modules");
 
-    for (let index = 0; index < modulePaths.length; index += 1) {
-      await loadModule(modulePaths[index]);
-      if (index % 6 === 5 || index === modulePaths.length - 1) {
-        const done = index + 1;
-        const ratio = done / Math.max(1, modulePaths.length);
+    await preloadModuleBatches(modulePaths, loadModule, async (done, total) => {
+      if (done % 6 === 0 || done === modulePaths.length) {
+        const ratio = done / Math.max(1, total);
         setStatus({ moduleDone: done });
-        setStartupTiming({ phase: "modules", progress: ratio, item: done, total: modulePaths.length, waitMs: 0 });
-        startupStep?.(80 + ratio * 6, `Preloading modules ${done}/${modulePaths.length}`);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        setStartupTiming({ phase: "modules", progress: ratio, item: done, total, waitMs: 0 });
+        startupStep?.(80 + ratio * 6, `Preloading modules ${done}/${total}`);
       }
-    }
+    });
 
     // Import every listed module before READY. GPU compilation is explicitly
     // controlled by the caller and, in the live startup path, runs behind the
@@ -66,20 +64,18 @@ export function createShaderPreloadManager(deps) {
     }
 
     setStatus({ phase: "gpu-banks", compileDone: 0, compileTotal: 0 });
-    startupStep?.(86, "Compiling realtime render banks");
+    startupStep?.(86, "Preparing active output shader");
     await prewarmAllGpuCombos?.((done, total) => {
       const ratio = total ? done / total : 1;
       setStatus({ compileDone: done, compileTotal: total });
       setStartupTiming({ phase: "gpu-banks", progress: ratio, item: done, total, waitMs: 0 });
-      startupStep?.(86 + ratio * 2, `Compiling render banks ${done}/${total}`);
+      startupStep?.(86 + ratio * 2, `Preparing output shader ${done}/${total}`);
     }, {
-      // The complete 1..4-bank matrix grows combinatorially and can freeze
-      // ANGLE/Chromium. Warm the selected steady scene and random targets for
-      // either layer while keeping the startup compile count bounded.
-      maxPairCount: 32,
+      // Start only the active output scene. Other pairs compile asynchronously
+      // on demand and use the safe output fallback while the driver is busy.
+      warmupMode: "active-output-scene",
+      nonBlockingOnly: true,
       chunkSize: 1,
-      // WebGL compilation is synchronous; give the loading screen a real paint
-      // opportunity between every bank program.
       yieldMs: 32
     });
 

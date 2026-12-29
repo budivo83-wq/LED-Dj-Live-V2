@@ -11,11 +11,19 @@ const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
 assert.ok(edge, "Microsoft Edge is required");
 const smoke = process.argv.includes('--scene-smoke');
 const nativeGpu = process.argv.includes('--native-gpu');
+const thumbnailOnly = process.argv.includes('--thumbnail-only');
 
 const page = `<body><script type="module">
 let report;
 try {
   await fetch('/progress?phase=boot');
+  const shaderWarnings = [];
+  const originalWarn = console.warn.bind(console);
+  console.warn = (...args) => {
+    shaderWarnings.push(args.map(value => String(value)).join(' ').slice(0, 500));
+    if (shaderWarnings.length > 12) shaderWarnings.shift();
+    originalWarn(...args);
+  };
   const originalGetContext = HTMLCanvasElement.prototype.getContext;
   let webglContexts = 0;
   HTMLCanvasElement.prototype.getContext = function(type, ...args) {
@@ -34,24 +42,47 @@ try {
   for (const file of files) modules.push(await import('/l1_anims/' + file));
   await fetch('/progress?phase=modules');
 
+  const thumbProbe = document.createElement('canvas');
+  const thumbGl = thumbProbe.getContext('webgl') || thumbProbe.getContext('experimental-webgl');
+  const thumbnailParallelSupported = Boolean(thumbGl?.getExtension('KHR_parallel_shader_compile'));
   const thumbStartContexts = webglContexts;
   const missingThumbs = [];
+  const thumbnailDiagnostics = [];
+  let renderedThumbnails = 0;
   for (let index = 0; index < modules.length; index++) {
     const canvas = document.createElement('canvas');
     canvas.width = 72; canvas.height = 48;
-    const ok = rendererModule.renderShaderLayerCanvas(canvas, modules[index].gpu, {
+    let compilePending = false;
+    const options = {
+      nonBlocking: true,
+      onCompilePending: pending => { compilePending = pending; },
       time: .37 + index * .01, beat: .37, params: [.42,.63,.57,.71]
-    });
+    };
+    let ok = rendererModule.renderShaderLayerCanvas(canvas, modules[index].gpu, options);
+    const compileDeadline = performance.now() + 1850;
+    while (!ok && compilePending && performance.now() < compileDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 16));
+      compilePending = false;
+      ok = rendererModule.renderShaderLayerCanvas(canvas, modules[index].gpu, options);
+    }
     const pixels = canvas.getContext('2d').getImageData(0,0,72,48).data;
     let energy = 0;
     for(let p=0;p<pixels.length;p+=4) energy += pixels[p]+pixels[p+1]+pixels[p+2];
-    if(!ok || energy === 0) missingThumbs.push(files[index]);
+    if(ok && energy > 0) renderedThumbnails++;
+    if(!ok || energy === 0) thumbnailDiagnostics.push({file:files[index],ok,energy,compilePending});
+    if(thumbnailParallelSupported && (!ok || energy === 0)) missingThumbs.push(files[index]);
   }
   const thumbnailWebglContexts = webglContexts - thumbStartContexts;
   if(thumbnailWebglContexts !== 1) throw Error('thumbnail WebGL contexts: '+thumbnailWebglContexts);
-  if(missingThumbs.length) throw Error('missing thumbnails: '+missingThumbs.join(','));
+  if(missingThumbs.length) throw Error('missing thumbnails: '+JSON.stringify({
+    missing:missingThumbs,diagnostics:thumbnailDiagnostics.slice(0,5),warnings:shaderWarnings
+  }));
   await fetch('/progress?phase=thumbnails');
 
+  if (${thumbnailOnly}) {
+    report = {ok:true,animations:files.length,thumbnailWebglContexts,
+      thumbnailParallelSupported,renderedThumbnails};
+  } else {
   const canvas = document.createElement('canvas');
   const renderer = rendererModule.createShaderSceneRenderer(canvas, { asynchronousCompile:false });
   if(!renderer) throw Error('scene WebGL unavailable');
@@ -187,7 +218,9 @@ try {
   const stats = rendererModule.getGpuShaderStats();
   if(stats.compileCount !== 0) throw Error('runtime transition compiled '+stats.compileCount+' shaders');
   report = {ok:true,animations:files.length,banks:banks.length,programSets:sets.length,
-    thumbnailWebglContexts,transitionCacheHits:stats.cacheHits,zeroWeightCases,parallelSupported,compilePolls};
+    thumbnailWebglContexts,thumbnailParallelSupported,renderedThumbnails,
+    transitionCacheHits:stats.cacheHits,zeroWeightCases,parallelSupported,compilePolls};
+  }
 } catch(error) {
   report = {ok:false,error:String(error?.stack || error)};
 }

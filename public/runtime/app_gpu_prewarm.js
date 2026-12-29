@@ -19,8 +19,8 @@ export function buildGpuWarmupBankSets(values, maxSize = 4) {
 }
 
 // Exhaustive 1..4-bank coverage grows combinatorially and blocks ANGLE during
-// startup. Keep complete coverage for offline tests; this smaller fallback is
-// used when startup cannot resolve both active animation banks.
+// startup. Keep complete coverage for offline tests; callers that explicitly
+// request a cap can use this smaller fallback.
 export function buildBoundedGpuWarmupBankSets(values, maxSets = 32) {
   const bankIds = Array.from(new Set(values || []))
     .filter((bank) => Number.isInteger(bank) && bank >= 0)
@@ -80,6 +80,20 @@ export function buildGpuRandomJumpWarmupBankSets(l1Values, l2Values, activeL1Ban
   return result;
 }
 
+export function buildGpuSteadyWarmupBankSets(l1Values, l2Values) {
+  const l1BankIds = Array.from(new Set(l1Values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const l2BankIds = Array.from(new Set(l2Values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const result = [];
+  for (const l1Bank of l1BankIds) {
+    for (const l2Bank of l2BankIds) result.push([l1Bank, l2Bank]);
+  }
+  return result;
+}
+
 export function createGpuPrewarmHelpers({
   disableShaderPrewarm,
   headless,
@@ -87,6 +101,7 @@ export function createGpuPrewarmHelpers({
   forceCpuRender,
   previewRenderer,
   previewRenderers = [],
+  startupRenderer = null,
   loadModule,
   gpuSceneBankId,
   createGpuWarmupSceneDeps,
@@ -167,10 +182,14 @@ export function createGpuPrewarmHelpers({
   async function prewarmAllGpuCombos(onProgress, options = {}) {
     if (disableShaderPrewarm) return;
     if (forceCpuRender) return;
-    const renderers = (previewRenderers.length ? [...previewRenderers] : [previewRenderer])
+    const availableRenderers = (previewRenderers.length ? [...previewRenderers] : [previewRenderer])
       .filter(Boolean)
       .filter((renderer) => typeof renderer.warmupShaderScene === "function")
       .filter((renderer, index, list) => list.indexOf(renderer) === index);
+    const renderers = options.warmupMode === "active-output-scene"
+      ? [startupRenderer].filter((renderer) => renderer
+        && typeof renderer.warmupShaderScene === "function")
+      : availableRenderers;
     if (!renderers.length) return;
     const lists = listsRef();
     if (!Array.isArray(lists.l1Anims) || !Array.isArray(lists.l2Anims)) return;
@@ -209,7 +228,11 @@ export function createGpuPrewarmHelpers({
     const activeL1Bank = activeL1?.gpu ? gpuSceneBankId(activeL1.gpu) : -1;
     const activeL2Bank = activeL2?.gpu ? gpuSceneBankId(activeL2.gpu) : -1;
     let bankSets;
-    if (maxPairCount === null) {
+    if (options.warmupMode === "active-output-scene") {
+      bankSets = activeL1Bank >= 0 && activeL2Bank >= 0 ? [[activeL1Bank, activeL2Bank]] : [];
+    } else if (options.warmupMode === "all-steady-pairs") {
+      bankSets = buildGpuSteadyWarmupBankSets([...l1Banks.keys()], [...l2Banks.keys()]);
+    } else if (maxPairCount === null) {
       bankSets = buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
     } else if (activeL1Bank >= 0 && activeL2Bank >= 0) {
       bankSets = buildGpuRandomJumpWarmupBankSets(
@@ -222,9 +245,8 @@ export function createGpuPrewarmHelpers({
     } else {
       bankSets = buildBoundedGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()], maxPairCount);
     }
-    // Warm the selected steady scene and every random target with the other
-    // layer held at its current bank. Cold transition shaders can then fall
-    // back to a ready target scene and use the frame-level fade.
+    // Startup compiles only the active output scene. Other scene pairs are
+    // requested lazily through the renderer's parallel compiler.
     const sceneCount = Math.max(1, bankSets.length);
     const sceneLimit = maxPairCount === null ? sceneCount : Math.min(sceneCount, maxPairCount);
     const total = Math.max(1, sceneLimit);
@@ -246,13 +268,9 @@ export function createGpuPrewarmHelpers({
       progress: 0.5
     });
 
-    // The regular LED WebGL renderer has a synchronous scene warmup method
-    // intended for its own pixel path. Never feed it shader scenes here: a
-    // startup/background prewarm would block the main thread on drivers without
-    // KHR_parallel_shader_compile. Only dedicated shader-scene contexts belong
-    // in this queue.
-    // Keep the injected single-renderer fallback for unit/integration harnesses;
-    // the live app supplies dedicated shader contexts in previewRenderers.
+    // The regular LED WebGL renderer has a synchronous scene warmup method.
+    // The responsive startup path uses only the dedicated output context and
+    // skips drivers without KHR_parallel_shader_compile.
     const yieldToBrowser = () => new Promise((resolve) => {
       try {
         if (typeof requestAnimationFrame === "function") {
@@ -264,28 +282,32 @@ export function createGpuPrewarmHelpers({
     });
 
     const warmScene = async (scene) => {
-      // Publish the current item before entering synchronous WebGL compilation
-      // and yield once so the startup overlay can repaint instead of appearing
-      // frozen during a long driver compile.
+      // Publish progress and yield so the startup overlay can repaint before
+      // requesting shader work from the renderer.
       onProgress?.(done, total);
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (scene) {
-        rememberShaderWarmupScene(scene);
+        if (options.warmupMode !== "all-steady-pairs") rememberShaderWarmupScene(scene);
         let warmed = false;
         for (let rendererIndex = 0; rendererIndex < renderers.length; rendererIndex += 1) {
           const renderer = renderers[rendererIndex];
           onProgress?.(done + rendererIndex / Math.max(1, renderers.length), total);
           await yieldToBrowser();
+          if (options.nonBlockingOnly && renderer.supportsAsyncShaderCompile !== true) {
+            console.warn("[gpu-prewarm] parallel shader compile unavailable; using the safe output fallback");
+            continue;
+          }
           let rendererWarmed = renderer.warmupShaderScene?.(scene) === true;
-          // KHR_parallel_shader_compile returns while the driver is working.
-          // Poll only during startup, yielding between polls so the overlay and
-          // input remain responsive. Runtime draws stay cache-only.
-          if (typeof renderer.isShaderSceneReady === "function") {
+          // Do not wait for driver compilation before READY. The output path
+          // uses its safe fallback until the pending scene becomes available.
+          if (!options.nonBlockingOnly && typeof renderer.isShaderSceneReady === "function") {
             for (let poll = 0; poll < 180 && !renderer.isShaderSceneReady(scene); poll += 1) {
               await yieldToBrowser();
             }
           }
-          if (!rendererWarmed) rendererWarmed = renderer.warmupShaderScene?.(scene) === true;
+          if (!options.nonBlockingOnly && !rendererWarmed) {
+            rendererWarmed = renderer.warmupShaderScene?.(scene) === true;
+          }
           warmed = rendererWarmed || warmed;
         }
         if (warmed && settingsRef().gpuEnabled) setGpuReady(true);

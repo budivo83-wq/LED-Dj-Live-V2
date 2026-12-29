@@ -14,13 +14,16 @@ const gl = {
 };
 const compiler = createParallelShaderCompiler(gl);
 const sources = () => { built++; return ['vertex','fragment']; };
+assert.equal(compiler.isBusy(), false);
 assert.equal(compiler.get('a',sources), SHADER_PENDING);
+assert.equal(compiler.isBusy(), true);
 assert.equal(statusReads,0);
 for(let i=0;i<10;i++) assert.equal(compiler.get('a',sources),SHADER_PENDING);
 assert.equal(built,1,'polling must not rebuild sources or submit compilation again');
 complete=true;
 assert.ok(compiler.get('a',sources));
 assert.equal(compiler.has('a'),false);
+assert.equal(compiler.isBusy(), false);
 assert.equal(statusReads,1);
 assert.equal(deletedShaders,2);
 linked=false;
@@ -43,8 +46,10 @@ const timeoutCompiler = createParallelShaderCompiler(timeoutGl, () => {}, () => 
 });
 const timeoutSources = () => ['vertex', 'fragment'];
 assert.equal(timeoutCompiler.get('timeout', timeoutSources), SHADER_PENDING);
+assert.equal(timeoutCompiler.isBusy(), true);
 clock = 251;
 assert.equal(timeoutCompiler.get('timeout', timeoutSources), SHADER_RETRY);
+assert.equal(timeoutCompiler.isBusy(), false);
 assert.equal(timeoutBuilt, 1);
 assert.equal(timeoutCompiler.get('timeout', timeoutSources), SHADER_PENDING, 'timeout backoff must suppress immediate resubmission');
 clock = 352;

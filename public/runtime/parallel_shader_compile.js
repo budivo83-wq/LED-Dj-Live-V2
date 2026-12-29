@@ -24,6 +24,7 @@ export function createParallelShaderCompiler(
   const retryCounts = new Map();
   return {
     has: key => pending.has(key),
+    isBusy: () => pending.size > 0,
     get(key, sources) {
       const blockedUntil = retryAfter.get(key) || 0;
       if (blockedUntil > now()) return SHADER_PENDING;

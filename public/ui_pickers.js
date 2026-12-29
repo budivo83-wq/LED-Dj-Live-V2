@@ -45,6 +45,7 @@ export function createUiPickers(deps) {
     maxBytes: Number(runtimeProfile.thumbnailCacheBytes || 18_000_000),
     documentRef
   });
+  const cpuAnimationThumbCanvas37DV = documentRef.createElement("canvas");
 
   const ANIM_PICKER_THUMB_SIZE_37ED = { width: 144, height: 80 };
   const PALETTE_PICKER_THUMB_SIZE_37ED = { width: 144, height: 58 };
@@ -179,7 +180,7 @@ export function createUiPickers(deps) {
     });
   }
 
-  async function renderAnimationThumb(canvas, layer, file, folder, sourcePath = "") {
+  async function renderAnimationThumb(canvas, layer, file, folder, sourcePath = "", renderOptions = {}) {
     const resolvedSource = String(sourcePath || "").trim() || resolveListSourcePath(folder, file, lists[`${layer}Anims`]);
     const anim = await loadModule(resolvedSource);
     const layerState = state[layer];
@@ -187,10 +188,13 @@ export function createUiPickers(deps) {
     const sampleTime = getBeatPosition() + 0.35;
     const seedText = `anim:${layer}:${resolvedSource}`;
 
-    // GPU is authoritative for shader modules. The CPU renderer is retained
-    // only for legacy modules that do not expose a GPU descriptor.
+    // Keep shader previews usable when the browser cannot finish an async GPU
+    // compile; this CPU path is only for thumbnail pixels, never live output.
     if (anim?.gpu) {
+      let compilePending = false;
       const gpuOptions = {
+        nonBlocking: true,
+        onCompilePending: (pending) => { compilePending = pending; },
         time: sampleTime,
         beat: getBeatPosition(),
         params,
@@ -200,21 +204,35 @@ export function createUiPickers(deps) {
         mirrorX: layerState?.mirrorX,
         mirrorY: layerState?.mirrorY
       };
-      if (renderShaderLayerCanvas(canvas, anim.gpu, gpuOptions)) return;
-      const failedContext = canvas.getContext("2d");
-      if (failedContext) drawFallbackThumbnail(failedContext, canvas.width, canvas.height, seedText);
-      return;
+      let gpuRendered = renderShaderLayerCanvas(canvas, anim.gpu, gpuOptions);
+      if (!gpuRendered && renderOptions.waitForGpu !== false) {
+        const compileDeadline = performance.now() + 1850;
+        while (compilePending && performance.now() < compileDeadline) {
+          await new Promise((resolve) => setTimeout(resolve, 16));
+          compilePending = false;
+          gpuRendered = renderShaderLayerCanvas(canvas, anim.gpu, gpuOptions);
+          if (gpuRendered) break;
+        }
+      }
+      if (gpuRendered) return true;
+      if (renderOptions.waitForGpu === false) return false;
     }
 
     const context = canvas.getContext("2d");
     if (!context) return;
-    const image = context.createImageData(canvas.width, canvas.height);
+    const sampleWidth = Math.min(canvas.width, 56);
+    const sampleHeight = Math.max(1, Math.round(sampleWidth * canvas.height / Math.max(1, canvas.width)));
+    cpuAnimationThumbCanvas37DV.width = sampleWidth;
+    cpuAnimationThumbCanvas37DV.height = sampleHeight;
+    const sampleContext = cpuAnimationThumbCanvas37DV.getContext("2d", { alpha: false });
+    if (!sampleContext) return;
+    const image = sampleContext.createImageData(sampleWidth, sampleHeight);
 
-    for (let y = 0; y < canvas.height; y += 1) {
-      for (let x = 0; x < canvas.width; x += 1) {
-        const offset = (y * canvas.width + x) * 4;
-        const nx = x / Math.max(1, canvas.width - 1);
-        const ny = y / Math.max(1, canvas.height - 1);
+    for (let y = 0; y < sampleHeight; y += 1) {
+      for (let x = 0; x < sampleWidth; x += 1) {
+        const offset = (y * sampleWidth + x) * 4;
+        const nx = x / Math.max(1, sampleWidth - 1);
+        const ny = y / Math.max(1, sampleHeight - 1);
         let rendered = 0;
         try {
           if (anim?.render) rendered = anim.render(nx, ny, sampleTime, params);
@@ -239,11 +257,14 @@ export function createUiPickers(deps) {
         image.data[offset + 3] = 255;
       }
     }
-    context.putImageData(image, 0, 0);
+    sampleContext.putImageData(image, 0, 0);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(cpuAnimationThumbCanvas37DV, 0, 0, canvas.width, canvas.height);
     const finalImage = captureVisibleThumbnail(canvas, seedText);
     if (finalImage && !imageHasVisibleColor(finalImage)) {
       drawFallbackThumbnail(context, canvas.width, canvas.height, seedText);
     }
+    return true;
   }
 
   function bindPalettePicker(select, layer, listKey, folder) {

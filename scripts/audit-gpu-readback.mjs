@@ -9,12 +9,16 @@ const readPixelsCalls = (renderer.match(/gl\.readPixels\(/g) || []).length;
 const readFrameMethods = (renderer.match(/\breadFrame\(\)\s*\{/g) || []).length;
 const appReadFrameCalls = (app.match(/gpuOutputRenderer\.readFrame\(\)/g) || []).length;
 
-assert.equal(readPixelsCalls, 2, 'WebGL readback sites changed; review GPU synchronization cost');
+assert.equal(readPixelsCalls, 3, 'WebGL readback sites changed; review GPU synchronization cost');
 assert.equal(readFrameMethods, 3, 'renderer readFrame surface changed; review CPU readback ownership');
 assert.equal(appReadFrameCalls, 2, 'GPU output readback call sites changed; review output path');
 assert.match(policy, /needsGpuReadback:/, 'backend policy must expose readback intent');
 assert.match(app, /if \(!backend\.needsCpuFrame \|\| !backend\.useGpuScene \|\| !backend\.needsGpuReadback\) return null;/, 'GPU readback path gate must remain physical-output-only');
 assert.match(app, /const outputActive = Boolean\(isAnyLiveOutputRouteEnabled\(\)\)/, 'GPU readback must require a physical output route');
+assert.match(app, /gpuAllowed:[\s\S]*?\(!outputActive \|\| gpuOutputRenderer\?\.supportsAsyncReadback === true\)/, 'physical GPU output must require async PBO readback');
+assert.match(app, /gpuOutputRenderer\.readFrameAsync\?\.\(\)/, 'live output must consume the asynchronous readback API');
+assert.match(app, /if \(asyncReadback\?\.supported && !frame\)[\s\S]*?if \(asyncReadback\?\.supported && asyncReadback\.ageMs > 500\)/, 'pending first readback must not be reported as stale');
+assert.match(renderer, /gl\.fenceSync\(gl\.SYNC_GPU_COMMANDS_COMPLETE, 0\)/, 'PBO readback must wait on a GPU fence without blocking');
 assert.match(policy, /needsGpuReadback: needsCpuFrame && useGpuScene && Boolean\(outputActive\)/, 'backend policy must not request preview readback');
 
 const shaderOnlyNeedsCpuFrame = policy.includes('mode === "shader" && shaderLedPreview');
@@ -25,5 +29,5 @@ console.log(`GPU_READBACK_AUDIT: PASS ${JSON.stringify({
   appReadFrameCalls,
   shaderOnlyNeedsCpuFrame,
   hasDedicatedReadbackPolicy,
-  next: 'measure readPixels and CPU RGBA-to-RGB copy in a real browser before changing the hot path'
+  runtimeTest: 'scripts/test-gpu-async-readback-edge.mjs validates shader banks and async worker pixels'
 })}`);

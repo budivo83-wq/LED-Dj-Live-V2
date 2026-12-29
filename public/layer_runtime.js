@@ -408,10 +408,8 @@ export function createLayerRuntime(deps) {
     }
 
     const gpuPreviewModule = modules[layer].anim?.gpu;
-    // Raw selector previews use a synchronous WebGL program path. Never let
-    // that cold compile run while the live renderer owns the frame deadline;
-    // a layer change must remain non-blocking and the selector can retry once
-    // live output is stopped.
+    // Selector previews may request asynchronous shader compilation, but must
+    // not block the live renderer while a cold animation is selected.
     const gpuPreviewRequested = !FORCE_CPU_LAYER_PREVIEW
       && !liveOutputActive
       && Boolean(gpuPreviewModule);

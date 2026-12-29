@@ -8,7 +8,9 @@ const gl = new Proxy({}, { get: (_, name) => {
   return (...args) => { calls.push({ name, args }); return {}; };
 } });
 const context = vm.createContext({ createProgram: () => ({}), canvas: { getContext: () => gl } });
-const code = source.slice(source.indexOf('export function createShaderSceneRenderer('), source.indexOf('export function shaderPaletteId(')).replace('export function', 'function');
+const code = source.slice(source.indexOf('export function createShaderSceneRenderer('), source.indexOf('export function shaderPaletteId('))
+  .replace('export function', 'function')
+  .replace(/import\.meta\.url/g, '"file:///gpu_renderer.js"');
 vm.runInContext(code + '\nvar renderer = createShaderSceneRenderer(canvas, { asynchronousCompile: false });', context);
 const renderer = context.renderer;
 const first = new Uint8Array(18);
@@ -69,3 +71,76 @@ assert.deepEqual(submissions, []);
 assert.equal(inspector.drawShaderScene(newest), false, 'cold inspector stays on safe fallback');
 assert.equal(jobs.length, 0);
 console.log('GPU scene preparation: PASS (context isolation, no blocking fallback compile).');
+
+const layerShaderStart = source.indexOf('function layerShaderForGpu(');
+const layerShaderEnd = source.indexOf('\nfunction buildLedUvs', layerShaderStart);
+const layerShaderCode = source.slice(layerShaderStart, layerShaderEnd);
+const layerPending = Symbol('pending');
+const layerRetry = Symbol('retry');
+const syncLayerCompiles = [];
+const layerTestContext = vm.createContext({
+  Map,
+  WeakMap,
+  layerGpuKeyCache: new WeakMap(),
+  hashString: () => 'shader-hash',
+  shaderHelpers: () => '',
+  parallelSceneCompilers: new Map(),
+  createParallelShaderCompiler: () => null,
+  getCachedShader(_gl, _key, compile, options) {
+    if (!options.compileIfMissing) return null;
+    const result = compile();
+    return result === layerPending || result === layerRetry ? null : result;
+  },
+  FAILED_SHADER: Symbol('failed'),
+  SHADER_PENDING: layerPending,
+  SHADER_RETRY: layerRetry,
+  createProgram() {
+    syncLayerCompiles.push('createProgram');
+    return {};
+  }
+});
+vm.runInContext(`${layerShaderCode}
+  const gl = {};
+  const gpu = { functionName: 'cold-layer', code: 'float shade() { return 1.0; }' };
+  var shader = layerShaderForGpu(gl, new Map(), gpu, true);`, layerTestContext);
+assert.equal(layerTestContext.shader, null);
+assert.equal(syncLayerCompiles.length, 0, 'non-blocking layer previews must not sync compile without KHR support');
+
+let parallelLayerSubmissions = 0;
+const parallelLayerCompiler = {
+  get() {
+    parallelLayerSubmissions++;
+    return layerPending;
+  },
+  has() { return true; }
+};
+const parallelLayerContext = vm.createContext({
+  Map,
+  WeakMap,
+  layerGpuKeyCache: new WeakMap(),
+  hashString: () => 'shader-hash',
+  shaderHelpers: () => '',
+  parallelSceneCompilers: new Map(),
+  parallelLayerCompiler,
+  createParallelShaderCompiler: () => null,
+  getCachedShader(_gl, _key, compile, options) {
+    if (!options.compileIfMissing) return null;
+    const result = compile();
+    return result === layerPending || result === layerRetry ? null : result;
+  },
+  FAILED_SHADER: Symbol('failed'),
+  SHADER_PENDING: layerPending,
+  SHADER_RETRY: layerRetry,
+  createProgram() {
+    syncLayerCompiles.push('unexpected');
+    return {};
+  }
+});
+vm.runInContext(`${layerShaderCode}
+  const gl = {};
+  parallelSceneCompilers.set(gl, parallelLayerCompiler);
+  const gpu = { functionName: 'cold-layer', code: 'float shade() { return 1.0; }' };
+  var shader = layerShaderForGpu(gl, new Map(), gpu, true);`, parallelLayerContext);
+assert.equal(parallelLayerSubmissions, 1, 'non-blocking layer previews should submit async compilation when supported');
+assert.equal(syncLayerCompiles.length, 0);
+console.log('Layer shader compilation: PASS (non-blocking path never falls through to sync compile).');

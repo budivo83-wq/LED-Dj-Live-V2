@@ -1174,16 +1174,32 @@ function shouldEmitLiveDiagEvent37AX(force = false) {
     const cacheWindowMs = Math.max(2, Math.min(12, currentTargetFrameMs()));
     if (freshFrameCache && now - freshFrameCacheAt <= cacheWindowMs) return freshFrameCache;
 
-    // A transition is a user-visible deadline. Do not let a driver-specific
-    // shader/readback stall decide whether the fade advances. The CPU
-    // compositor already applies the same layer transition state and is small
-    // (the LED matrix, not the fullscreen preview); the dedicated shader
-    // preview continues to render on its own GPU canvas below.
+    // Prefer a ready GPU transition/target frame. Cold GPU programs return a
+    // held or missing frame without compiling synchronously; those cases still
+    // use the CPU transition fallback below.
     if (hasActiveFadeTransition()) {
       const transitionMap = typeof getTransitions === "function" ? getTransitions() : null;
       const activeTransitions = transitionMap && typeof transitionMap === "object"
         ? Object.entries(transitionMap).filter(([, entry]) => entry && (!entry.phase || entry.phase === "running"))
         : [];
+      let gpuTransitionFrame = null;
+      try {
+        gpuTransitionFrame = renderGpuFrame?.();
+      } catch (error) {
+        console.warn("GPU transition frame failed, using CPU compatibility path", error);
+      }
+      const { width: gpuWidth, height: gpuHeight } = getDimensions();
+      const expectedGpuBytes = Math.max(0, Number(gpuWidth) * Number(gpuHeight) * 3);
+      if (gpuTransitionFrame?.renderer === "gpu-transition-readback"
+        && isValidFrameBuffer(gpuTransitionFrame.frame)
+        && gpuTransitionFrame.frame.byteLength === expectedGpuBytes) {
+        latestGpuFrame = gpuTransitionFrame.frame;
+        gpuHoldStartedAt = null;
+        schedulerDebugState.gpuFallback = "none";
+        freshFrameCache = gpuTransitionFrame;
+        freshFrameCacheAt = performance.now();
+        return gpuTransitionFrame;
+      }
       const stableFrame = isValidFrameBuffer(latestGpuFrame)
         ? latestGpuFrame
         : (isValidFrameBuffer(latestComposedFrame) ? latestComposedFrame : null);

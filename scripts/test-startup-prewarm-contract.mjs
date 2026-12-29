@@ -4,6 +4,7 @@ import { createShaderPreloadManager } from "../public/runtime/shader_preload_man
 import {
   buildBoundedGpuWarmupBankSets,
   buildGpuRandomJumpWarmupBankSets,
+  buildGpuSteadyWarmupBankSets,
   createGpuPrewarmHelpers
 } from "../public/runtime/app_gpu_prewarm.js";
 import { runStartupWarmupFlow } from "../public/runtime/startup_warmup.js";
@@ -13,6 +14,9 @@ const startup = read("public/runtime/startup_warmup.js");
 const preloadManager = read("public/runtime/shader_preload_manager.js");
 const startupFlow = read("public/runtime/app_startup_flow.js");
 const queue = read("public/runtime/gpu_warmup_queue.js");
+const gpuRenderer = read("public/gpu_renderer.js");
+const runtimeBoot = read("public/runtime_boot.js");
+const uiPickers = read("public/ui_pickers.js");
 const app = read("public/app.js");
 
 assert.match(startup, /Thumbnail readiness is part of the normal desktop startup contract/);
@@ -26,11 +30,20 @@ assert.match(queue, /if \(gpuWarmupQueue\.length && isTransitionActive\(\)\)/);
 assert.match(queue, /setTimeout\(processGpuWarmupQueue, 180\)/);
 assert.match(fs.readFileSync("public/runtime/app_runtime_constants.js", "utf8"), /GPU_PREWARM_DEFAULT_YIELD_MS = 16/);
 assert.match(fs.readFileSync("public/runtime/app_startup_flow.js", "utf8"), /compile:\s*true/);
-assert.match(fs.readFileSync("public/runtime/app_startup_flow.js", "utf8"), /compilePreviewShaders:\s*true/);
+assert.match(fs.readFileSync("public/runtime/app_startup_flow.js", "utf8"), /compilePreviewShaders:\s*false/);
 assert.match(fs.readFileSync("public/runtime/startup_warmup.js", "utf8"), /await safeAwait\("full startup preload"/);
 assert.match(preloadManager, /yieldMs: 32/);
-assert.match(preloadManager, /maxPairCount:\s*32/);
-assert.match(preloadManager, /random targets for/);
+assert.match(preloadManager, /warmupMode:\s*"active-output-scene"/);
+assert.match(preloadManager, /nonBlockingOnly:\s*true/);
+assert.match(app, /gpuAllowed:[\s\S]{0,180}supportsAsyncShaderCompile === true/);
+assert.match(app, /gpuOutputRenderer\.canDrawShaderScene\?\.\(immediateScene\)/);
+assert.match(app, /!isReadyWithoutScheduling\(drawScene\)[\s\S]{0,140}canDrawShaderScene/);
+assert.match(app, /function canUseGpuRender\(\)[\s\S]{0,120}supportsAsyncShaderCompile/);
+assert.match(app, /function reportGpuWatchdogSuccess\(\)[\s\S]{0,180}gpuReady = true/);
+assert.match(gpuRenderer, /if \(parallelCompiler\) \{[\s\S]{0,180}setTimeout\(prepare, 0\)/);
+assert.match(runtimeBoot, /renderAnimationThumb\(canvas, task\.layer, task\.file, task\.folder, task\.sourcePath, \{ waitForGpu: false \}\)/);
+assert.match(runtimeBoot, /if \(rendered === false\)[\s\S]{0,180}deferredCount/);
+assert.match(uiPickers, /nonBlocking: true,[\s\S]{0,160}onCompilePending:[\s\S]*while \(compilePending/);
 assert.match(startupFlow, /Never synchronously compile WebGL on the headless loading path/);
 assert.match(fs.readFileSync("public/runtime/startup_sequence.js", "utf8"), /const awaitStartupPaint = \(\) => new Promise/);
 assert.match(fs.readFileSync("public/runtime/startup_sequence.js", "utf8"), /await awaitStartupPaint\(\)/);
@@ -113,7 +126,7 @@ await Promise.resolve();
 assert.equal(transitionCalls.shaders, 2);
 
 const boundedBankSets = buildBoundedGpuWarmupBankSets(Array.from({ length: 12 }, (_, index) => index), 32);
-assert.equal(boundedBankSets.length, 32, "live startup shader warmup must stay within its configured cap");
+assert.equal(boundedBankSets.length, 32, "explicitly capped warmup must stay within its configured limit");
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] === banks[1]), "steady shader banks must be warmed");
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] !== banks[1]), "adjacent transition banks must be warmed");
 
@@ -122,6 +135,11 @@ assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "0,2"), "the se
 assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "1,2"), "random layer 1 targets must be warmed as steady scenes");
 assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "0,3"), "random layer 2 targets must be warmed as steady scenes");
 const allBankIds = Array.from({ length: 12 }, (_, index) => index);
+const fullSteadyBankSets = buildGpuSteadyWarmupBankSets(allBankIds, allBankIds);
+assert.equal(fullSteadyBankSets.length, 144, "all stable L1/L2 bank pairs must be prewarmed");
+assert.equal(new Set(fullSteadyBankSets.map((banks) => banks.join(","))).size, 144, "steady bank pairs must be unique");
+assert.ok(fullSteadyBankSets.some((banks) => banks.join(",") === "3,7"), "cross-layer random targets must be included");
+
 const fullRandomJumpBankSets = buildGpuRandomJumpWarmupBankSets(allBankIds, allBankIds, 3, 7, 32);
 const fullRandomJumpKeys = new Set(fullRandomJumpBankSets.map((banks) => banks.join(",")));
 const bankSetKey = (banks) => Array.from(new Set(banks)).sort((a, b) => a - b).join(",");
@@ -139,6 +157,22 @@ const gpuBanksByName = {
 };
 const warmedSceneBanks = [];
 const warmedSceneHasTransition = [];
+const rememberedWarmupScenes = [];
+const startupOutputScenes = [];
+let startupOutputPrepareCount = 0;
+let startupOutputReadyPollCount = 0;
+const startupOutputRenderer = {
+  supportsAsyncShaderCompile: true,
+  warmupShaderScene(scene) {
+    startupOutputPrepareCount += 1;
+    startupOutputScenes.push(scene.layers.map((layer) => gpuBanksByName[layer.gpu.functionName]).join(","));
+    return false;
+  },
+  isShaderSceneReady() {
+    startupOutputReadyPollCount += 1;
+    return true;
+  }
+};
 const state = {
   cross: 0.5,
   master: 1,
@@ -152,6 +186,7 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
   shellViewOnly: true,
   forceCpuRender: false,
   previewRenderer: { kind: "2d" },
+  startupRenderer: startupOutputRenderer,
   previewRenderers: [{
     warmupShaderScene(scene) {
       const bankIds = scene.layers
@@ -181,7 +216,7 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
     layerTime: () => 0,
     getLayerVisibility: () => 1
   },
-  rememberShaderWarmupScene() {},
+  rememberShaderWarmupScene(scene) { rememberedWarmupScenes.push(scene); },
   syncControls() {},
   setGpuReady() {},
   settingsRef: () => ({ gpuEnabled: true }),
@@ -191,11 +226,39 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
   }),
   chunkDefaults: { defaultChunkSize: 64, defaultYieldMs: 0 }
 });
-await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, { maxPairCount: 32, chunkSize: 64, yieldMs: 0 });
+await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, { warmupMode: "all-steady-pairs", chunkSize: 64, yieldMs: 0 });
 assert.ok(warmedSceneBanks.includes("0,2"), "shell startup must warm GPU contexts even when its primary renderer is 2D");
-assert.ok(warmedSceneBanks.includes("1,2"), "shell startup must prepare layer 1 random targets as steady scenes");
-assert.ok(warmedSceneBanks.includes("0,3"), "shell startup must prepare layer 2 random targets as steady scenes");
+assert.ok(warmedSceneBanks.includes("0,3"), "shell startup must prepare every L2 bank with the current L1 bank");
+assert.ok(warmedSceneBanks.includes("1,2"), "shell startup must prepare every L1 bank with the current L2 bank");
+assert.ok(warmedSceneBanks.includes("1,3"), "shell startup must prepare pairs after both layers change");
+assert.equal(new Set(warmedSceneBanks).size, 4, "startup must warm the full stable bank cross-product");
 assert.ok(warmedSceneHasTransition.every((hasTransition) => !hasTransition), "random-jump target warmups must use stable shader programs");
+assert.equal(rememberedWarmupScenes.length, 0, "bulk startup warmup must not overwrite the recent-scene cache");
+const previewWarmupCountBeforeStartupScene = warmedSceneBanks.length;
+await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, {
+  warmupMode: "active-output-scene",
+  nonBlockingOnly: true,
+  chunkSize: 1,
+  yieldMs: 0
+});
+assert.deepEqual(startupOutputScenes, ["0,2"], "startup must request only the active scene on the output context");
+assert.equal(startupOutputPrepareCount, 1, "startup should issue a single asynchronous output compile");
+assert.equal(startupOutputReadyPollCount, 0, "startup must not wait for a pending GPU compile before READY");
+assert.equal(warmedSceneBanks.length, previewWarmupCountBeforeStartupScene, "startup output warming must not compile preview contexts");
+startupOutputRenderer.supportsAsyncShaderCompile = false;
+const warn = console.warn;
+console.warn = () => {};
+try {
+  await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, {
+    warmupMode: "active-output-scene",
+    nonBlockingOnly: true,
+    chunkSize: 1,
+    yieldMs: 0
+  });
+} finally {
+  console.warn = warn;
+}
+assert.equal(startupOutputPrepareCount, 1, "startup must skip synchronous compilation when parallel compile is unavailable");
 
 let gpuWarmupOptions = null;
 const shaderPreloadManager = createShaderPreloadManager({
@@ -209,5 +272,7 @@ const shaderPreloadManager = createShaderPreloadManager({
   getGpuShaderStats: () => ({})
 });
 await shaderPreloadManager.startupPreloadAll({ compile: true });
-assert.equal(gpuWarmupOptions.maxPairCount, 32, "startup must pass the bounded shader-bank cap to the GPU prewarmer");
-console.log("Startup preload contract passed (modules load and GPU bank warmup stays bounded).");
+assert.equal(gpuWarmupOptions.warmupMode, "active-output-scene", "startup must prepare the active output scene only");
+assert.equal(gpuWarmupOptions.nonBlockingOnly, true, "startup must never fall back to synchronous shader compilation");
+assert.equal(gpuWarmupOptions.maxPairCount, undefined, "active-scene warmup must not retain an obsolete scene cap");
+console.log("Startup preload contract passed (active output shader starts without blocking for the full matrix).");

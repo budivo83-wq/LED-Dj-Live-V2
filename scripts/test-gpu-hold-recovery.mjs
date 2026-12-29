@@ -39,4 +39,15 @@ for (const fade of [false, true]) {
     assert.equal(render().frame, fade ? cpu : gpu);
   }
 }
+let fastGpuCalls = 0, fastCpuCalls = 0;
+const fastTransition = make({now: () => 10}, () => {
+  fastGpuCalls++;
+  return {frame: new Uint8Array([10, 20, 30]), renderer: 'gpu-transition-readback'};
+}, () => {
+  fastCpuCalls++;
+  return {frame: new Uint8Array([40, 50, 60]), renderer: 'cpu'};
+}, () => true);
+assert.equal(fastTransition().renderer, 'gpu-transition-readback');
+assert.equal(fastGpuCalls, 1, 'ready GPU transitions should be used directly');
+assert.equal(fastCpuCalls, 0, 'ready GPU transitions should not invoke the CPU compositor');
 console.log('GPU hold recovery: PASS (missing/held GPU, fades, CPU recovery, GPU return)');

@@ -16,6 +16,8 @@ const publicRoot = new URL('../public/', import.meta.url);
 const audioSource = readFileSync(new URL('audio_analysis.js', publicRoot), 'utf8');
 const tracePoint = '  const currentBpm = beatPeriodMs ? 60000 / beatPeriodMs : 0;';
 assert.ok(audioSource.includes(tracePoint));
+const paintEndPoint = '  renderAudioMeters(now, rmsDb, peak, bpm, onset, kick, snare, clap, tom, hihat, vocal, drop);';
+assert.ok(audioSource.includes(paintEndPoint));
 const tracedAudioSource = audioSource.replace(tracePoint, `
   const trace = window.__audioTempoTrace || (window.__audioTempoTrace = []);
   trace.push({now, bestLag, bestScore, candidateBpm, stableBpm, interpolation,
@@ -23,7 +25,13 @@ const tracedAudioSource = audioSource.replace(tracePoint, `
     onsetMax: Math.max(...tempoEnvelopeHistory),
     sampleSpan: (tempoEnvelopeTimeHistory.at(-1)-tempoEnvelopeTimeHistory[0]) / (tempoEnvelopeTimeHistory.length-1)});
   if(trace.length > 200) trace.shift();
-`+tracePoint);
+`+tracePoint).replace(paintEndPoint, `
+  renderAudioMeters(now, rmsDb, peak, bpm, onset, kick, snare, clap, tom, hihat, vocal, drop);
+  const analysisCostMs = performance.now() - analysisStartedAt;
+  const analysisCosts = window.__audioAnalysisCosts || (window.__audioAnalysisCosts = []);
+  analysisCosts.push(analysisCostMs);
+  if(analysisCosts.length > 2000) analysisCosts.shift();
+`);
 const harness = `<script>
 let fixtureContext, fixtureSource, fixtureStream, waveformDraws = 0;
 const errors = [];
@@ -54,6 +62,7 @@ function check(ok, message) { if(!ok) throw Error(message); }
 async function phase(name, duration) {
   await fetch('/progress?phase='+name);
   const started = performance.now(), drawsBefore = waveformDraws, audioStarted = fixtureContext?.currentTime;
+  const costStart = (window.__audioAnalysisCosts || []).length;
   const timestamps = [], bpms = [], ages = [], storageAges = [];
   while(performance.now() - started < duration) {
     await sleep(100);
@@ -67,9 +76,13 @@ async function phase(name, duration) {
     if(bpm) storageAges.push(Date.now()-bpm.at);
   }
   const sorted = bpms.sort((a,b)=>a-b);
+  const analysisCosts = (window.__audioAnalysisCosts || []).slice(costStart).sort((a,b)=>a-b);
+  const costPercentile = value => analysisCosts[Math.min(analysisCosts.length - 1, Math.floor(analysisCosts.length * value))] || 0;
   return {name, observations:timestamps.length, draws:waveformDraws-drawsBefore,
     maxStateAgeMs:Math.round(Math.max(0,...ages)), maxBpmAgeMs:Math.max(0,...storageAges),
     bpmMedian:sorted[Math.floor(sorted.length/2)] || 0, bpmSamples:bpms.length,
+    analysisCostMs:{count:analysisCosts.length,p50:Number(costPercentile(.5).toFixed(3)),
+      p95:Number(costPercentile(.95).toFixed(3)),max:Number((analysisCosts.at(-1)||0).toFixed(3))},
     audioClockRatio:audioStarted == null ? null : (fixtureContext.currentTime-audioStarted)*1000/(performance.now()-started),
     tempoTrace:(window.__audioTempoTrace || []).filter(item=>item.now>=started).map(item=>Object.fromEntries(Object.entries(item).map(([key,value])=>[key,Math.round(value*1000)/1000])))};
 }
@@ -82,6 +95,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('startBtn').click();
     phases.push(await phase('visible-warmup', 14000));
     check(phases[0].draws > 150, 'visible waveform did not render');
+    check(phases[0].analysisCostMs.count > 150, 'analysis cost trace did not sample the active hot path');
+    check(phases[0].analysisCostMs.p95 < 33.34, 'analysis p95 exceeded the 30 FPS frame budget');
     document.querySelector('[data-close-audio]').click();
     check(document.body.classList.contains('audio-ui-hidden'), 'Hide action failed');
     phases.push(await phase('hidden', 7000));
@@ -132,7 +147,7 @@ const server = createServer(async (req,res) => {
   if(url.pathname==='/progress') { console.log('[audio-browser] '+url.searchParams.get('phase')); res.end(); return; }
   if(url.pathname==='/audio-analysis.html') { res.setHeader('Content-Type','text/html'); res.end(html); return; }
   if(url.pathname==='/audio_analysis.js') { res.setHeader('Content-Type','text/javascript'); res.end(tracedAudioSource); return; }
-  if(!['/audio_analysis.js','/runtime/audio_analysis_scheduler.js','/audio_analysis.css'].includes(url.pathname)) { res.writeHead(404); res.end(); return; }
+  if(!['/audio_analysis.js','/runtime/audio_analysis_scheduler.js','/runtime/audio_bridge_peaks.js','/audio_analysis.css'].includes(url.pathname)) { res.writeHead(404); res.end(); return; }
   try { res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript'); res.end(readFileSync(new URL('.'+url.pathname,publicRoot))); }
   catch { res.writeHead(404); res.end(); }
 });

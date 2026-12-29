@@ -140,7 +140,10 @@ export function renderShaderLayerCanvas(targetCanvas, gpu, options) {
     layerPreviewRenderers.set(ownerDocument, renderer);
   }
 
-  if (!renderer.draw(gpu, targetCanvas.width, targetCanvas.height, options)) return false;
+  const drawOptions = options?.nonBlocking === false
+    ? options
+    : { ...options, nonBlocking: true };
+  if (!renderer.draw(gpu, targetCanvas.width, targetCanvas.height, drawOptions)) return false;
   context.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
   context.drawImage(renderer.canvas, 0, 0, targetCanvas.width, targetCanvas.height);
   return true;
@@ -153,24 +156,26 @@ export function renderShaderLayerCanvas(targetCanvas, gpu, options) {
 export function createShaderSceneRenderer(canvas, {
   asynchronousCompile = false,
   compileOnDraw = true,
+  webgl2 = false,
+  asyncReadbackWorker = false,
   onContextLost = null,
   onContextRestored = null
 } = {}) {
-  const gl = canvas.getContext("webgl", {
+  const contextAttributes = {
     alpha: false,
     antialias: false,
     depth: false,
     preserveDrawingBuffer: false,
     stencil: false
-  }) || canvas.getContext("experimental-webgl", {
-    alpha: false,
-    antialias: false,
-    depth: false,
-    preserveDrawingBuffer: false,
-    stencil: false
-  });
+  };
+  const gl = (webgl2 ? canvas.getContext("webgl2", contextAttributes) : null)
+    || canvas.getContext("webgl", contextAttributes)
+    || canvas.getContext("experimental-webgl", contextAttributes);
 
   if (!gl) return null;
+  const supportsAsyncReadback = typeof gl.PIXEL_PACK_BUFFER === "number"
+    && typeof gl.fenceSync === "function"
+    && typeof gl.getBufferSubData === "function";
 
   canvas.addEventListener?.("webglcontextlost", (event) => {
     event.preventDefault();
@@ -180,11 +185,12 @@ export function createShaderSceneRenderer(canvas, {
     onContextRestored?.(event);
   });
 
-  if (asynchronousCompile) {
-    parallelSceneCompilers.set(gl, createParallelShaderCompiler(gl,
+  const parallelCompiler = asynchronousCompile
+    ? createParallelShaderCompiler(gl,
       () => { shaderStats.compileCount += 2; shaderStats.lastCompileAt = performance.now(); },
-      () => { shaderStats.compileFailures += 1; }));
-  }
+      () => { shaderStats.compileFailures += 1; })
+    : null;
+  if (parallelCompiler) parallelSceneCompilers.set(gl, parallelCompiler);
 
   const positionBuffer = gl.createBuffer();
   const uvBuffer = gl.createBuffer();
@@ -216,7 +222,11 @@ export function createShaderSceneRenderer(canvas, {
       if (gl.isContextLost?.()) return;
       shaderForScene(gl, programs, target, true);
     };
-    if (typeof requestIdleCallback === "function") {
+    if (parallelCompiler) {
+      // Start non-blocking compilation promptly; waiting for an idle slot can
+      // consume much of a short transition before its target shader is ready.
+      setTimeout(prepare, 0);
+    } else if (typeof requestIdleCallback === "function") {
       requestIdleCallback(prepare, { timeout: 120 });
     } else {
       setTimeout(prepare, 16);
@@ -281,9 +291,131 @@ export function createShaderSceneRenderer(canvas, {
   let drawRevision = 0;
   let readbackRevision = -1;
   let readbackFrame = null;
+  let readbackWorker = null;
+  let readbackWorkerFailed = false;
+  let readbackWorkerBusy = false;
+  let readbackPbo = null;
+  let readbackFence = null;
+  let readbackRgbaForWorker = null;
+  let asyncReadbackFrame = null;
+  let asyncReadbackFrameAt = 0;
+  let asyncReadbackGeneration = 0;
+  let asyncReadbackSequence = 0;
+  if (asyncReadbackWorker && supportsAsyncReadback && typeof Worker === "function") {
+    try {
+      readbackWorker = new Worker(new URL("./runtime/gpu_readback_worker.js", import.meta.url), { type: "module" });
+      readbackWorker.onmessage = (event) => {
+        const data = event?.data || {};
+        readbackWorkerBusy = false;
+        if (data.type !== "frame" || !(data.rgbBuffer instanceof ArrayBuffer)
+          || !(data.rgbaBuffer instanceof ArrayBuffer)) {
+          console.warn("GPU async readback worker returned an invalid frame", data.message || data.type || "unknown");
+          readbackWorkerFailed = true;
+          return;
+        }
+        if (data.generation === asyncReadbackGeneration) {
+          asyncReadbackFrame = new Uint8Array(data.rgbBuffer);
+          asyncReadbackFrameAt = performance.now();
+          readbackRgbaForWorker = new Uint8Array(data.rgbaBuffer);
+        }
+      };
+      readbackWorker.onerror = (event) => {
+        console.warn("GPU async readback worker crashed", event?.message || "unknown worker error");
+        readbackWorkerFailed = true;
+        readbackWorkerBusy = false;
+        readbackWorker.terminate();
+        readbackWorker = null;
+      };
+      readbackWorker.onmessageerror = () => {
+        console.warn("GPU async readback worker message could not be decoded");
+        readbackWorkerFailed = true;
+        readbackWorkerBusy = false;
+        readbackWorker.terminate();
+        readbackWorker = null;
+      };
+    } catch (error) {
+      console.warn("GPU async readback worker unavailable", error);
+      readbackWorkerFailed = true;
+    }
+  }
+  const canReadBackAsync = () => supportsAsyncReadback
+    && Boolean(readbackWorker)
+    && !readbackWorkerFailed;
+
+  function readFrameAsync() {
+    if (!canReadBackAsync() || !lastWidth || !lastHeight) {
+      return { supported: false, frame: null, ageMs: Infinity };
+    }
+    const rgbaSize = lastWidth * lastHeight * 4;
+    if (readbackFence) {
+      const status = gl.clientWaitSync(readbackFence, 0, 0);
+      if (status === gl.WAIT_FAILED) {
+        readbackWorkerFailed = true;
+        gl.deleteSync(readbackFence);
+        readbackFence = null;
+        return { supported: false, frame: null, ageMs: Infinity };
+      }
+      if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+        if (!readbackRgbaForWorker || readbackRgbaForWorker.byteLength !== rgbaSize) {
+          readbackRgbaForWorker = new Uint8Array(rgbaSize);
+        }
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, readbackPbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, readbackRgbaForWorker);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteSync(readbackFence);
+        readbackFence = null;
+        const generation = asyncReadbackGeneration;
+        const sequence = ++asyncReadbackSequence;
+        const rgbaBuffer = readbackRgbaForWorker.buffer;
+        readbackRgbaForWorker = null;
+        readbackWorkerBusy = true;
+        try {
+          readbackWorker.postMessage({
+            type: "convert",
+            width: lastWidth,
+            height: lastHeight,
+            generation,
+            sequence,
+            rgbaBuffer
+          }, [rgbaBuffer]);
+        } catch (error) {
+          readbackWorkerBusy = false;
+          readbackWorkerFailed = true;
+          console.warn("GPU async readback worker rejected a frame", error);
+          return { supported: false, frame: null, ageMs: Infinity };
+        }
+      }
+    }
+    if (!readbackFence && !readbackWorkerBusy) {
+      if (!readbackPbo) readbackPbo = gl.createBuffer();
+      if (!readbackPbo) {
+        readbackWorkerFailed = true;
+        return { supported: false, frame: null, ageMs: Infinity };
+      }
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, readbackPbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, rgbaSize, gl.STREAM_READ);
+      gl.readPixels(0, 0, lastWidth, lastHeight, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      readbackFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      if (!readbackFence) {
+        readbackWorkerFailed = true;
+        return { supported: false, frame: null, ageMs: Infinity };
+      }
+      gl.flush();
+    }
+    return {
+      supported: true,
+      frame: asyncReadbackFrame,
+      ageMs: asyncReadbackFrame ? Math.max(0, performance.now() - asyncReadbackFrameAt) : Infinity
+    };
+  }
 
   return {
     kind: "webgl",
+    supportsAsyncShaderCompile: Boolean(parallelCompiler),
+    get supportsAsyncReadback() {
+      return canReadBackAsync();
+    },
     resize(width, height) {
       const detached = canvas.ownerDocument?.defaultView?.__ledPreviewWindowSizes?.[canvas.id];
       const shortest = Math.max(1, Math.min(width, height));
@@ -297,6 +429,14 @@ export function createShaderSceneRenderer(canvas, {
       lastSceneScaleY = sceneScaleY;
       readbackRevision = -1;
       readbackFrame = null;
+      asyncReadbackGeneration += 1;
+      asyncReadbackFrame = null;
+      asyncReadbackFrameAt = 0;
+      if (readbackFence) {
+        gl.deleteSync(readbackFence);
+        readbackFence = null;
+      }
+      readbackRgbaForWorker = null;
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
       const sceneUvs = new Float32Array(uvs.length);
@@ -422,6 +562,7 @@ export function createShaderSceneRenderer(canvas, {
       readbackRevision = drawRevision;
       return frame;
     },
+    readFrameAsync,
     canDrawShaderScene(scene) {
       if (!scene?.enabled) return false;
       const sceneKey = sceneShaderKey(scene);
@@ -833,7 +974,14 @@ function createLayerShaderRenderer(documentRef = document) {
       gl.viewport(0, 0, width, height);
 
       const shader = layerShaderForGpu(gl, programs, gpu, options?.nonBlocking === true);
-      if (!shader) return false;
+      if (!shader) {
+        const key = layerGpuKeyCache.get(gpu);
+        const parallel = parallelSceneCompilers.get(gl);
+        options?.onCompilePending?.(Boolean(
+          (key && parallel?.has(`layer:${key}`)) || parallel?.isBusy?.()
+        ));
+        return false;
+      }
 
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1757,7 +1905,7 @@ function createProgram(gl, vertexSource, fragmentSource) {
 function compileShader(gl, type, source) {
   const startedAt = performance.now();
   const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
+  gl.shaderSource(shader, adaptShaderSourceForContext(gl, type, source));
   gl.compileShader(shader);
   const elapsed = Math.max(0, performance.now() - startedAt);
   shaderStats.compileCount += 1;
@@ -1772,6 +1920,29 @@ function compileShader(gl, type, source) {
   }
 
   return shader;
+}
+
+function adaptShaderSourceForContext(gl, type, source) {
+  const isWebGl2 = typeof gl.PIXEL_PACK_BUFFER === "number"
+    && typeof gl.fenceSync === "function";
+  if (!isWebGl2) return source;
+  const isVertex = type === gl.VERTEX_SHADER;
+  let adapted = String(source || "")
+    .replace(/\battribute\b/g, "in")
+    .replace(/\bvarying\b/g, isVertex ? "out" : "in")
+    .replace(/\btexture2D\s*\(/g, "texture(")
+    .replace(/\btextureCube\s*\(/g, "texture(");
+  if (!isVertex) adapted = adapted.replace(/\bgl_FragColor\b/g, "webglFragColor");
+  if (!/^\s*#version\s+300\s+es\b/.test(adapted)) adapted = `#version 300 es\n${adapted}`;
+  if (!isVertex && !/\bout\s+vec4\s+webglFragColor\s*;/.test(adapted)) {
+    const precision = /precision\s+(?:lowp|mediump|highp)\s+float\s*;/;
+    if (precision.test(adapted)) {
+      adapted = adapted.replace(precision, (declaration) => `${declaration}\nout vec4 webglFragColor;`);
+    } else {
+      adapted = adapted.replace(/^#version\s+300\s+es\s*/, "#version 300 es\nprecision highp float;\nout vec4 webglFragColor;\n");
+    }
+  }
+  return adapted;
 }
 
 function hashString(str) {

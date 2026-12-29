@@ -21,8 +21,8 @@ const GROUPS = {
   ],
   frame: ['test:frame-contract', 'test:frame-authority-contract', 'test:output-pipeline-scheduler'],
   audio: ['test:audio-suite', 'test:audio-performance-contract', 'test:audio-transport-contract', 'test:audio-frame-cache'],
-  startup: ['test:startup-prewarm-contract', 'test:preview-topmost', 'test:quit-contract'],
-  performance: ['test:render-backend-policy', 'test:gpu-hotpath-contract', 'test:gpu-scene-audio', 'test:cpu-hot-cache-contract', 'test:animation-library-health', 'audit:gpu-readback', 'audit:gpu-shader-complexity', 'test:gpu-readback-stabilization-contract', 'test:gpu-readback-stabilizer', 'test:gpu-prewarm-readback-bridge', 'test:animation-webgl-edge-smoke', 'test:animation-webgl-transition-batch'],
+  startup: ['test:startup-prewarm-contract', 'test:selector-shader-loading', 'test:preview-topmost', 'test:quit-contract'],
+  performance: ['test:render-backend-policy', 'test:gpu-hotpath-contract', 'test:gpu-scene-audio', 'test:cpu-hot-cache-contract', 'test:animation-library-health', 'audit:gpu-readback', 'audit:gpu-shader-complexity', 'test:gpu-readback-stabilization-contract', 'test:gpu-readback-worker', 'test:gpu-readback-stabilizer', 'test:gpu-prewarm-readback-bridge', 'test:gpu-async-readback-edge', 'test:animation-webgl-edge-smoke', 'test:animation-webgl-transition-batch'],
   output: [
     'test:centered-strip',
     'test:preview-fps-contract',

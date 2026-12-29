@@ -45,11 +45,9 @@ function applyLocalPreviewRuntimeProfile(profile){
 const RUNTIME_PROFILE = applyLocalPreviewRuntimeProfile(window.RUNTIME_PROFILE || {});
 window.RUNTIME_PROFILE = RUNTIME_PROFILE;
 const RUNTIME_ONLY = RUNTIME_PROFILE.runtimeOnly === true;
-// Keep the physical/output route on the deterministic CPU compositor while
-// WebGL preview remains enabled on its isolated canvas. This is the final
-// driver-safety barrier: a bad transition shader cannot blank the live output
-// or stall the browser process.
-const GPU_OUTPUT_CPU_SAFE_MODE = true;
+// Physical GPU output is permitted only with non-blocking shader compilation
+// and WebGL2/PBO async readback. Otherwise the CPU compositor owns output.
+const GPU_OUTPUT_CPU_SAFE_MODE = false;
 
 // STEP37CF: main UI deferred tasks use the shared runtime loop registry when available.
 function runtimeLoopRegistry37CF() {
@@ -280,12 +278,13 @@ const S = LED_PREVIEW_CELL_SIZE;
 const previewRenderer = createLedRenderer(canvas, S, { force2d: SHELL_VIEW_ONLY, flipY: SHELL_VIEW_ONLY });
 const stagePreviewRenderer = createStagePreviewRenderer({ canvas: stagePreviewCanvas });
 const stagePixelPreviewRenderer = createLedRenderer(stagePixelPreviewCanvas, S, { force2d: true });
-// Keep the output WebGL context alive from boot so its scene-program cache is
-// warmed together with the visible preview contexts instead of being created
-// on the first random transition.
+// Keep the output WebGL context alive from boot so the active scene can be
+// prepared there. Other contexts and scene pairs compile lazily.
 let gpuOutputRenderer = createShaderSceneRenderer(document.createElement("canvas"), {
   compileOnDraw: false,
   asynchronousCompile: true,
+  webgl2: true,
+  asyncReadbackWorker: true,
   onContextLost: () => handleGpuContextLost("output-context-lost"),
   onContextRestored: () => handleGpuContextRestored("output-context-restored")
 });
@@ -608,6 +607,7 @@ function reportGpuWatchdogSuccess() {
   gpuWatchdogFailures = 0;
   gpuWatchdogLastReason = "none";
   gpuWatchdogDisabledUntil = 0;
+  gpuReady = true;
   try {
     window.leddjGpuDiagnostics = {
       ...(window.leddjGpuDiagnostics || {}),
@@ -894,7 +894,8 @@ layerModuleSwitcher = createLayerModuleSwitcher({
   setLastOutputFrameAt: (value) => { lastOutputFrameAt = value; },
   setGpuReady: (value) => { gpuReady = value; },
   getGpuReady: () => gpuReady,
-  isGpuRenderActive: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE,
+  isGpuRenderActive: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE
+    && gpuOutputRenderer?.supportsAsyncShaderCompile === true,
   getShaderPreloadManager: () => shaderPreloadManager,
   schedulerDebugState,
   preloadNeighborShaders,
@@ -1009,6 +1010,7 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
   forceCpuRender: FORCE_CPU_RENDER,
   previewRenderer,
   previewRenderers: [shaderPreviewRenderer, stageShaderPreviewRenderer, gpuOutputRenderer],
+  startupRenderer: gpuOutputRenderer,
   loadModule,
   gpuSceneBankId,
   createGpuWarmupSceneDeps: {
@@ -1328,7 +1330,8 @@ async function init() {
     // GPU mode is authoritative once selected. gpuReady is only a warmup
     // diagnostic and can briefly be false while a scene/program is queued;
     // using it here reintroduced a one-frame CPU flash on cold transitions.
-    isGpuOnlyRender: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE,
+    isGpuOnlyRender: () => canUseGpuRender() && !GPU_OUTPUT_CPU_SAFE_MODE
+      && gpuOutputRenderer?.supportsAsyncShaderCompile === true,
     runtimeProfile: RUNTIME_PROFILE,
     onMetrics: captureRenderPipelineMetric,
     onGpuDrawFailed: (kind) => {
@@ -2124,15 +2127,15 @@ function createGpuScene(options = {}) {
 
 function renderGpuFrame() {
   if (performance.now() < gpuWatchdogDisabledUntil) return null;
-  // `state.enabled` only means the engine is running. It is not proof that a
-  // physical Art-Net/serial route is consuming frames. Keep readback disabled
-  // for preview-only operation because readPixels is a synchronous GPU/CPU
-  // barrier.
+  // `state.enabled` only means the engine is running. A physical output may
+  // use the GPU only when its async PBO readback worker is available.
   const outputActive = Boolean(isAnyLiveOutputRouteEnabled());
   const previewMode = String(document.body?.dataset?.previewMode || "").toLowerCase();
   const backend = decideRenderBackend({
     forceCpuRender: FORCE_CPU_RENDER,
-    gpuAllowed: !GPU_OUTPUT_CPU_SAFE_MODE && canUseGpuRender(),
+    gpuAllowed: !GPU_OUTPUT_CPU_SAFE_MODE && canUseGpuRender()
+      && gpuOutputRenderer?.supportsAsyncShaderCompile === true
+      && (!outputActive || gpuOutputRenderer?.supportsAsyncReadback === true),
     gpuSceneAvailable: Boolean(gpuOutputRenderer || shaderPreviewRenderer),
     outputActive,
     previewMode,
@@ -2148,6 +2151,8 @@ function renderGpuFrame() {
     gpuOutputRenderer = createShaderSceneRenderer(canvas, {
       compileOnDraw: false,
       asynchronousCompile: true,
+      webgl2: true,
+      asyncReadbackWorker: true,
       onContextLost: () => handleGpuContextLost("output-context-lost"),
       onContextRestored: () => handleGpuContextRestored("output-context-restored")
     });
@@ -2191,24 +2196,40 @@ function renderGpuFrame() {
     if (isReadyWithoutScheduling(immediateScene)) {
       drawScene = immediateScene;
     } else {
+      // This only starts KHR_parallel_shader_compile work. On unsupported
+      // drivers the backend is already routed to the CPU compositor.
+      gpuOutputRenderer.canDrawShaderScene?.(immediateScene);
       if (!gpuPendingFadeOriginFrame && gpuLastOutputFrame) {
         gpuPendingFadeOriginFrame = gpuFrameBufferPool.copy(gpuLastOutputFrame, [gpuFadeOriginFrame]);
       }
-      // Never compile a cold shader from the render tick. WebGL compilation
-      // can block Chromium/ANGLE for many seconds on the large scene banks,
-      // which freezes transitions and the Audio Analysis bridge together.
-      // Do not enqueue work from the render tick. Startup prewarm is the only
-      // compiler owner; the previous valid frame remains visible until the
-      // next cache-ready scene is selected.
+      // Never compile synchronously from the render tick. The parallel
+      // compiler owns this miss; retain the last frame until the stable target
+      // shader is ready.
       return renderGpuLastSceneFrame(gpuRenderStartedAt);
     }
+  }
+  if (!isReadyWithoutScheduling(drawScene)
+    && gpuOutputRenderer.canDrawShaderScene?.(drawScene) !== true) {
+    return renderGpuLastSceneFrame(gpuRenderStartedAt);
   }
   const drawn = gpuOutputRenderer.drawShaderScene(drawScene);
   if (drawn === false) {
     reportGpuWatchdogFailure("draw-failed");
     return transitionScene ? null : renderGpuLastSceneFrame(gpuRenderStartedAt);
   }
-  const frame = gpuOutputRenderer.readFrame();
+  const asyncReadback = gpuOutputRenderer.readFrameAsync?.();
+  if (outputActive && asyncReadback?.supported !== true) {
+    reportGpuWatchdogFailure("async-readback-unavailable");
+    return renderGpuLastSceneFrame(gpuRenderStartedAt);
+  }
+  const frame = asyncReadback?.supported ? asyncReadback.frame : gpuOutputRenderer.readFrame();
+  if (asyncReadback?.supported && !frame) {
+    return renderGpuLastSceneFrame(gpuRenderStartedAt);
+  }
+  if (asyncReadback?.supported && asyncReadback.ageMs > 500) {
+    reportGpuWatchdogFailure("async-readback-stale");
+    return renderGpuLastSceneFrame(gpuRenderStartedAt);
+  }
   if (!(frame instanceof Uint8Array) || frame.byteLength !== W * H * 3) {
     reportGpuWatchdogFailure("readback-failed");
     return transitionScene ? null : renderGpuLastSceneFrame(gpuRenderStartedAt);
@@ -2303,6 +2324,7 @@ function renderGpuLastSceneFrame(startedAt = performance.now(), renderer = "gpu-
   if (gpuLastOutputFrame instanceof Uint8Array && gpuLastOutputFrame.byteLength === W * H * 3) {
     return { frame: gpuLastOutputFrame, renderMs: Math.max(0, performance.now() - startedAt), renderer: "gpu-buffer-hold" };
   }
+  if (gpuOutputRenderer?.supportsAsyncReadback === true) return null;
   if (!gpuOutputRenderer?.drawShaderScene || !gpuOutputRenderer?.readFrame || !gpuLastScene) {
     return null;
   }
@@ -2353,6 +2375,7 @@ function createGpuSceneCandidate(options = {}) {
 }
 
 function canUseGpuRender() {
+  if (gpuOutputRenderer?.supportsAsyncShaderCompile !== true) return false;
   return canUseGpuRenderRuntime({
     forceCpuRender: FORCE_CPU_RENDER,
     gpuModeValue,

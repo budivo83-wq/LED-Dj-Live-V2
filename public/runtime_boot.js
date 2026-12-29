@@ -39,6 +39,7 @@ export async function preloadThumbnailCacheRuntime(deps) {
   const thumbClock = createFixedClock(thumbFps);
   let cachedCount = 0;
   let renderedCount = 0;
+  let deferredCount = 0;
   const setStartupTiming = (patch) => {
     if (!startupTimingState) return;
     Object.assign(startupTimingState, patch);
@@ -49,10 +50,8 @@ export async function preloadThumbnailCacheRuntime(deps) {
     ...lists.l1Palettes.map((file) => ({ kind: "palette", layer: "l1", folder: "l1_palettes", file, sourcePath: resolveModulePath("l1_palettes", file, lists.l1Palettes) })),
     ...lists.l2Palettes.map((file) => ({ kind: "palette", layer: "l2", folder: "l2_palettes", file, sourcePath: resolveModulePath("l2_palettes", file, lists.l2Palettes) }))
   ];
-  // L2 is an alias of the canonical L1 module tree. Render each animation and
-  // palette thumbnail once, then publish the same ImageData under both layer
-  // cache keys. Rendering both aliases doubled synchronous WebGL/Canvas work
-  // during startup without adding any visual information.
+  // L2 is an alias of the canonical L1 module tree. Render each available
+  // thumbnail once, then publish the same ImageData under both layer keys.
   const tasks = [];
   const taskBySource = new Map();
   rawTasks.forEach((task) => {
@@ -82,27 +81,34 @@ export async function preloadThumbnailCacheRuntime(deps) {
       cachedCount += 1;
       continue;
     }
-    if (task.kind === "anim") await renderAnimationThumb(canvas, task.layer, task.file, task.folder, task.sourcePath);
-    else await renderPaletteThumb(canvas, task.file, task.folder, task.sourcePath);
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (context) {
-      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-      keys.forEach((key) => {
-        thumbCache.set(key, imageData);
-        writeThumbToSession?.(key, imageData);
-      });
-      renderedCount += 1;
+    const rendered = task.kind === "anim"
+      ? await renderAnimationThumb(canvas, task.layer, task.file, task.folder, task.sourcePath, { waitForGpu: false })
+      : await renderPaletteThumb(canvas, task.file, task.folder, task.sourcePath);
+    if (rendered === false) {
+      // Cold GPU thumbnails compile on demand when the gallery is opened.
+      // Do not block READY or persist a placeholder as if it were the preview.
+      deferredCount += 1;
+    } else {
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (context) {
+        const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+        keys.forEach((key) => {
+          thumbCache.set(key, imageData);
+          writeThumbToSession?.(key, imageData);
+        });
+        renderedCount += 1;
+      }
     }
     if (index % 4 === 3) {
       const ratio = (index + 1) / Math.max(1, tasks.length);
       const waitMs = thumbClock.delay();
-      setStartupTiming({ phase: "thumbnails", progress: ratio, item: index + 1, total: tasks.length, waitMs, cachedCount, renderedCount, thumbFps });
+      setStartupTiming({ phase: "thumbnails", progress: ratio, item: index + 1, total: tasks.length, waitMs, cachedCount, renderedCount, deferredCount, thumbFps });
       startupStep(92 + ratio * 7, `Caching thumbnails ${index + 1}/${tasks.length}`);
       thumbClock.advance();
       if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
-  setStartupTiming({ phase: "thumbnails-ready", progress: 1, item: tasks.length, total: tasks.length, waitMs: 0, cachedCount, renderedCount, thumbFps });
+  setStartupTiming({ phase: "thumbnails-ready", progress: 1, item: tasks.length, total: tasks.length, waitMs: 0, cachedCount, renderedCount, deferredCount, thumbFps });
 }
 
 export function finishStartupProfilingRuntime(startupProfiling, startupOverlay) {

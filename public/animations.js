@@ -389,7 +389,9 @@ function findLibraryItem(key) {
 function galleryRuntimeLabel(status) {
   return ({
     lazy: 'LAZY',
+    compiling: 'COMPILING',
     ready: 'READY',
+    'cpu-preview': 'CPU PREVIEW',
     fallback: 'FALLBACK',
     'compile-error': 'COMPILE ERROR',
     missing: 'MISSING'
@@ -410,7 +412,10 @@ function setGalleryRuntimeStatus(item, status) {
 function updateGalleryRuntimeStatusAfterRender(item) {
   if (!item?.mod) return setGalleryRuntimeStatus(item, 'missing');
   if (typeof item.mod.render !== 'function') return setGalleryRuntimeStatus(item, 'compile-error');
-  if (item.mod.gpu && item.mod.__galleryGpuFallback) return setGalleryRuntimeStatus(item, 'fallback');
+  const previewState = galleryPreviewModuleState.get(item.mod);
+  if (previewState?.compilePending) return setGalleryRuntimeStatus(item, 'compiling');
+  if (previewState?.cpuFallback) return setGalleryRuntimeStatus(item, 'cpu-preview');
+  if (item.mod.gpu && previewState?.fallback) return setGalleryRuntimeStatus(item, 'fallback');
   setGalleryRuntimeStatus(item, 'ready');
 }
 
@@ -578,6 +583,7 @@ function colorToRgb(color) {
 
 const previewImageCache = new WeakMap();
 const previewThumbBufferCache = new WeakMap();
+const galleryPreviewModuleState = new WeakMap();
 
 function reusablePreviewImageData(ctx, width, height) {
   const cached = previewImageCache.get(ctx);
@@ -598,9 +604,40 @@ function reusablePreviewThumbBuffer(mod, width, height) {
   return buffer;
 }
 
-function galleryThumbnailNeedsProbe() {
-  // GPU-only gallery: never probe or paint a CPU thumbnail variant.
-  return false;
+function drawCpuShaderThumbnail(canvas, mod, t, params) {
+  if (typeof mod?.render !== 'function') return false;
+  const width = Math.min(56, canvas.width);
+  const height = Math.max(1, Math.round(width * canvas.height / Math.max(1, canvas.width)));
+  const sampleCanvas = reusablePreviewThumbBuffer(mod, width, height);
+  const sampleContext = sampleCanvas.getContext('2d', { alpha: false });
+  const targetContext = canvas.getContext('2d', { alpha: false });
+  if (!sampleContext || !targetContext) return false;
+  const image = reusablePreviewImageData(sampleContext, width, height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let color;
+      try {
+        color = colorToRgb(mod.render(
+          width <= 1 ? 0 : x / (width - 1),
+          height <= 1 ? 0 : y / (height - 1),
+          t,
+          params
+        ));
+      } catch (error) {
+        console.warn(`CPU shader thumbnail failed: ${mod.meta?.name || mod.gpu?.functionName || 'unknown shader'}`, error);
+        return false;
+      }
+      const offset = (y * width + x) * 4;
+      image.data[offset] = color[0];
+      image.data[offset + 1] = color[1];
+      image.data[offset + 2] = color[2];
+      image.data[offset + 3] = 255;
+    }
+  }
+  sampleContext.putImageData(image, 0, 0);
+  targetContext.imageSmoothingEnabled = false;
+  targetContext.drawImage(sampleCanvas, 0, 0, canvas.width, canvas.height);
+  return true;
 }
 
 function galleryTestAudio(time = 0) {
@@ -654,14 +691,20 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
     ? reusablePreviewThumbBuffer(mod, renderWidth, renderHeight)
     : canvas;
   if (options?.allowGpu !== false) {
+    let compilePending = false;
     const gpuRendered = renderShaderLayerCanvas(gpuTarget, mod.gpu, {
+      nonBlocking: true,
+      onCompilePending: (pending) => {
+        compilePending = Boolean(pending);
+        options?.onCompilePending?.(compilePending);
+      },
       time: drawT,
       params: p,
       audio: galleryTestAudio(drawT),
       bypassAudioRouter: true
     });
     if (gpuRendered) {
-      mod.__galleryGpuFallback = false;
+      galleryPreviewModuleState.set(mod, { fallback: false, compilePending: false });
       galleryPreviewMetrics.backend = 'webgl';
       if (thumbnail) galleryPreviewMetrics.gpuThumbnailFrames += 1;
       else galleryPreviewMetrics.gpuFrames += 1;
@@ -672,16 +715,22 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
       }
       return true;
     }
-    mod.__galleryGpuFallback = true;
-    galleryPreviewMetrics.gpuFailures += 1;
-    // A module that declares a GPU shader must not silently switch to its
-    // legacy CPU render function. That made the gallery look correct while
-    // the live preview used a different implementation. Leave a visible
-    // diagnostic placeholder and let the next queued pass retry WebGL.
-    drawGalleryFallbackThumb(canvas, 'GPU unavailable');
+    galleryPreviewModuleState.set(mod, { fallback: !compilePending, compilePending });
+    if (!compilePending) {
+      galleryPreviewMetrics.gpuFailures += 1;
+      if (thumbnail && drawCpuShaderThumbnail(canvas, mod, drawT, p)) {
+        galleryPreviewModuleState.set(mod, { fallback: true, compilePending: false, cpuFallback: true });
+        galleryPreviewMetrics.backend = 'cpu-thumbnail';
+        galleryPreviewMetrics.cpuThumbnailFrames += 1;
+        return true;
+      }
+    }
+    // CPU rendering is permitted only for isolated thumbnails; larger gallery
+    // previews keep the diagnostic so they cannot mask a GPU rendering failure.
+    drawGalleryFallbackThumb(canvas, compilePending ? 'GPU compiling' : 'GPU unavailable');
     return false;
   }
-  // GPU-only contract: a shader module never falls back to CPU pixels.
+  // An explicitly GPU-disabled render never falls back to CPU pixels.
   drawGalleryFallbackThumb(canvas, options?.allowGpu === false ? 'GPU forced' : 'GPU unavailable');
   return false;
 }
@@ -689,6 +738,7 @@ function drawPreview(canvas, mod, t, p = [0.5, 0.5, 0.5, 0.5], options = {}) {
 function setPreviewRunning(next) {
   previewRunning = Boolean(next);
   if (previewRunning) startedAt = performance.now();
+  else if (activeTab === 'gallery' && galleryThumbQueue.length) scheduleGalleryThumbPump(1.25);
   if (runSelectedPreviewBtn) {
     runSelectedPreviewBtn.textContent = previewRunning ? '⏸ Stop selected preview' : '▶ Run selected preview';
     runSelectedPreviewBtn.classList.toggle('is-enabled', previewRunning);
@@ -759,6 +809,7 @@ function scheduleSelectorThumbPump(delay = 120) {
 
 function pumpSelectorThumbQueue() {
   selectorThumbQueueRaf = 0;
+  if (activeTab !== 'selectors') return;
   if (document.hidden || !isGalleryWorkActive37BU()) {
     galleryFrameLoopStats37BU.deferredThumbPumps += 1;
     if (selectorThumbQueue.length) scheduleSelectorThumbPump(isGalleryWorkActive37BU() ? 300 : 900);
@@ -766,17 +817,28 @@ function pumpSelectorThumbQueue() {
   }
   const started = performance.now();
   let painted = 0;
+  let retryDelay = 160;
   while (selectorThumbQueue.length && painted < 1 && performance.now() - started < 3) {
     const task = selectorThumbQueue.shift();
     if (task?.canvas?.isConnected && task.item?.mod) {
-      if (drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(task.item) })) {
+      let compilePending = false;
+      const rendered = drawPreview(task.canvas, task.item.mod, task.t, [0.52, 0.48, 0.58, 0.58], {
+        thumbnail: true,
+        onCompilePending: (pending) => { compilePending = pending; }
+      });
+      if (compilePending) {
+        selectorThumbQueue.unshift(task);
+        retryDelay = 60;
+        break;
+      }
+      if (rendered && !galleryPreviewModuleState.get(task.item.mod)?.fallback) {
         storeGalleryThumbToCacheWithRuntime(task.canvas, task.item);
       }
       updateGalleryRuntimeStatusAfterRender(task.item);
       painted += 1;
     }
   }
-  if (selectorThumbQueue.length) scheduleSelectorThumbPump(160);
+  if (selectorThumbQueue.length) scheduleSelectorThumbPump(retryDelay);
 }
 
 function cancelGalleryThumbQueue() {
@@ -809,6 +871,7 @@ function hydrateGalleryCard(card, t = 1.25) {
 
 function pumpGalleryThumbQueue(t = 1.25) {
   galleryThumbQueueRaf = 0;
+  if (activeTab !== 'gallery' || previewRunning) return;
   if (document.hidden || !isGalleryWorkActive37BU()) {
     galleryFrameLoopStats37BU.deferredThumbPumps += 1;
     if (galleryThumbQueue.length) scheduleGalleryThumbPump(t);
@@ -816,22 +879,35 @@ function pumpGalleryThumbQueue(t = 1.25) {
   }
   const started = performance.now();
   let count = 0;
+  let retryDelay = GALLERY_THUMB_CHUNK_DELAY_MS;
   while (galleryThumbQueue.length && count < GALLERY_THUMB_BATCH && performance.now() - started < GALLERY_THUMB_BUDGET_MS) {
     const { canvas, mod, item } = galleryThumbQueue.shift();
     if (canvas?.isConnected && mod) {
-      if (drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], { thumbnail: true, probe: galleryThumbnailNeedsProbe(item) })) {
+      let compilePending = false;
+      const rendered = drawPreview(canvas, mod, t, [0.52, 0.48, 0.58, 0.58], {
+        thumbnail: true,
+        onCompilePending: (pending) => { compilePending = pending; }
+      });
+      if (compilePending) {
+        galleryThumbQueue.unshift({ canvas, mod, item });
+        retryDelay = 60;
+        break;
+      }
+      if (rendered && !galleryPreviewModuleState.get(mod)?.fallback) {
         storeGalleryThumbToCacheWithRuntime(canvas, item);
       }
       updateGalleryRuntimeStatusAfterRender(item);
     }
     count += 1;
   }
-  if (galleryThumbQueue.length) scheduleGalleryThumbPump(t);
+  if (galleryThumbQueue.length) scheduleGalleryThumbPump(t, retryDelay);
 }
 
-function scheduleGalleryThumbPump(t = 1.25) {
+function scheduleGalleryThumbPump(t = 1.25, delayOverride = 0) {
   if (galleryThumbQueueTimer) clearManagedTimer37CF(galleryThumbQueueTimer);
-  const delay = isGalleryWorkActive37BU() ? GALLERY_THUMB_CHUNK_DELAY_MS : Math.max(900, GALLERY_THUMB_CHUNK_DELAY_MS * 3);
+  const delay = isGalleryWorkActive37BU()
+    ? Math.max(0, Number(delayOverride) || GALLERY_THUMB_CHUNK_DELAY_MS)
+    : Math.max(900, GALLERY_THUMB_CHUNK_DELAY_MS * 3);
   galleryThumbQueueTimer = managedTimeout37CF('gallery:thumb-pump', () => {
     galleryThumbQueueTimer = 0;
     if (!isGalleryWorkActive37BU()) {
@@ -1079,6 +1155,7 @@ function setActiveTab(nextTab) {
   libraryMenuItems.forEach((item) => item.classList.toggle('is-active', item.dataset.libraryView === activeTab));
   quickEditorTabBtn?.classList.toggle('is-on', activeTab === 'editor');
   if (activeTab === 'selectors') renderSelectorManager();
+  else if (activeTab === 'gallery' && galleryThumbQueue.length) scheduleGalleryThumbPump(1.25);
   updateEditorCollectionLabel();
 }
 
@@ -1801,8 +1878,8 @@ function syncAssignButtons() {
   moveDownBtn.disabled = isUnsaved || selected?.archived || invalidLayerOrder;
   toggleL1Btn.classList.toggle('is-enabled', hasL1);
   toggleL2Btn.classList.toggle('is-enabled', hasL2);
-  toggleL1Btn.textContent = hasL1 ? '✓ L1 menu' : '+ L1 menu';
-  toggleL2Btn.textContent = hasL2 ? '✓ L2 menu' : '+ L2 menu';
+  toggleL1Btn.textContent = hasL1 ? '✓ L1 selector' : '+ L1 selector';
+  toggleL2Btn.textContent = hasL2 ? '✓ L2 selector' : '+ L2 selector';
   const layers = [hasL1 ? 'L1' : '', hasL2 ? 'L2' : ''].filter(Boolean);
   const layerOrder = selected?.layerOrder || {};
   metaLayers.textContent = layers.length ? layers.join(' + ') : 'not in layer menu';

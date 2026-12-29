@@ -1,4 +1,5 @@
 import { freezeUniqueList } from "./list_utils.js";
+import { preloadModuleBatches } from "./module_preload_batches.js";
 
 export function createAppStartupFlow({
   startupProfiling,
@@ -51,12 +52,11 @@ export function createAppStartupFlow({
   }
 
   async function preloadEverythingForStartup() {
-    // Load the complete animation/palette catalog and compile a bounded set of
-    // render banks before READY. Exhaustive transition combinations grow
-    // combinatorially and can stall the renderer.
+    // Load the complete catalog and request only the active output shader
+    // before READY. Other bank pairs prepare lazily without blocking startup.
     await shaderPreloadManagerRef()?.startupPreloadAll?.({
       compile: true,
-      compilePreviewShaders: true
+      compilePreviewShaders: false
     });
   }
 
@@ -70,19 +70,14 @@ export function createAppStartupFlow({
   }
 
   async function loadHeadlessShaderModules() {
-    const paths = [
+    const paths = freezeUniqueList([
       ...pathsForFolder("l1_anims", lists.l1Anims),
       ...pathsForFolder("l2_anims", lists.l2Anims)
-    ];
-    for (let index = 0; index < paths.length; index += 1) {
-      await loadModule(paths[index]);
-      if (index % 8 === 7 || index === paths.length - 1) {
-        const done = index + 1;
-        const ratio = done / Math.max(1, paths.length);
-        startupStep(82 + ratio * 4, `Loading shader modules ${done}/${paths.length}`);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-    }
+    ]);
+    await preloadModuleBatches(paths, loadModule, (done, total) => {
+      const ratio = done / Math.max(1, total);
+      startupStep(82 + ratio * 4, `Loading shader modules ${done}/${total}`);
+    });
   }
 
   async function preloadShellViewStartup() {
@@ -93,15 +88,10 @@ export function createAppStartupFlow({
       ...pathsForFolder("l1_palettes", lists.l1Palettes),
       ...pathsForFolder("l2_palettes", lists.l2Palettes)
     ]);
-    for (let index = 0; index < paths.length; index += 1) {
-      await loadModule(paths[index]);
-      if (index % 8 === 7 || index === paths.length - 1) {
-        const done = index + 1;
-        const ratio = done / Math.max(1, paths.length);
-        startupStep(78 + ratio * 14, `Caching UI modules ${done}/${paths.length}`);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-    }
+    await preloadModuleBatches(paths, loadModule, (done, total) => {
+      const ratio = done / Math.max(1, total);
+      startupStep(78 + ratio * 14, `Caching UI modules ${done}/${total}`);
+    });
   }
 
   async function preloadThumbnailCache() {

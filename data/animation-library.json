@@ -1,7 +1,7 @@
 {
   "version": 2,
   "schema": "animation-library-v2",
-  "updatedAt": "2026-12-04T12:48:47.532Z",
+  "updatedAt": "2026-12-29T22:18:06.198Z",
   "items": [
     {
       "id": "builtin:shader_ambient_moire_tide",
@@ -12,14 +12,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -33,12 +31,22 @@
         "l1": 0,
         "l2": 0
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-24c15826e914"
-      }
+        "cacheKey": "gpu-24c15826e914",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_ambient_tide",
@@ -49,7 +57,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -59,7 +66,6 @@
         "audio",
         "reactive",
         "melodic",
-        "l1",
         "l2"
       ],
       "params": [
@@ -73,12 +79,22 @@
         "l1": 1,
         "l2": 1
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-bf3bb79ad999"
-      }
+        "cacheKey": "gpu-bf3bb79ad999",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_aurora_blade_reactor",
@@ -89,7 +105,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -99,7 +114,6 @@
         "audio",
         "reactive",
         "treble",
-        "l1",
         "l2"
       ],
       "params": [
@@ -113,12 +127,22 @@
         "l1": 2,
         "l2": 2
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-631991eeb3ef"
-      }
+        "cacheKey": "gpu-631991eeb3ef",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_barcode_horizon",
@@ -129,14 +153,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -150,12 +172,22 @@
         "l1": 3,
         "l2": 3
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-71dfbbf98a20"
-      }
+        "cacheKey": "gpu-71dfbbf98a20",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_bass_cathedral",
@@ -166,7 +198,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -176,7 +207,6 @@
         "audio",
         "reactive",
         "beat",
-        "l1",
         "l2"
       ],
       "params": [
@@ -190,12 +220,22 @@
         "l1": 4,
         "l2": 4
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-8db36584fedf"
-      }
+        "cacheKey": "gpu-8db36584fedf",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_bass_prism_choir",
@@ -206,14 +246,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -227,12 +265,22 @@
         "l1": 5,
         "l2": 5
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-5d0a1ef51cf7"
-      }
+        "cacheKey": "gpu-5d0a1ef51cf7",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_bass_vortex",
@@ -243,14 +291,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -264,12 +310,22 @@
         "l1": 6,
         "l2": 6
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-eac369384aab"
-      }
+        "cacheKey": "gpu-eac369384aab",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_beatforge_megastructure",
@@ -280,7 +336,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -291,7 +346,6 @@
         "reactive",
         "bass",
         "beat",
-        "l1",
         "l2"
       ],
       "params": [
@@ -305,12 +359,22 @@
         "l1": 7,
         "l2": 7
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-152a2ae52ad6"
-      }
+        "cacheKey": "gpu-152a2ae52ad6",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_drop_harmonics",
@@ -321,7 +385,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -331,7 +394,6 @@
         "audio",
         "reactive",
         "melodic",
-        "l1",
         "l2"
       ],
       "params": [
@@ -345,12 +407,22 @@
         "l1": 8,
         "l2": 8
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-3d391fc97f52"
-      }
+        "cacheKey": "gpu-3d391fc97f52",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_drop_ripple_atlas",
@@ -361,14 +433,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -382,12 +452,22 @@
         "l1": 9,
         "l2": 9
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-7d6b1a815f00"
-      }
+        "cacheKey": "gpu-7d6b1a815f00",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_drop_sonic_fracture",
@@ -398,14 +478,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -419,12 +497,22 @@
         "l1": 10,
         "l2": 10
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-e8d64faa1be3"
-      }
+        "cacheKey": "gpu-e8d64faa1be3",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_echo_archipelago",
@@ -435,14 +523,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -456,12 +542,22 @@
         "l1": 11,
         "l2": 11
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-a73a61b6b815"
-      }
+        "cacheKey": "gpu-a73a61b6b815",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_flux_tapestry",
@@ -472,14 +568,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -493,12 +587,22 @@
         "l1": 12,
         "l2": 12
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-ee6666909a71"
-      }
+        "cacheKey": "gpu-ee6666909a71",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_fractal_wave",
@@ -509,7 +613,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -519,7 +622,6 @@
         "audio",
         "reactive",
         "bass",
-        "l1",
         "l2"
       ],
       "params": [
@@ -533,12 +635,22 @@
         "l1": 13,
         "l2": 13
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-1e330f1db170"
-      }
+        "cacheKey": "gpu-1e330f1db170",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_glitch_polyrhythm",
@@ -549,7 +661,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -559,7 +670,6 @@
         "audio",
         "reactive",
         "melodic",
-        "l1",
         "l2"
       ],
       "params": [
@@ -573,12 +683,22 @@
         "l1": 14,
         "l2": 14
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-dcdb8325ff82"
-      }
+        "cacheKey": "gpu-dcdb8325ff82",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_groove_radar",
@@ -589,7 +709,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -600,7 +719,6 @@
         "reactive",
         "bass",
         "impact",
-        "l1",
         "l2"
       ],
       "params": [
@@ -614,12 +732,22 @@
         "l1": 15,
         "l2": 15
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-9e9dbf47a2ee"
-      }
+        "cacheKey": "gpu-9e9dbf47a2ee",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_harmonic_mandala",
@@ -630,14 +758,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -651,12 +777,22 @@
         "l1": 16,
         "l2": 16
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-b1fa4c8a810d"
-      }
+        "cacheKey": "gpu-b1fa4c8a810d",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_holographic_city",
@@ -667,7 +803,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -678,7 +813,6 @@
         "reactive",
         "treble",
         "impact",
-        "l1",
         "l2"
       ],
       "params": [
@@ -692,12 +826,22 @@
         "l1": 17,
         "l2": 17
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-cc2e673f5eb2"
-      }
+        "cacheKey": "gpu-cc2e673f5eb2",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_hyperdrive_singularity",
@@ -708,7 +852,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -719,7 +862,6 @@
         "reactive",
         "impact",
         "beat",
-        "l1",
         "l2"
       ],
       "params": [
@@ -733,12 +875,22 @@
         "l1": 18,
         "l2": 18
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-5d4cda9149c0"
-      }
+        "cacheKey": "gpu-5d4cda9149c0",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_chroma_kaleido_engine",
@@ -749,14 +901,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -770,12 +920,22 @@
         "l1": 19,
         "l2": 19
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-b0a6469472c5"
-      }
+        "cacheKey": "gpu-b0a6469472c5",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_kick_comet",
@@ -786,7 +946,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -797,7 +956,6 @@
         "reactive",
         "flux",
         "drop",
-        "l1",
         "l2"
       ],
       "params": [
@@ -811,12 +969,22 @@
         "l1": 20,
         "l2": 20
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-780271632e1c"
-      }
+        "cacheKey": "gpu-780271632e1c",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_laser_bloom_engine",
@@ -827,7 +995,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -838,7 +1005,6 @@
         "reactive",
         "treble",
         "impact",
-        "l1",
         "l2"
       ],
       "params": [
@@ -852,12 +1018,22 @@
         "l1": 21,
         "l2": 21
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-48bf0560253f"
-      }
+        "cacheKey": "gpu-48bf0560253f",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_lissajous_cascade",
@@ -868,14 +1044,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -889,12 +1063,22 @@
         "l1": 22,
         "l2": 22
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-8d48c83b62b0"
-      }
+        "cacheKey": "gpu-8d48c83b62b0",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_melodic_constellation",
@@ -905,14 +1089,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -926,12 +1108,22 @@
         "l1": 23,
         "l2": 23
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-7f733e067307"
-      }
+        "cacheKey": "gpu-7f733e067307",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_melodic_orbital_score",
@@ -942,14 +1134,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -963,12 +1153,22 @@
         "l1": 24,
         "l2": 24
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-b825caad5416"
-      }
+        "cacheKey": "gpu-b825caad5416",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_microtonal_spiral",
@@ -979,14 +1179,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1000,12 +1198,22 @@
         "l1": 25,
         "l2": 25
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-7745689ab9c8"
-      }
+        "cacheKey": "gpu-7745689ab9c8",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_orbit_bloom",
@@ -1016,14 +1224,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1037,12 +1243,22 @@
         "l1": 26,
         "l2": 26
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-2fa3f4e3e9d3"
-      }
+        "cacheKey": "gpu-2fa3f4e3e9d3",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_percussion_orchard",
@@ -1053,14 +1269,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1074,12 +1288,22 @@
         "l1": 27,
         "l2": 27
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-833409399cf6"
-      }
+        "cacheKey": "gpu-833409399cf6",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_phase_weave",
@@ -1090,14 +1314,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1111,12 +1333,22 @@
         "l1": 28,
         "l2": 28
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-8a983c5d6f65"
-      }
+        "cacheKey": "gpu-8a983c5d6f65",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_prism_field",
@@ -1127,14 +1359,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1148,12 +1378,22 @@
         "l1": 29,
         "l2": 29
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-0253871dc66a"
-      }
+        "cacheKey": "gpu-0253871dc66a",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_quantum_bloom",
@@ -1164,14 +1404,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1185,12 +1423,22 @@
         "l1": 30,
         "l2": 30
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-4c49766af16b"
-      }
+        "cacheKey": "gpu-4c49766af16b",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_quantum_shatterwave",
@@ -1201,7 +1449,6 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
@@ -1212,7 +1459,6 @@
         "reactive",
         "impact",
         "beat",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1226,12 +1472,22 @@
         "l1": 31,
         "l2": 31
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-d0df1d73ab8d"
-      }
+        "cacheKey": "gpu-d0df1d73ab8d",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_rhythm_circuit_city",
@@ -1242,14 +1498,12 @@
       "kind": "module",
       "origin": "builtin",
       "enabledFor": [
-        "l1",
         "l2"
       ],
       "tags": [
         "builtin",
         "shader",
         "gpu",
-        "l1",
         "l2"
       ],
       "params": [
@@ -1263,12 +1517,22 @@
         "l1": 32,
         "l2": 32
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-a5b100fc4522"
-      }
+        "cacheKey": "gpu-a5b100fc4522",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_rhythm_mosaic",
@@ -1297,15 +1561,25 @@
       ],
       "order": 33,
       "layerOrder": {
-        "l1": 33,
+        "l1": 0,
         "l2": 33
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-db8a8f5483cd"
-      }
+        "cacheKey": "gpu-db8a8f5483cd",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_riftstorm",
@@ -1338,15 +1612,25 @@
       ],
       "order": 34,
       "layerOrder": {
-        "l1": 34,
+        "l1": 1,
         "l2": 34
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-b1bc211fe3b4"
-      }
+        "cacheKey": "gpu-b1bc211fe3b4",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_spectral_helix",
@@ -1375,15 +1659,25 @@
       ],
       "order": 35,
       "layerOrder": {
-        "l1": 35,
+        "l1": 2,
         "l2": 35
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-d12eba8b3d83"
-      }
+        "cacheKey": "gpu-d12eba8b3d83",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_spectral_rain",
@@ -1412,15 +1706,25 @@
       ],
       "order": 36,
       "layerOrder": {
-        "l1": 36,
+        "l1": 3,
         "l2": 36
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-da1cf77658f5"
-      }
+        "cacheKey": "gpu-da1cf77658f5",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_stellar_gate",
@@ -1449,15 +1753,25 @@
       ],
       "order": 37,
       "layerOrder": {
-        "l1": 37,
+        "l1": 4,
         "l2": 37
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-5752688a6532"
-      }
+        "cacheKey": "gpu-5752688a6532",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_subbass_waveforms",
@@ -1486,15 +1800,25 @@
       ],
       "order": 38,
       "layerOrder": {
-        "l1": 38,
+        "l1": 5,
         "l2": 38
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-84d3fbbd15d0"
-      }
+        "cacheKey": "gpu-84d3fbbd15d0",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_syncopated_lattice",
@@ -1523,15 +1847,25 @@
       ],
       "order": 39,
       "layerOrder": {
-        "l1": 39,
+        "l1": 6,
         "l2": 39
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-8bfc1ebf5d80"
-      }
+        "cacheKey": "gpu-8bfc1ebf5d80",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_syncopated_prism",
@@ -1560,15 +1894,25 @@
       ],
       "order": 40,
       "layerOrder": {
-        "l1": 40,
+        "l1": 7,
         "l2": 40
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-a2d8f731bbce"
-      }
+        "cacheKey": "gpu-a2d8f731bbce",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_treble_cathedral",
@@ -1597,15 +1941,25 @@
       ],
       "order": 41,
       "layerOrder": {
-        "l1": 41,
+        "l1": 8,
         "l2": 41
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-fcef61904836"
-      }
+        "cacheKey": "gpu-fcef61904836",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_treble_prism_rain",
@@ -1634,15 +1988,25 @@
       ],
       "order": 42,
       "layerOrder": {
-        "l1": 42,
+        "l1": 9,
         "l2": 42
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-6c5d67e60a96"
-      }
+        "cacheKey": "gpu-6c5d67e60a96",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_vocal_lattice",
@@ -1671,15 +2035,25 @@
       ],
       "order": 43,
       "layerOrder": {
-        "l1": 43,
+        "l1": 10,
         "l2": 43
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-a1db58f7d9c9"
-      }
+        "cacheKey": "gpu-a1db58f7d9c9",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     },
     {
       "id": "builtin:shader_vocal_topography",
@@ -1708,15 +2082,25 @@
       ],
       "order": 44,
       "layerOrder": {
-        "l1": 44,
+        "l1": 11,
         "l2": 44
       },
-      "readonly": true,
-      "archived": false,
+      "prewarm": {
+        "priority": 40,
+        "mode": "idle-neighbor",
+        "samplePoints": 48,
+        "warmOnSelect": true,
+        "warmNeighbors": true
+      },
       "gallery": {
+        "savable": true,
+        "favoriteable": true,
         "thumbnail": "runtime",
-        "cacheKey": "gpu-379f1456786a"
-      }
+        "cacheKey": "gpu-379f1456786a",
+        "albumIds": []
+      },
+      "readonly": true,
+      "archived": false
     }
   ]
 }
