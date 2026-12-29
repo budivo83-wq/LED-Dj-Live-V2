@@ -52,6 +52,34 @@ export function buildBoundedGpuWarmupBankSets(values, maxSets = 32) {
   return result;
 }
 
+export function buildGpuTransitionWarmupBankSets(l1Values, l2Values, activeL1Bank, activeL2Bank, maxSets = 32) {
+  const l1BankIds = Array.from(new Set(l1Values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const l2BankIds = Array.from(new Set(l2Values || []))
+    .filter((bank) => Number.isInteger(bank) && bank >= 0)
+    .sort((a, b) => a - b);
+  const limit = Math.max(1, Math.floor(Number(maxSets) || 32));
+  const result = [];
+  const seen = new Set();
+  const add = (banks) => {
+    if (result.length >= limit) return;
+    const set = Array.from(new Set(banks))
+      .filter((bank) => Number.isInteger(bank) && bank >= 0)
+      .sort((a, b) => a - b);
+    if (!set.length) return;
+    const key = set.join(",");
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(set);
+  };
+
+  add([activeL1Bank, activeL2Bank]);
+  for (const targetBank of l1BankIds) add([activeL1Bank, activeL2Bank, targetBank]);
+  for (const targetBank of l2BankIds) add([activeL1Bank, activeL2Bank, targetBank]);
+  return result;
+}
+
 export function createGpuPrewarmHelpers({
   disableShaderPrewarm,
   headless,
@@ -138,7 +166,12 @@ export function createGpuPrewarmHelpers({
 
   async function prewarmAllGpuCombos(onProgress, options = {}) {
     if (disableShaderPrewarm) return;
-    if (!previewRenderer.warmupShaderScene || forceCpuRender) return;
+    if (forceCpuRender) return;
+    const renderers = (previewRenderers.length ? [...previewRenderers] : [previewRenderer])
+      .filter(Boolean)
+      .filter((renderer) => typeof renderer.warmupShaderScene === "function")
+      .filter((renderer, index, list) => list.indexOf(renderer) === index);
+    if (!renderers.length) return;
     const lists = listsRef();
     if (!Array.isArray(lists.l1Anims) || !Array.isArray(lists.l2Anims)) return;
 
@@ -148,8 +181,11 @@ export function createGpuPrewarmHelpers({
 
     const l1Banks = new Map();
     const l2Banks = new Map();
+    const l1Modules = new Map();
+    const l2Modules = new Map();
     for (const file of l1Files) {
       const anim = await loadModule(resolveModulePath("l1_anims", file, lists.l1Anims));
+      l1Modules.set(file, anim);
       if (anim?.gpu) {
         const bank = gpuSceneBankId(anim.gpu);
         if (!l1Banks.has(bank)) l1Banks.set(bank, anim);
@@ -157,22 +193,39 @@ export function createGpuPrewarmHelpers({
     }
     for (const file of l2Files) {
       const anim = await loadModule(resolveModulePath("l2_anims", file, lists.l2Anims));
+      l2Modules.set(file, anim);
       if (anim?.gpu) {
         const bank = gpuSceneBankId(anim.gpu);
         if (!l2Banks.has(bank)) l2Banks.set(bank, anim);
       }
     }
 
-    const bankSets = Number.isFinite(Number(options.maxPairCount))
-      ? buildBoundedGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()], options.maxPairCount)
-      : buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
-    // Each canonical bank set maps to one program. Sets of one/two cover steady
-    // scenes and sets of four cover simultaneous layer + blend transitions.
-    const sceneCount = Math.max(1, bankSets.length);
     const maxPairCount = Number.isFinite(Number(options.maxPairCount))
       ? Math.max(1, Math.floor(Number(options.maxPairCount)))
-      : sceneCount;
-    const sceneLimit = Math.min(sceneCount, maxPairCount);
+      : null;
+    const currentState = createGpuWarmupSceneDeps.getState();
+    const activeL1 = l1Modules.get(currentState.l1?.animFile);
+    const activeL2 = l2Modules.get(currentState.l2?.animFile);
+    const activeL1Bank = activeL1?.gpu ? gpuSceneBankId(activeL1.gpu) : -1;
+    const activeL2Bank = activeL2?.gpu ? gpuSceneBankId(activeL2.gpu) : -1;
+    let bankSets;
+    if (maxPairCount === null) {
+      bankSets = buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
+    } else if (activeL1Bank >= 0 && activeL2Bank >= 0) {
+      bankSets = buildGpuTransitionWarmupBankSets(
+        [...l1Banks.keys()],
+        [...l2Banks.keys()],
+        activeL1Bank,
+        activeL2Bank,
+        maxPairCount
+      );
+    } else {
+      bankSets = buildBoundedGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()], maxPairCount);
+    }
+    // Warm the selected steady scene and each one-layer switch from it. The
+    // canonical bank set includes the transition's previous module.
+    const sceneCount = Math.max(1, bankSets.length);
+    const sceneLimit = maxPairCount === null ? sceneCount : Math.min(sceneCount, maxPairCount);
     const total = Math.max(1, sceneLimit);
     const chunkSize = Math.max(1, Number(options.chunkSize || chunkDefaults.defaultChunkSize));
     const yieldMs = Math.max(0, Number(options.yieldMs || chunkDefaults.defaultYieldMs));
@@ -199,10 +252,6 @@ export function createGpuPrewarmHelpers({
     // in this queue.
     // Keep the injected single-renderer fallback for unit/integration harnesses;
     // the live app supplies dedicated shader contexts in previewRenderers.
-    const renderers = (previewRenderers.length ? [...previewRenderers] : [previewRenderer])
-      .filter(Boolean)
-      .filter((renderer, index, list) => list.indexOf(renderer) === index);
-
     const yieldToBrowser = () => new Promise((resolve) => {
       try {
         if (typeof requestAnimationFrame === "function") {

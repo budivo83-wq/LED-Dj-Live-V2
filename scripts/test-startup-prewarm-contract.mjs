@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createShaderPreloadManager } from "../public/runtime/shader_preload_manager.js";
-import { buildBoundedGpuWarmupBankSets } from "../public/runtime/app_gpu_prewarm.js";
+import {
+  buildBoundedGpuWarmupBankSets,
+  buildGpuTransitionWarmupBankSets,
+  createGpuPrewarmHelpers
+} from "../public/runtime/app_gpu_prewarm.js";
 import { runStartupWarmupFlow } from "../public/runtime/startup_warmup.js";
 
 const read = (file) => fs.readFileSync(file, "utf8");
@@ -112,6 +116,74 @@ const boundedBankSets = buildBoundedGpuWarmupBankSets(Array.from({ length: 12 },
 assert.equal(boundedBankSets.length, 32, "live startup shader warmup must stay within its configured cap");
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] === banks[1]), "steady shader banks must be warmed");
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] !== banks[1]), "adjacent transition banks must be warmed");
+
+const transitionBankSets = buildGpuTransitionWarmupBankSets([0, 1], [2, 3], 0, 2, 32);
+assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,2"), "the selected steady scene must be warmed");
+assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,1,2"), "switching layer 1 must be warmed with the selected layer 2 bank");
+assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,2,3"), "switching layer 2 must be warmed with the selected layer 1 bank");
+
+const gpuBanksByName = {
+  "l1-current": 0,
+  "l1-next": 1,
+  "l2-current": 2,
+  "l2-next": 3
+};
+const warmedSceneBanks = [];
+const state = {
+  cross: 0.5,
+  master: 1,
+  blendMode: 0,
+  l1: { animFile: "l1-current.js", params: [0.5, 0.5, 0.5, 0.5], master: 1, paletteFile: "default" },
+  l2: { animFile: "l2-current.js", params: [0.5, 0.5, 0.5, 0.5], master: 1, paletteFile: "default" }
+};
+const gpuPrewarmHelpers = createGpuPrewarmHelpers({
+  disableShaderPrewarm: false,
+  headless: false,
+  shellViewOnly: true,
+  forceCpuRender: false,
+  previewRenderer: { kind: "2d" },
+  previewRenderers: [{
+    warmupShaderScene(scene) {
+      const bankIds = scene.layers
+        .flatMap((layer) => [layer.gpu, layer.transition?.gpu])
+        .filter(Boolean)
+        .map((gpu) => gpuBanksByName[gpu.functionName]);
+      warmedSceneBanks.push(Array.from(new Set(bankIds)).sort((a, b) => a - b).join(","));
+      return true;
+    },
+    isShaderSceneReady: () => true
+  }],
+  loadModule: async (path) => {
+    const file = Object.keys(gpuBanksByName).find((name) => path.includes(name));
+    return file ? { gpu: { functionName: file } } : null;
+  },
+  gpuSceneBankId: (gpu) => gpuBanksByName[gpu.functionName],
+  createGpuWarmupSceneDeps: {
+    manualPaletteColorSlots: 3,
+    getState: () => state,
+    getSettings: () => ({}),
+    getBeatPosition: () => 0,
+    getWidth: () => 64,
+    getHeight: () => 32,
+    getTime: () => 0,
+    normalizedParams: (params) => params,
+    layerTime: () => 0,
+    getLayerVisibility: () => 1
+  },
+  rememberShaderWarmupScene() {},
+  syncControls() {},
+  setGpuReady() {},
+  settingsRef: () => ({ gpuEnabled: true }),
+  listsRef: () => ({
+    l1Anims: ["l1-current.js", "l1-next.js"],
+    l2Anims: ["l2-current.js", "l2-next.js"]
+  }),
+  chunkDefaults: { defaultChunkSize: 64, defaultYieldMs: 0 }
+});
+await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, { maxPairCount: 32, chunkSize: 64, yieldMs: 0 });
+assert.ok(warmedSceneBanks.includes("0,2"), "shell startup must warm GPU contexts even when its primary renderer is 2D");
+assert.ok(warmedSceneBanks.includes("0,1,2"), "shell startup must prepare layer 1 switches before interaction");
+assert.ok(warmedSceneBanks.includes("0,2,3"), "shell startup must prepare layer 2 switches before interaction");
 
 let gpuWarmupOptions = null;
 const shaderPreloadManager = createShaderPreloadManager({
