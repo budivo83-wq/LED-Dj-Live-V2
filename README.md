@@ -14,7 +14,7 @@ Real-time LED performance engine with a separate gallery/editor workspace, mappi
 - `public/animations.html` - Gallery, editor, and Shadertoy workspace.
 - `public/mapping.html` - Mapping editor.
 - `public/settings.html` - Output and system settings.
-- `public/login.html` - Login.
+- `public/login.html` - Login page; the local launcher opens the app shell directly.
 - `public/shorts.html` - Shorts helper.
 
 ## Documentation

@@ -15,12 +15,12 @@ Tento dokument popisuje, jak se na Windows spousti aplikace a jak je propojen la
 3. `.launch_leddj.ps1` (generovany/aktualni launcher runtime)
 - nastavi:
   - `project` = root projektu
-  - `url` = `http://localhost:3000`
+  - `url` = `http://127.0.0.1:3000`
 - spusti backend:
   - `node.exe server.js` (hidden window)
-- ceka na HTTP odpoved z `http://localhost:3000` s timeoutem 30 s
+- ceka na HTTP odpoved z `http://127.0.0.1:3000` s timeoutem 30 s
 - spusti Microsoft Edge v app rezimu:
-  - `--app=http://localhost:3000`
+  - `--app=http://127.0.0.1:3000`
   - izolovany profil `--user-data-dir=.edge-app-profile`
   - fixed window size/position
 - pri chybě zapise detail do `launcher.log` a zobrazí dialog s hláškou
@@ -58,12 +58,13 @@ Oddeleni zodpovednosti:
 - launcher ridi OS procesy
 - server ridi runtime resources uvnitr Node procesu
 
-## URL a auth flow
+## URL a local auth flow
 
-- Edge otevre `http://localhost:3000`.
+- Server nasloucha pouze na `127.0.0.1`; Edge otevre `http://127.0.0.1:3000`.
 - Server middleware:
-  - neautorizovany pristup na `/` presmeruje na `/login.html`
-  - po loginu jde redirect na `/shell.html?view=index.html`
+  - lokalni pozadavek presmeruje z `/` primo na `/shell.html?view=index.html`
+  - API i WebSocket jsou bez loginu dostupne jen z duveryhodneho loopback originu
+  - loginova session zustava vyzadovana pro vsechny ostatni pozadavky
 - shell pak hostuje hlavni performance view a dalsi obrazovky.
 
 ## Debug shutdown endpoint

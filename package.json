@@ -19,6 +19,7 @@
     "test:preview-fps-contract": "node scripts/test-preview-fps-contract.mjs",
     "test:quit-contract": "node scripts/test-quit-contract.mjs",
     "test:local-control-plane-contract": "node scripts/test-local-control-plane-contract.mjs",
+    "test:local-auth-bypass": "node scripts/test-local-auth-bypass.mjs",
     "test:runtime-profile-contract": "node scripts/test-runtime-profile-contract.mjs",
     "test:runtime-profile-matrix": "node scripts/test-runtime-profile-matrix.mjs",
     "test:audio-transport-contract": "node scripts/test-audio-transport-contract.mjs",

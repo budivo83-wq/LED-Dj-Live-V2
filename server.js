@@ -8,7 +8,7 @@ import { attachWsController } from "./src/server/ws_controller.js";
 import { createArtNetTransportScheduler22P } from "./src/output/artnet_transport_scheduler_22p.js";
 import { createMultiTransportOutputManager22U } from "./src/output/multi_transport_output_manager_22u.js";
 import { createOutputRouter22F } from "./src/output/output_router_22f.js";
-import { createAuthGate } from "./src/server/auth_middleware.js";
+import { createAuthGate, isAuthenticatedRequest } from "./src/server/auth_middleware.js";
 import { createStateStore } from "./src/server/state_store.js";
 import { createLiveStateStore } from "./src/server/live_state_store.js";
 import { createLiveServices } from "./src/server/live_services_factory.js";
@@ -124,8 +124,7 @@ const isDebugApiAllowed = (req) => canUseDebugApi(req, DEBUG_API_ENABLED);
 
 app.use(createAuthGate({
   authController,
-  publicPaths,
-  canUseDebugApi: isDebugApiAllowed
+  publicPaths
 }));
 
 // Keep diagnostics behind the same auth boundary as every other API route.
@@ -200,7 +199,7 @@ registerRuntimeHooks({ server, blxUdp, shutdown });
 
 attachWsController({
   wss,
-  isAuthenticated: (req) => authController.isAuthenticated(req),
+  isAuthenticated: (req) => isAuthenticatedRequest(req, authController),
   getState: () => state,
   setState: (nextState) => { state = nextState; },
   saveState: stateStore.save,

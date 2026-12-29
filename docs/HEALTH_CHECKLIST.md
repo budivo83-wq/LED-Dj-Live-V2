@@ -8,9 +8,10 @@ Pouzij pred kazdym refactor commitem. Vysledek se zapisuje jako PASS/FAIL.
 - [ ] PASS
 - [ ] FAIL
 
-2. Login smoke
-- [ ] `public/login.html` se nacetl
-- [ ] validni login presmeruje do shell/performance
+2. Local startup smoke
+- [ ] server nasloucha pouze na `127.0.0.1`
+- [ ] launcher otevre shell/performance bez login obrazovky
+- [ ] neprihlaseny vzdaleny request nedostane pristup k API
 - [ ] PASS
 - [ ] FAIL
 

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
 $port = if ($env:PORT) { [int]$env:PORT } else { 3000 }
 if ($port -lt 1 -or $port -gt 65535) { throw 'PORT must be between 1 and 65535.' }
-$url = "http://localhost:$port"
+$url = "http://127.0.0.1:$port"
 $healthUrl = "http://127.0.0.1:$port/api/health"
 $logPath = Join-Path $project 'launcher.log'
 $script:cleanedUp = $false
