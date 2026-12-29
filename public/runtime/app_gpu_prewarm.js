@@ -19,8 +19,8 @@ export function buildGpuWarmupBankSets(values, maxSize = 4) {
 }
 
 // Exhaustive 1..4-bank coverage grows combinatorially and blocks ANGLE during
-// startup. Keep complete coverage for offline tests, but use this bounded set
-// for the live startup path: every bank plus adjacent transition banks.
+// startup. Keep complete coverage for offline tests; this smaller fallback is
+// used when startup cannot resolve both active animation banks.
 export function buildBoundedGpuWarmupBankSets(values, maxSets = 32) {
   const bankIds = Array.from(new Set(values || []))
     .filter((bank) => Number.isInteger(bank) && bank >= 0)
@@ -52,7 +52,7 @@ export function buildBoundedGpuWarmupBankSets(values, maxSets = 32) {
   return result;
 }
 
-export function buildGpuTransitionWarmupBankSets(l1Values, l2Values, activeL1Bank, activeL2Bank, maxSets = 32) {
+export function buildGpuRandomJumpWarmupBankSets(l1Values, l2Values, activeL1Bank, activeL2Bank, maxSets = 32) {
   const l1BankIds = Array.from(new Set(l1Values || []))
     .filter((bank) => Number.isInteger(bank) && bank >= 0)
     .sort((a, b) => a - b);
@@ -75,8 +75,8 @@ export function buildGpuTransitionWarmupBankSets(l1Values, l2Values, activeL1Ban
   };
 
   add([activeL1Bank, activeL2Bank]);
-  for (const targetBank of l1BankIds) add([activeL1Bank, activeL2Bank, targetBank]);
-  for (const targetBank of l2BankIds) add([activeL1Bank, activeL2Bank, targetBank]);
+  for (const targetBank of l1BankIds) add([targetBank, activeL2Bank]);
+  for (const targetBank of l2BankIds) add([activeL1Bank, targetBank]);
   return result;
 }
 
@@ -212,7 +212,7 @@ export function createGpuPrewarmHelpers({
     if (maxPairCount === null) {
       bankSets = buildGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()]);
     } else if (activeL1Bank >= 0 && activeL2Bank >= 0) {
-      bankSets = buildGpuTransitionWarmupBankSets(
+      bankSets = buildGpuRandomJumpWarmupBankSets(
         [...l1Banks.keys()],
         [...l2Banks.keys()],
         activeL1Bank,
@@ -222,8 +222,9 @@ export function createGpuPrewarmHelpers({
     } else {
       bankSets = buildBoundedGpuWarmupBankSets([...l1Banks.keys(), ...l2Banks.keys()], maxPairCount);
     }
-    // Warm the selected steady scene and each one-layer switch from it. The
-    // canonical bank set includes the transition's previous module.
+    // Warm the selected steady scene and every random target with the other
+    // layer held at its current bank. Cold transition shaders can then fall
+    // back to a ready target scene and use the frame-level fade.
     const sceneCount = Math.max(1, bankSets.length);
     const sceneLimit = maxPairCount === null ? sceneCount : Math.min(sceneCount, maxPairCount);
     const total = Math.max(1, sceneLimit);

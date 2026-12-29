@@ -74,7 +74,8 @@ export function createShaderPreloadManager(deps) {
       startupStep?.(86 + ratio * 2, `Compiling render banks ${done}/${total}`);
     }, {
       // The complete 1..4-bank matrix grows combinatorially and can freeze
-      // ANGLE/Chromium. Warm a bounded spread of steady and transition banks.
+      // ANGLE/Chromium. Warm the selected steady scene and random targets for
+      // either layer while keeping the startup compile count bounded.
       maxPairCount: 32,
       chunkSize: 1,
       // WebGL compilation is synchronous; give the loading screen a real paint

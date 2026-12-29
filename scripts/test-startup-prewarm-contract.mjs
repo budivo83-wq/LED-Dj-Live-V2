@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { createShaderPreloadManager } from "../public/runtime/shader_preload_manager.js";
 import {
   buildBoundedGpuWarmupBankSets,
-  buildGpuTransitionWarmupBankSets,
+  buildGpuRandomJumpWarmupBankSets,
   createGpuPrewarmHelpers
 } from "../public/runtime/app_gpu_prewarm.js";
 import { runStartupWarmupFlow } from "../public/runtime/startup_warmup.js";
@@ -30,7 +30,7 @@ assert.match(fs.readFileSync("public/runtime/app_startup_flow.js", "utf8"), /com
 assert.match(fs.readFileSync("public/runtime/startup_warmup.js", "utf8"), /await safeAwait\("full startup preload"/);
 assert.match(preloadManager, /yieldMs: 32/);
 assert.match(preloadManager, /maxPairCount:\s*32/);
-assert.match(preloadManager, /bounded spread of steady and transition banks/);
+assert.match(preloadManager, /random targets for/);
 assert.match(startupFlow, /Never synchronously compile WebGL on the headless loading path/);
 assert.match(fs.readFileSync("public/runtime/startup_sequence.js", "utf8"), /const awaitStartupPaint = \(\) => new Promise/);
 assert.match(fs.readFileSync("public/runtime/startup_sequence.js", "utf8"), /await awaitStartupPaint\(\)/);
@@ -117,10 +117,19 @@ assert.equal(boundedBankSets.length, 32, "live startup shader warmup must stay w
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] === banks[1]), "steady shader banks must be warmed");
 assert.ok(boundedBankSets.some((banks) => banks.length === 2 && banks[0] !== banks[1]), "adjacent transition banks must be warmed");
 
-const transitionBankSets = buildGpuTransitionWarmupBankSets([0, 1], [2, 3], 0, 2, 32);
-assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,2"), "the selected steady scene must be warmed");
-assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,1,2"), "switching layer 1 must be warmed with the selected layer 2 bank");
-assert.ok(transitionBankSets.some((banks) => banks.join(",") === "0,2,3"), "switching layer 2 must be warmed with the selected layer 1 bank");
+const randomJumpBankSets = buildGpuRandomJumpWarmupBankSets([0, 1], [2, 3], 0, 2, 32);
+assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "0,2"), "the selected steady scene must be warmed");
+assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "1,2"), "random layer 1 targets must be warmed as steady scenes");
+assert.ok(randomJumpBankSets.some((banks) => banks.join(",") === "0,3"), "random layer 2 targets must be warmed as steady scenes");
+const allBankIds = Array.from({ length: 12 }, (_, index) => index);
+const fullRandomJumpBankSets = buildGpuRandomJumpWarmupBankSets(allBankIds, allBankIds, 3, 7, 32);
+const fullRandomJumpKeys = new Set(fullRandomJumpBankSets.map((banks) => banks.join(",")));
+const bankSetKey = (banks) => Array.from(new Set(banks)).sort((a, b) => a - b).join(",");
+assert.ok(fullRandomJumpBankSets.length <= 32, "random-jump shader warmup must stay within the startup cap");
+for (const bank of allBankIds) {
+  assert.ok(fullRandomJumpKeys.has(bankSetKey([bank, 7])), `layer 1 random bank ${bank} must be prewarmed`);
+  assert.ok(fullRandomJumpKeys.has(bankSetKey([3, bank])), `layer 2 random bank ${bank} must be prewarmed`);
+}
 
 const gpuBanksByName = {
   "l1-current": 0,
@@ -129,6 +138,7 @@ const gpuBanksByName = {
   "l2-next": 3
 };
 const warmedSceneBanks = [];
+const warmedSceneHasTransition = [];
 const state = {
   cross: 0.5,
   master: 1,
@@ -149,6 +159,7 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
         .filter(Boolean)
         .map((gpu) => gpuBanksByName[gpu.functionName]);
       warmedSceneBanks.push(Array.from(new Set(bankIds)).sort((a, b) => a - b).join(","));
+      warmedSceneHasTransition.push(scene.layers.some((layer) => Boolean(layer.transition)));
       return true;
     },
     isShaderSceneReady: () => true
@@ -182,8 +193,9 @@ const gpuPrewarmHelpers = createGpuPrewarmHelpers({
 });
 await gpuPrewarmHelpers.prewarmAllGpuCombos(() => {}, { maxPairCount: 32, chunkSize: 64, yieldMs: 0 });
 assert.ok(warmedSceneBanks.includes("0,2"), "shell startup must warm GPU contexts even when its primary renderer is 2D");
-assert.ok(warmedSceneBanks.includes("0,1,2"), "shell startup must prepare layer 1 switches before interaction");
-assert.ok(warmedSceneBanks.includes("0,2,3"), "shell startup must prepare layer 2 switches before interaction");
+assert.ok(warmedSceneBanks.includes("1,2"), "shell startup must prepare layer 1 random targets as steady scenes");
+assert.ok(warmedSceneBanks.includes("0,3"), "shell startup must prepare layer 2 random targets as steady scenes");
+assert.ok(warmedSceneHasTransition.every((hasTransition) => !hasTransition), "random-jump target warmups must use stable shader programs");
 
 let gpuWarmupOptions = null;
 const shaderPreloadManager = createShaderPreloadManager({
